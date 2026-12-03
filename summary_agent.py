@@ -4,6 +4,7 @@ Summarisation subagent: modern Malay text -> concise summary.
 
 from __future__ import annotations
 
+from llm_config import temperature
 from llm_text_runtime import LLMTextRuntime
 
 
@@ -16,6 +17,8 @@ Rules:
 - Do not invent missing details.
 - Output only the summary."""
 
+USER_PROMPT_TEMPLATE = "Ringkaskan teks Bahasa Melayu moden berikut dalam 3-5 ayat:\n\n{text}"
+
 
 def run_summary_agent(modern_malay_translation: str, runtime: LLMTextRuntime) -> str:
     if runtime.is_mock:
@@ -23,9 +26,9 @@ def run_summary_agent(modern_malay_translation: str, runtime: LLMTextRuntime) ->
 
     return runtime.generate_text(
         system_prompt=SYSTEM_PROMPT,
-        user_prompt=f"Ringkaskan teks Bahasa Melayu moden berikut dalam 3-5 ayat:\n\n{modern_malay_translation}",
+        user_prompt=USER_PROMPT_TEMPLATE.format(text=modern_malay_translation),
         max_tokens=10000,
-        temperature=0.2,
+        temperature=temperature("summary"),
     )
 
 

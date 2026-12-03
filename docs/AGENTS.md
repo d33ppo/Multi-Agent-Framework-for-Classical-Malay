@@ -55,7 +55,7 @@ The stack above is the target. This is what exists in the repo today. Keep this 
 - Dataset: issues 1950_11, 1950_12 and 1951_01 have human-corrected ground truth. Issues 1950_07, 1950_09 and 1950_10 are uncorrected and are excluded unless corrected text arrives.
 - Dataset split: by article into train, validation and test, not by issue. Dataset v1.0 has 4,180 lines from 77 pages (3,173 train, 366 validation, 641 test); dataset v2 has 6,259 lines from 112 pages (5,054 train, 564 validation, 641 test); locked test articles are in `ocr_training/splits/test_articles.json`.
 - TrOCR: training code is in `ocr_training/` (Colab notebooks and local training scripts; weights stay local under `models/` and on Drive). On the 641 held-out test lines (13 pages): Tesseract 64.3% CER on hand-cut lines, TrOCR v2 3.08% on hand-drawn boxes, and the full system (TrOCR v2 + YOLO v2 200 epochs, imgsz 1280) 8.68% matched-line CER, within the RO2 target of 10%. Results table in `ocr_training/README.md`; `models/trocr_v2` and `models/yolo/qalam_lines_v2_e200.pt` are the configured models. Local CUDA training scripts are `ocr_training/train_yolo.py` and `train_trocr.py`. Inference is wired as the `trocr` provider (`ocr_trocr.py`), the default once `OCR_MODEL_PATH` is set. It reuses the training preprocessing (YOLO boxes, XY-cut reading order, eval crop) and models stay local under `models/`. Tesseract and fixture providers remain for the baseline and tests. Page-level evaluation on the locked test articles is `scripts/eval_page_cer.py`. The low-confidence threshold is uncalibrated until task 3.6.
-- Agent pipeline: implemented in `pipeline_runner.py` with Method A/B romanisation, agreement gate, fault handler, and concurrent summarisation and knowledge extraction.
+- Agent pipeline: implemented in `pipeline_runner.py` with Method A/B romanisation, agreement gate, fault handler, concurrent summarisation and knowledge extraction, and output checks (FR06, FR07, grounding) that flag runs for review. Temperature 0 for every LLM call and per-run provenance (`llm_config.py`).
 - LangChain: used for the three LLM stages. `llm_text_runtime.py` calls OpenRouter through `langchain-openai` `ChatOpenAI`, and `pipeline_runner.build_llm_chain` expresses Translation, then Summarisation and Knowledge Extraction, as one runnable chain with `RunnableParallel`. Romanisation and the agreement gate are plain Python. LangGraph is not used.
 - Frontend: a single static `frontend/index.html`, not a React app yet.
 - Backend: FastAPI app in `backend/main.py` with a health route, a config route, the streaming pipeline route, a document upload route, and run status and event routes. Uploads are processed by a background job runner (`job_runner.py`).
@@ -103,8 +103,12 @@ OCR text
   -> Inter-Method Agreement Gate (>=85% character agreement, else flag for human review)
   -> SubAgent 2 Translation (OpenRouter LLM through LangChain ChatOpenAI, default google/gemini-2.5-flash)
   -> SubAgent 3 Summarisation || SubAgent 4 Knowledge Extraction (concurrent in a RunnableParallel, both consume the translation)
+  -> Output checks (flags only): FR06 translation, FR07 summary, grounding of summary numbers and names
 Runtime Fault Handler wraps every stage.
 ```
+
+- Model id and temperatures live in `llm_config.py` only. Every LLM call uses temperature 0. Every run result records `provenance` (model, temperatures, git commit, SHA-256 of each prompt template); keep prompts in the agents' `*_PROMPT_TEMPLATE` constants so the hashes cover them.
+- The output checks (`output_checks.py`) never stop the pipeline or change an output. Any flag sets `needs_review`.
 
 - SubAgents 2 to 4 are one LangChain runnable chain (`pipeline_runner.build_llm_chain`). Each chain step calls the Runtime Fault Handler, so retries and fallbacks are unchanged by LangChain.
 - Keep `max_retries=0` on `ChatOpenAI`. The Runtime Fault Handler is the only place where an LLM call is retried.

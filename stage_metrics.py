@@ -12,12 +12,24 @@ Stage Evaluation Metrics (offline, for thesis reporting — NOT a runtime gate).
 LLM-as-a-judge is deliberately not used anywhere (rejected by panel/supervisor).
 
 Inputs:
-  romanisation / summary : JSONL, one {"id", "hypothesis", "reference"} per line
-  knowledge              : JSONL, one {"id", "prediction": {...}, "gold": {...}} per line
-  rubric                 : CSV with columns item_id, rater, adequacy, fluency
-  OCR page metrics       : run scripts/eval_page_cer.py, which calls the functions below
+  romanisation : JSONL, one {"id", "hypothesis", "reference"} per line
+  summary      : JSONL, one {"id", "hypothesis", "reference"?} per line
+  knowledge    : JSONL, one {"id", "prediction": {...}, "gold"?: {...}} per line
+  rubric       : CSV with columns item_id, rater, adequacy, fluency
+  OCR page metrics : run scripts/eval_page_cer.py, which calls the functions below
+
+For summary and knowledge, a row without "reference"/"gold" is scored against the
+locked reference data/gold/references/<id>.json. Summary and knowledge scoring
+first checks every locked reference against ocr_training/results/references_sha256.txt
+and refuses to score if any file is missing, changed or unlisted. The references are
+only ever read.
+
+Knowledge gold items may list variants separated by "|"; a prediction matches an item
+when it equals any variant (case-insensitive, whitespace collapsed), and each gold item
+is matched once. A field with an empty gold list is "n/a" for that article.
 
 Usage:
+    python stage_metrics.py verify-references
     python stage_metrics.py romanisation eval/romanisation.jsonl
     python stage_metrics.py summary eval/summaries.jsonl
     python stage_metrics.py knowledge eval/knowledge.jsonl
@@ -28,6 +40,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 import re
 import sys
@@ -37,6 +50,11 @@ from statistics import mean, stdev
 # Themes and claims are free text, so exact-match F1 is only meaningful for named entities.
 ENTITY_FIELDS = ("people", "places", "dates", "organizations")
 RUBRIC_SCALE = (1, 5)
+NOT_APPLICABLE = "n/a"
+
+PROJECT_DIR = Path(__file__).resolve().parent
+REFERENCES_DIR = Path("data/gold/references")  # locked, gitignored, read-only
+REFERENCES_HASH_FILE = Path("ocr_training/results/references_sha256.txt")
 
 
 def romanisation_scores(hypotheses: list[str], references: list[str]) -> dict:
@@ -65,50 +83,218 @@ def summary_scores(hypotheses: list[str], references: list[str]) -> dict:
 
 
 def _norm_entity(value: object) -> str:
+    """Case-insensitive, whitespace collapsed."""
     return " ".join(str(value).lower().split())
 
 
-def entity_f1(predictions: list[dict], golds: list[dict], fields: tuple[str, ...] = ENTITY_FIELDS) -> dict:
-    """Micro-averaged exact-match precision/recall/F1 per field and overall."""
+def gold_variants(item: object) -> set[str]:
+    """A gold item may list accepted variants separated by "|"."""
+    return {_norm_entity(part) for part in str(item).split("|") if part.strip()}
+
+
+def _max_matching(preds: list[str], golds: list[set[str]]) -> dict[int, int]:
+    """One-to-one matching of predictions to gold items (augmenting paths). Returns {gold index: pred index}."""
+    options = [[g for g, variants in enumerate(golds) if pred in variants] for pred in preds]
+    owner: dict[int, int] = {}
+
+    def assign(p: int, seen: set[int]) -> bool:
+        for g in options[p]:
+            if g in seen:
+                continue
+            seen.add(g)
+            if g not in owner or assign(owner[g], seen):
+                owner[g] = p
+                return True
+        return False
+
+    for p in range(len(preds)):
+        assign(p, set())
+    return owner
+
+
+def match_field(predicted: list, gold: list) -> dict:
+    """
+    Match one field of one article. A prediction matches a gold item when it equals any
+    of the item's variants; each gold item can be matched once. Repeated predictions
+    (after normalising) count once.
+    """
+    shown: dict[str, str] = {}
+    for value in predicted or []:
+        key = _norm_entity(value)
+        if key:
+            shown.setdefault(key, str(value).strip())
+    preds = list(shown)
+    gold_items = [str(item).strip() for item in gold or [] if gold_variants(item)]
+    owner = _max_matching(preds, [gold_variants(item) for item in gold_items])
+    matched_preds = set(owner.values())
+    return {
+        "tp": len(owner),
+        "fp": len(preds) - len(owner),
+        "fn": len(gold_items) - len(owner),
+        "matched": [[shown[preds[p]], gold_items[g]] for g, p in sorted(owner.items())],
+        "unmatched_predictions": [shown[p] for i, p in enumerate(preds) if i not in matched_preds],
+        "missed_gold": [item for g, item in enumerate(gold_items) if g not in owner],
+    }
+
+
+def _prf_raw(tp: int, fp: int, fn: int) -> tuple[float, float, float]:
+    precision = tp / (tp + fp) if tp + fp else 0.0
+    recall = tp / (tp + fn) if tp + fn else 0.0
+    f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
+    return precision, recall, f1
+
+
+def _rounded(precision: float, recall: float, f1: float) -> dict:
+    return {"precision": round(precision, 4), "recall": round(recall, 4), "f1": round(f1, 4)}
+
+
+def prf(tp: int, fp: int, fn: int) -> dict:
+    return _rounded(*_prf_raw(tp, fp, fn))
+
+
+def _macro(scores: list[tuple[float, float, float]]) -> dict | str:
+    if not scores:
+        return NOT_APPLICABLE
+    return _rounded(*(mean(s[i] for s in scores) for i in range(3)))
+
+
+def entity_f1(
+    predictions: list[dict],
+    golds: list[dict],
+    fields: tuple[str, ...] = ENTITY_FIELDS,
+    ids: list[str] | None = None,
+) -> dict:
+    """
+    Exact-match entity precision/recall/F1 with "|" gold variants and one-to-one matching.
+
+    A field whose gold list is empty for an article is reported as "n/a" for that article:
+    it is left out of every average, and its predictions are listed under
+    "na_field_predictions" instead of being counted as false positives.
+
+    Returns per-article scores, micro averages (pooled counts) and macro averages
+    (mean of the per-article scores), each overall and per field.
+    """
     _check_aligned(predictions, golds)
-    totals = {f: {"tp": 0, "fp": 0, "fn": 0} for f in fields}
+    ids = [str(i) for i in ids] if ids is not None else [str(i) for i in range(len(golds))]
+    if len(ids) != len(golds):
+        raise ValueError("ids and golds differ in length.")
 
-    for pred, gold in zip(predictions, golds):
+    per_article: dict[str, dict] = {}
+    na_predictions: dict[str, dict[str, list[str]]] = {}
+    field_totals = {f: [0, 0, 0] for f in fields}
+    field_article_scores: dict[str, list] = {f: [] for f in fields}
+    article_scores = []
+
+    for article, pred, gold in zip(ids, predictions, golds):
+        per_field: dict[str, object] = {}
+        counts = [0, 0, 0]
         for f in fields:
-            p = {_norm_entity(v) for v in pred.get(f, []) if str(v).strip()}
-            g = {_norm_entity(v) for v in gold.get(f, []) if str(v).strip()}
-            totals[f]["tp"] += len(p & g)
-            totals[f]["fp"] += len(p - g)
-            totals[f]["fn"] += len(g - p)
+            gold_list = [item for item in gold.get(f) or [] if gold_variants(item)]
+            if not gold_list:
+                per_field[f] = NOT_APPLICABLE
+                extra = [str(v).strip() for v in pred.get(f) or [] if _norm_entity(v)]
+                if extra:
+                    na_predictions.setdefault(article, {})[f] = list(dict.fromkeys(extra))
+                continue
+            result = match_field(pred.get(f) or [], gold_list)
+            tp, fp, fn = result["tp"], result["fp"], result["fn"]
+            raw = _prf_raw(tp, fp, fn)
+            per_field[f] = {**_rounded(*raw), **result}
+            field_article_scores[f].append(raw)
+            for i, n in enumerate((tp, fp, fn)):
+                counts[i] += n
+                field_totals[f][i] += n
+        scored = any(per_field[f] != NOT_APPLICABLE for f in fields)
+        if scored:
+            raw = _prf_raw(*counts)
+            article_scores.append(raw)
+            overall = {**_rounded(*raw), "tp": counts[0], "fp": counts[1], "fn": counts[2]}
+        else:
+            overall = NOT_APPLICABLE
+        per_article[article] = {"overall": overall, "per_field": per_field}
 
-    def prf(tp: int, fp: int, fn: int) -> dict:
-        precision = tp / (tp + fp) if tp + fp else 0.0
-        recall = tp / (tp + fn) if tp + fn else 0.0
-        f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
-        return {"precision": round(precision, 4), "recall": round(recall, 4), "f1": round(f1, 4)}
-
-    overall = {k: sum(t[k] for t in totals.values()) for k in ("tp", "fp", "fn")}
+    pooled = [sum(field_totals[f][i] for f in fields) for i in range(3)]
+    scored_fields = [f for f in fields if field_article_scores[f]]
     return {
         "items": len(golds),
-        "per_field": {f: prf(**t) for f, t in totals.items()},
-        "micro": prf(**overall),
+        "fields": list(fields),
+        "micro": {
+            "overall": prf(*pooled) if scored_fields else NOT_APPLICABLE,
+            "per_field": {f: prf(*field_totals[f]) if field_article_scores[f] else NOT_APPLICABLE for f in fields},
+        },
+        "macro": {
+            "overall": _macro(article_scores),
+            "per_field": {f: _macro(field_article_scores[f]) for f in fields},
+        },
+        "per_article": per_article,
+        "na_field_predictions": na_predictions,
+    }
+
+
+def quadratic_weighted_kappa(a: list[int], b: list[int], scale: tuple[int, int] = RUBRIC_SCALE) -> float | None:
+    """
+    Cohen's kappa with quadratic weights for two raters on an ordinal scale:
+    1 - sum(w * observed) / sum(w * expected), w = (i - j)^2 / (k - 1)^2.
+    None when it is undefined (no pairs, or expected disagreement is zero).
+    """
+    if len(a) != len(b):
+        raise ValueError("Both raters need the same number of ratings.")
+    low, high = scale
+    k = high - low + 1
+    n = len(a)
+    if n == 0 or k < 2:
+        return None
+    observed = [[0] * k for _ in range(k)]
+    for x, y in zip(a, b):
+        if not (low <= x <= high and low <= y <= high):
+            raise ValueError(f"Ratings outside {low}-{high}: {x}, {y}")
+        observed[x - low][y - low] += 1
+    rows = [sum(observed[i]) for i in range(k)]
+    cols = [sum(observed[i][j] for i in range(k)) for j in range(k)]
+    weight = [[(i - j) ** 2 / (k - 1) ** 2 for j in range(k)] for i in range(k)]
+    disagreement = sum(weight[i][j] * observed[i][j] for i in range(k) for j in range(k))
+    expected = sum(weight[i][j] * rows[i] * cols[j] / n for i in range(k) for j in range(k))
+    if expected == 0:
+        return None
+    return round(1 - disagreement / expected, 4)
+
+
+def _mean_stdev(values: list[int]) -> dict:
+    return {
+        "mean": round(mean(values), 3) if values else None,
+        "stdev": round(stdev(values), 3) if len(values) > 1 else None,
     }
 
 
 def rubric_summary(rows: list[dict]) -> dict:
-    """Aggregate human adequacy/fluency ratings (1-5) for the translation stage."""
+    """
+    Aggregate human adequacy/fluency ratings (1-5) for the translation stage: mean and
+    sample stdev overall and per rater, and quadratic weighted Cohen's kappa when there
+    are exactly two raters (computed on the items both rated).
+    """
     low, high = RUBRIC_SCALE
-    result = {"ratings": len(rows), "items": len({r["item_id"] for r in rows}),
-              "raters": sorted({r["rater"] for r in rows})}
+    raters = sorted({r["rater"] for r in rows})
+    result = {"ratings": len(rows), "items": len({r["item_id"] for r in rows}), "raters": raters}
     for criterion in ("adequacy", "fluency"):
         values = [int(r[criterion]) for r in rows]
         bad = [v for v in values if not low <= v <= high]
         if bad:
             raise ValueError(f"{criterion} ratings outside {low}-{high}: {bad}")
-        result[criterion] = {
-            "mean": round(mean(values), 3) if values else None,
-            "stdev": round(stdev(values), 3) if len(values) > 1 else None,
+        summary = _mean_stdev(values)
+        summary["per_rater"] = {
+            rater: _mean_stdev([int(r[criterion]) for r in rows if r["rater"] == rater]) for rater in raters
         }
+        if len(raters) == 2:
+            by_rater = [{r["item_id"]: int(r[criterion]) for r in rows if r["rater"] == rater} for rater in raters]
+            shared = sorted(set(by_rater[0]) & set(by_rater[1]))
+            summary["kappa_quadratic"] = quadratic_weighted_kappa(
+                [by_rater[0][i] for i in shared], [by_rater[1][i] for i in shared]
+            )
+            summary["kappa_items"] = len(shared)
+        else:
+            summary["kappa_quadratic"] = None
+            summary["kappa_note"] = f"Kappa needs exactly 2 raters; found {len(raters)}."
+        result[criterion] = summary
     return result
 
 
@@ -324,28 +510,128 @@ def _read_jsonl(path: str) -> list[dict]:
     return [json.loads(line) for line in lines if line.strip()]
 
 
-def main() -> None:
-    if sys.platform == "win32":
+class ReferenceHashError(RuntimeError):
+    """The locked references do not match their recorded SHA-256 hashes."""
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def read_hash_file(hash_file: Path) -> dict[str, str]:
+    """Parse sha256sum output ("<hash>  <path>" or "<hash> *<path>") into {path: hash}."""
+    expected = {}
+    for line in hash_file.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        digest, _, name = line.strip().partition(" ")
+        expected[name.strip().lstrip("*").replace("\\", "/")] = digest.lower()
+    return expected
+
+
+def verify_references(root: Path = PROJECT_DIR, hash_file: Path | None = None) -> dict:
+    """
+    Check every data/gold/references/*.json against the recorded hashes. Reads only;
+    never writes to the references. ok is False when a file is missing, changed, or
+    present but not listed.
+    """
+    root = Path(root)
+    hash_file = Path(hash_file) if hash_file else root / REFERENCES_HASH_FILE
+    if not hash_file.exists():
+        return {"ok": False, "checked": 0, "matched": [], "mismatched": [], "missing": [], "unlisted": [],
+                "error": f"Hash file not found: {hash_file}"}
+    expected = read_hash_file(hash_file)
+    present = {path.relative_to(root).as_posix() for path in (root / REFERENCES_DIR).glob("*.json")}
+    matched, mismatched, missing = [], [], []
+    for name, digest in sorted(expected.items()):
+        path = root / name
+        if not path.is_file():
+            missing.append(name)
+        elif _sha256(path) == digest:
+            matched.append(name)
+        else:
+            mismatched.append(name)
+    unlisted = sorted(present - set(expected))
+    return {
+        "ok": bool(expected) and not (mismatched or missing or unlisted),
+        "checked": len(expected),
+        "matched": matched,
+        "mismatched": mismatched,
+        "missing": missing,
+        "unlisted": unlisted,
+    }
+
+
+def require_verified_references(root: Path = PROJECT_DIR, hash_file: Path | None = None) -> dict:
+    report = verify_references(root, hash_file)
+    if not report["ok"]:
+        problems = {key: report[key] for key in ("mismatched", "missing", "unlisted", "error") if report.get(key)}
+        raise ReferenceHashError(f"Locked references failed verification, refusing to score: {problems}")
+    return report
+
+
+def load_reference(article_id: str, root: Path = PROJECT_DIR) -> dict:
+    return json.loads((Path(root) / REFERENCES_DIR / f"{article_id}.json").read_text(encoding="utf-8"))
+
+
+def _row_id(row: dict, index: int) -> str:
+    return str(row.get("id") or row.get("article_id") or index)
+
+
+def score_knowledge_rows(rows: list[dict], root: Path = PROJECT_DIR) -> dict:
+    """Rows are {"id", "prediction", "gold"?}; a row without "gold" is scored against its locked reference."""
+    ids = [_row_id(row, i) for i, row in enumerate(rows)]
+    golds = [row["gold"] if "gold" in row else load_reference(i, root) for i, row in zip(ids, rows)]
+    return entity_f1([row["prediction"] for row in rows], golds, ids=ids)
+
+
+def score_summary_rows(rows: list[dict], root: Path = PROJECT_DIR) -> dict:
+    """Rows are {"id", "hypothesis", "reference"?}; a missing reference comes from the locked reference file."""
+    ids = [_row_id(row, i) for i, row in enumerate(rows)]
+    references = [row["reference"] if "reference" in row else load_reference(i, root)["summary"]
+                  for i, row in zip(ids, rows)]
+    return summary_scores([row["hypothesis"] for row in rows], references)
+
+
+def main(argv: list[str] | None = None) -> int:
+    if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
 
     parser = argparse.ArgumentParser(description="Offline stage evaluation metrics (no LLM judge).")
-    parser.add_argument("stage", choices=["romanisation", "summary", "knowledge", "rubric"])
-    parser.add_argument("path")
-    args = parser.parse_args()
+    parser.add_argument("stage", choices=["romanisation", "summary", "knowledge", "rubric", "verify-references"])
+    parser.add_argument("path", nargs="?", help="Input file (not needed for verify-references)")
+    parser.add_argument("--root", default=str(PROJECT_DIR), help=argparse.SUPPRESS)
+    args = parser.parse_args(argv)
+    root = Path(args.root)
+
+    if args.stage == "verify-references":
+        report = verify_references(root)
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+        return 0 if report["ok"] else 1
+    if not args.path:
+        parser.error(f"{args.stage} needs an input path")
+
+    if args.stage in ("summary", "knowledge"):
+        try:
+            require_verified_references(root)
+        except ReferenceHashError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
 
     if args.stage == "rubric":
         with open(args.path, encoding="utf-8", newline="") as handle:
             result = rubric_summary(list(csv.DictReader(handle)))
     elif args.stage == "knowledge":
-        rows = _read_jsonl(args.path)
-        result = entity_f1([r["prediction"] for r in rows], [r["gold"] for r in rows])
+        result = score_knowledge_rows(_read_jsonl(args.path), root)
+    elif args.stage == "summary":
+        result = score_summary_rows(_read_jsonl(args.path), root)
     else:
         rows = _read_jsonl(args.path)
-        scorer = romanisation_scores if args.stage == "romanisation" else summary_scores
-        result = scorer([r["hypothesis"] for r in rows], [r["reference"] for r in rows])
+        result = romanisation_scores([r["hypothesis"] for r in rows], [r["reference"] for r in rows])
 
     print(json.dumps(result, indent=2, ensure_ascii=False))
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

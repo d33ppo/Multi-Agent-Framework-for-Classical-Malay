@@ -16,7 +16,9 @@ from langchain_core.runnables import Runnable, RunnableParallel
 import pipeline_runner
 from llm_text_runtime import OPENROUTER_BASE_URL, LLMTextRuntime
 from pipeline_runner import build_llm_chain, iter_agent_pipeline
-from tests.support import LIVE, EnvTestCase, FakeNeural, FakeResponse, fake_openrouter, make_dictionary
+from tests.support import (
+    FAKE_SUMMARY, FAKE_TRANSLATION, LIVE, EnvTestCase, FakeNeural, FakeResponse, fake_openrouter, make_dictionary,
+)
 
 JAWI = "ايبو ڤد"
 
@@ -126,7 +128,7 @@ class ChainTests(EnvTestCase):
             ("agent_start", "summary"),
         ])
         self.assertEqual(set(events[7:9]), {("agent_done", "knowledge"), ("agent_done", "summary")})
-        self.assertEqual(events[9:], [("pipeline_result", None)])
+        self.assertEqual(events[9:], [("output_checks_done", None), ("pipeline_result", None)])
 
     def test_event_order_when_summary_is_skipped(self):
         events = run_events(self.mock_runtime, skip_summary=True)
@@ -136,6 +138,7 @@ class ChainTests(EnvTestCase):
             ("agent_skipped", "summary"),
             ("agent_start", "knowledge"),
             ("agent_done", "knowledge"),
+            ("output_checks_done", None),
             ("pipeline_result", None),
         ])
         self.assertEqual(events[-1]["summary"], "")
@@ -223,7 +226,7 @@ class ChainTests(EnvTestCase):
         self.assertEqual(status["error"], "RuntimeError: OpenRouter API error 503: upstream unavailable")
         self.assertEqual(final["translation"], "ibu pada")  # the romanised text, passed through
         self.assertEqual(final["incomplete_stages"], ["translation"])
-        self.assertEqual(final["summary"], "Ringkasan ujian.")
+        self.assertEqual(final["summary"], FAKE_SUMMARY)
         self.assertEqual(final["knowledge"]["themes"], ["ujian"])
 
     def test_live_chain_completes_all_three_llm_stages(self):
@@ -231,7 +234,7 @@ class ChainTests(EnvTestCase):
         self.answer_with(fake_openrouter)
         final = run_events(LLMTextRuntime(model="vendor/other"))[-1]
         self.assertEqual(final["incomplete_stages"], [])
-        self.assertEqual((final["translation"], final["summary"]), ("ibu pada masa dahulu", "Ringkasan ujian."))
+        self.assertEqual((final["translation"], final["summary"]), (FAKE_TRANSLATION, FAKE_SUMMARY))
         self.assertEqual(self.post.call_count, 3)
         self.assertEqual({call.kwargs["json"]["model"] for call in self.post.call_args_list}, {"vendor/other"})
 

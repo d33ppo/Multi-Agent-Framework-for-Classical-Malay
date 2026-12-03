@@ -89,6 +89,9 @@ python jawi_dictionary.py coverage data/ground_truth/*.txt
 
 # Offline stage evaluation metrics
 python stage_metrics.py romanisation eval/romanisation.jsonl
+python stage_metrics.py verify-references          # locked references vs ocr_training/results/references_sha256.txt
+python stage_metrics.py knowledge eval/knowledge.jsonl   # rows without "gold" use data/gold/references/<id>.json
+python stage_metrics.py rubric eval/translation_rubric.csv
 
 # Page-level OCR evaluation of the TrOCR provider on the locked test articles
 python scripts/eval_page_cer.py --export exports/<label_studio_export>.json --pages-base <dataset folder>

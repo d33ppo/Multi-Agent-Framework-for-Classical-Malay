@@ -141,6 +141,11 @@ erDiagram
 | confidence_score | numeric |  | Nullable, range 0-1 if available. |
 | error_message | text |  | Nullable. |
 | retry_count | integer |  | Default 0. |
+| model | text |  | Nullable. OpenRouter model id for LLM stages (`provenance.model`). |
+| temperature | numeric |  | Nullable. Sampling temperature of the call (0 for every LLM stage). |
+| prompt_sha256 | text |  | Nullable. SHA-256 of the agent's prompt template (`provenance.prompt_sha256`). |
+| git_commit | text |  | Nullable. Code version that produced the output (`provenance.git_commit`). |
+| output_flags | jsonb |  | Default `[]`. Output-check flags for this stage (`output_checks.<stage>.flags`); any flag sets the status to `needs_review`. |
 | created_at | timestamptz |  | Default now. |
 | completed_at | timestamptz |  | Nullable. |
 

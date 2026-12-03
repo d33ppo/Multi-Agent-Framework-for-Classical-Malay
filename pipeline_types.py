@@ -36,6 +36,8 @@ class PipelineResult:
     agreement_gate: dict[str, Any] = field(default_factory=dict)
     stage_status: dict[str, Any] = field(default_factory=dict)
     needs_human_review: bool = False
+    output_checks: dict[str, Any] = field(default_factory=dict)
+    provenance: dict[str, Any] = field(default_factory=dict)
     metadata: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:

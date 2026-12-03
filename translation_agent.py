@@ -4,6 +4,7 @@ Translation subagent: romanised Classical Malay -> modern Malay.
 
 from __future__ import annotations
 
+from llm_config import temperature
 from llm_text_runtime import LLMTextRuntime
 
 
@@ -17,6 +18,8 @@ Rules:
 - Do not summarise or omit details.
 - Output only the translated modern Malay text."""
 
+USER_PROMPT_TEMPLATE = "Terjemahkan teks Melayu Klasik Rumi ini ke Bahasa Melayu moden:\n\n{text}"
+
 
 def run_translation_agent(romanized_text: str, runtime: LLMTextRuntime) -> str:
     if runtime.is_mock:
@@ -24,9 +27,9 @@ def run_translation_agent(romanized_text: str, runtime: LLMTextRuntime) -> str:
 
     return runtime.generate_text(
         system_prompt=SYSTEM_PROMPT,
-        user_prompt=f"Terjemahkan teks Melayu Klasik Rumi ini ke Bahasa Melayu moden:\n\n{romanized_text}",
+        user_prompt=USER_PROMPT_TEMPLATE.format(text=romanized_text),
         max_tokens=10000,
-        temperature=0.15,
+        temperature=temperature("translation"),
     )
 
 

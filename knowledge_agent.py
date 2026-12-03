@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from llm_config import temperature
 from llm_text_runtime import LLMTextRuntime, extract_json_object
 
 logger = logging.getLogger(__name__)
@@ -41,6 +42,16 @@ Rules:
 - Do not add keys outside the schema.
 - Do not include markdown fences or explanation."""
 
+USER_PROMPT_TEMPLATE = "Ekstrak pengetahuan berstruktur daripada teks ini:\n\n{text}"
+REPAIR_PROMPT_TEMPLATE = (
+    "Your previous answer could not be used.\n"
+    "Problem: {problem}\n\n"
+    "Previous answer:\n"
+    "{bad_output}\n\n"
+    "Return the same information as valid JSON only, following the schema exactly. "
+    "No markdown fences and no explanation."
+)
+
 
 class KnowledgeValidationError(ValueError):
     """The model output cannot be used as a knowledge extraction result."""
@@ -52,9 +63,9 @@ def run_knowledge_agent(modern_malay_translation: str, runtime: LLMTextRuntime) 
 
     response = runtime.generate_text(
         system_prompt=SYSTEM_PROMPT,
-        user_prompt=f"Ekstrak pengetahuan berstruktur daripada teks ini:\n\n{modern_malay_translation}",
+        user_prompt=USER_PROMPT_TEMPLATE.format(text=modern_malay_translation),
         max_tokens=10000,
-        temperature=0.1,
+        temperature=temperature("knowledge"),
     )
     try:
         return parse_knowledge(response, modern_malay_translation)
@@ -66,7 +77,7 @@ def run_knowledge_agent(modern_malay_translation: str, runtime: LLMTextRuntime) 
         system_prompt=SYSTEM_PROMPT,
         user_prompt=_repair_prompt(response, problem),
         max_tokens=10000,
-        temperature=0.0,
+        temperature=temperature("knowledge_repair"),
     )
     try:
         return parse_knowledge(repaired, modern_malay_translation)
@@ -142,14 +153,7 @@ def _collapse_whitespace(text: str) -> str:
 
 
 def _repair_prompt(bad_output: str, problem: str) -> str:
-    return (
-        "Your previous answer could not be used.\n"
-        f"Problem: {problem}\n\n"
-        "Previous answer:\n"
-        f"{bad_output[:MAX_REPAIR_INPUT_CHARS]}\n\n"
-        "Return the same information as valid JSON only, following the schema exactly. "
-        "No markdown fences and no explanation."
-    )
+    return REPAIR_PROMPT_TEMPLATE.format(problem=problem, bad_output=bad_output[:MAX_REPAIR_INPUT_CHARS])
 
 
 def _mock_knowledge(text: str) -> dict:
