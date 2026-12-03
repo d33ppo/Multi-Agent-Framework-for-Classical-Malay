@@ -19,6 +19,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from llm_config import DEFAULT_MODEL  # the model id and temperatures live in llm_config
+
 try:
     from dotenv import load_dotenv
 except ImportError:  # pragma: no cover
@@ -31,7 +33,6 @@ ENV_FILE = Path(__file__).resolve().parent / ".env"
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 OPENROUTER_TIMEOUT_SECONDS = 120
-DEFAULT_MODEL = "google/gemini-2.5-flash"
 DEMO_MOCK_MODE = "demo_mock"
 _TRUE_VALUES = {"1", "true", "yes", "on"}
 
@@ -167,7 +168,7 @@ class LLMTextRuntime:
         system_prompt: str,
         user_prompt: str,
         max_tokens: int = 10000,
-        temperature: float = 0.2,
+        temperature: float = 0.0,
     ) -> str:
         """Generate plain-text output via OpenRouter, using LangChain's ChatOpenAI."""
         if self.is_mock:

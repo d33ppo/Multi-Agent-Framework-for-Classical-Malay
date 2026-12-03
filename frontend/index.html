@@ -251,11 +251,23 @@
         <div id="knowledgeGrid" class="grid grid-cols-2 md:grid-cols-3 gap-3"></div>
       </div>
 
+      <!-- Output checks (flags only; they never stop the pipeline) -->
+      <div id="card-checks" class="hidden fade-in bg-white rounded-2xl shadow-sm border border-slate-200 p-6 mb-6" style="border-left: 4px solid #64748b;">
+        <h3 class="text-sm font-semibold text-slate-600 uppercase tracking-wide mb-4 flex items-center gap-2">
+          Output Checks
+          <span class="text-xs text-slate-400 font-normal normal-case ml-1">FR06 translation · FR07 summary · grounding</span>
+          <span id="checksBadge" class="ml-auto text-xs font-semibold normal-case px-2 py-0.5 rounded-full"></span>
+        </h3>
+        <div id="checksList" class="space-y-2 text-sm"></div>
+      </div>
+
       <!-- Metadata bar -->
       <div id="metaBar" class="hidden bg-slate-100 border border-slate-200 rounded-xl px-5 py-3 text-xs text-slate-500 flex flex-wrap gap-x-6 gap-y-1 mb-10">
         <span>Model: <strong id="metaModel" class="text-slate-700"></strong></span>
         <span>Mode: <strong id="metaMode" class="text-slate-700"></strong></span>
         <span>Processing time: <strong id="metaTime" class="text-slate-700"></strong></span>
+        <span>Temperature: <strong id="metaTemperature" class="text-slate-700"></strong></span>
+        <span>Commit: <strong id="metaCommit" class="text-slate-700 font-mono"></strong></span>
       </div>
 
     </div>
@@ -381,6 +393,9 @@
       } else if (event.type === 'agreement_gate_done') {
         handleAgreementGate(event);
 
+      } else if (event.type === 'output_checks_done') {
+        renderOutputChecks(event);
+
       } else if (event.type === 'pipeline_done') {
         document.getElementById('totalTime').textContent = event.total_duration + 's';
         document.getElementById('logModel').textContent  = event.model;
@@ -389,6 +404,12 @@
         document.getElementById('metaModel').textContent = event.model;
         document.getElementById('metaMode').textContent  = event.mode === 'live' ? '🟢 live' : '🟡 mock';
         document.getElementById('metaTime').textContent  = event.total_duration + 's';
+        const prov = event.provenance || {};
+        const temps = Object.values(prov.temperature || {});
+        document.getElementById('metaTemperature').textContent =
+          temps.length ? [...new Set(temps)].join(' / ') : '—';
+        document.getElementById('metaCommit').textContent =
+          prov.git_commit ? prov.git_commit.slice(0, 7) + (prov.git_dirty ? ' (modified)' : '') : '—';
         document.getElementById('metaBar').classList.remove('hidden');
 
       } else if (event.type === 'error') {
@@ -442,6 +463,8 @@
       document.getElementById('summary-tag').textContent   = 'Automatic summarisation';
       document.getElementById('knowledge-tag').textContent = 'Structured entities & facts';
 
+      document.getElementById('card-checks').classList.add('hidden');
+      document.getElementById('checksList').innerHTML = '';
       document.getElementById('pipelineSummary').classList.add('hidden');
       document.getElementById('results').classList.add('hidden');
       document.getElementById('metaBar').classList.add('hidden');
@@ -531,6 +554,60 @@
           card.appendChild(wrap);
         }
         grid.appendChild(card);
+      }
+    }
+
+    // ── Output checks ─────────────────────────────────────────────
+    // Flags come from model output, so every value is set with textContent.
+    const CHECK_LABELS = {
+      translation: 'Translation (FR06): Malay, length 0.5–2.0× source',
+      summary:     'Summary (FR07): 3–5 sentences, ≤40% of translation',
+      grounding:   'Grounding: numbers and names appear in the translation',
+    };
+
+    function renderOutputChecks(checks) {
+      document.getElementById('results').classList.remove('hidden');
+      document.getElementById('card-checks').classList.remove('hidden');
+      const badge = document.getElementById('checksBadge');
+      const flagged = checks.needs_review;
+      badge.textContent = flagged ? `Needs review · ${checks.flag_count} flag(s)` : 'All checks passed';
+      badge.className = 'ml-auto text-xs font-semibold normal-case px-2 py-0.5 rounded-full ' +
+        (flagged ? 'bg-amber-100 text-amber-800' : 'bg-green-100 text-green-800');
+
+      const list = document.getElementById('checksList');
+      list.innerHTML = '';
+      if (checks.error) {
+        const p = document.createElement('p');
+        p.className = 'text-amber-700';
+        p.textContent = `The checks could not run: ${checks.error}`;
+        list.appendChild(p);
+        return;
+      }
+      for (const [stage, label] of Object.entries(CHECK_LABELS)) {
+        const result = checks[stage];
+        if (!result) continue;
+        const row = document.createElement('div');
+        const colour = result.status === 'flagged' ? 'bg-amber-50' : result.status === 'passed' ? 'bg-green-50' : 'bg-slate-50';
+        row.className = `${colour} rounded-lg px-3 py-2`;
+        const head = document.createElement('div');
+        head.className = 'flex items-center gap-2';
+        const icon = document.createElement('span');
+        icon.innerHTML = result.status === 'flagged' ? ICON_WARN : result.status === 'passed' ? ICON_DONE : ICON_SKIPPED;
+        const name = document.createElement('span');
+        name.className = 'text-slate-700 font-medium';
+        name.textContent = label;
+        const status = document.createElement('span');
+        status.className = 'ml-auto text-xs text-slate-500';
+        status.textContent = result.status;
+        head.append(icon, name, status);
+        row.appendChild(head);
+        (result.flags || []).forEach(flag => {
+          const line = document.createElement('p');
+          line.className = 'text-xs text-amber-800 mt-1 ml-6';
+          line.textContent = flag.items ? `${flag.message} ${flag.items.join(', ')}` : flag.message;
+          row.appendChild(line);
+        });
+        list.appendChild(row);
       }
     }
 

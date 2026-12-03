@@ -250,7 +250,8 @@ All of these are checked before the stream starts, so a rejected request gets a 
 | `agent_done` | `agent`, `result`, `duration`, `incomplete`, `error`; romanisation also has `method_b_text`; translation, summary and knowledge also have `attempts` |
 | `agreement_gate_done` | `status` (`passed`, `flagged`, `skipped`), `agreement`, `threshold`, `method_b_coverage`, `reason`, `needs_human_review` |
 | `agent_skipped` | `agent`, `reason` (summary skipped for short text) |
-| `pipeline_done` | `total_duration`, `model`, `mode`, `incomplete_stages`, `needs_human_review` |
+| `output_checks_done` | `translation`, `summary`, `grounding` (each `{status, flags, metrics}`), `flag_count`, `needs_review` |
+| `pipeline_done` | `total_duration`, `model`, `mode`, `incomplete_stages`, `output_checks`, `provenance`, `needs_human_review` |
 | `error` | `message` (unexpected failure outside the stage fault handler) |
 
 `summary` and `knowledge` `agent_done` events arrive in completion order because the two stages run concurrently.
@@ -258,6 +259,21 @@ All of these are checked before the stream starts, so a rejected request gets a 
 `attempts` is the number of times the stage was called. The three LLM stages are retried up to 2 times after an exception or a timeout, so the value is 1 to 3. A stage that still fails has `incomplete: true` and an `error` message. Its `result` is then the fallback: the romanised text for translation, an empty string for summary, and `{}` for knowledge.
 
 `mode` in `pipeline_done` is `live` or `mock`. It is `mock` only when the server runs with `APP_MODE=demo_mock`.
+
+**Output checks.** `output_checks_done` comes after the last `agent_done` and before `pipeline_done`. Each stage has `status` (`passed`, `flagged`, `skipped`), a `flags` list of `{code, message, ...}` and `metrics`. Flag codes: translation `language`, `length_ratio`, `empty`; summary `sentence_count`, `length_ratio`, `empty`; grounding `ungrounded_numbers`, `ungrounded_names` (with the missing values in `items`). The checks never stop the run. Any flag makes `needs_human_review` true. If the checks themselves fail, the object is `{error, flag_count: 1, needs_review: true}`.
+
+```json
+{
+  "type": "output_checks_done",
+  "translation": {"status": "passed", "flags": [], "metrics": {"words": 13, "malay_word_share": 0.54, "english_word_share": 0.0, "arabic_script_share": 0.0, "length_ratio": 1.9, "chars": 84, "source_chars": 44}},
+  "summary": {"status": "flagged", "flags": [{"code": "sentence_count", "message": "The summary has 1 sentence(s); 3-5 expected.", "sentences": 1, "allowed": [3, 5]}], "metrics": {"sentences": 1, "length_ratio": 0.18, "chars": 15}},
+  "grounding": {"status": "flagged", "flags": [{"code": "ungrounded_names", "message": "Capitalised names in the summary that are not in the translation.", "items": ["Sukarno"]}], "metrics": {"numbers_checked": 0, "names_checked": 1}},
+  "flag_count": 2,
+  "needs_review": true
+}
+```
+
+**Provenance.** `provenance` in `pipeline_done` records what produced the run: `{"model", "mode", "temperature": {"translation": 0.0, "summary": 0.0, "knowledge": 0.0, "knowledge_repair": 0.0}, "git_commit", "git_dirty", "prompt_sha256": {"translation", "summary", "knowledge", "knowledge_repair"}}`. `git_commit` and `git_dirty` are `null` when git is not available.
 
 **Knowledge result.** The `result` of the `knowledge` `agent_done` event is validated on the server and always has this shape:
 
@@ -405,6 +421,8 @@ Nothing is stored when the request is rejected.
   },
   "incomplete_stages": [],
   "needs_human_review": true,
+  "output_checks": {"translation": {"status": "passed", "flags": [], "metrics": {}}, "summary": {"status": "passed", "flags": [], "metrics": {}}, "grounding": {"status": "passed", "flags": [], "metrics": {}}, "flag_count": 0, "needs_review": false},
+  "provenance": {"model": "google/gemini-2.5-flash", "mode": "live", "temperature": {"translation": 0.0, "summary": 0.0, "knowledge": 0.0, "knowledge_repair": 0.0}, "git_commit": "4667120...", "git_dirty": false, "prompt_sha256": {"translation": "05d2...", "summary": "ca18...", "knowledge": "0127...", "knowledge_repair": "5498..."}},
   "error": null,
   "outputs": {
     "ocr_text": "...",
@@ -433,8 +451,8 @@ Nothing is stored when the request is rejected.
 | --- | --- |
 | `pending` | Stored and waiting for a free worker. |
 | `running` | Stages are being processed. |
-| `completed` | Every stage completed and the agreement gate passed. |
-| `needs_review` | The run finished, but at least one stage was incomplete or the agreement gate did not pass. `incomplete_stages` lists the stages. |
+| `completed` | Every stage completed, the agreement gate passed and no output check fired. |
+| `needs_review` | The run finished, but at least one stage was incomplete, the agreement gate did not pass, or an output check flagged the translation or summary. `incomplete_stages` lists the incomplete stages and `output_checks` the flags. |
 | `failed` | No OCR text was produced, so the agent stages were skipped. Also used when an unexpected error stopped the run, or the server restarted before the run finished. `error` explains why. |
 
 **Stage status** (`stages.<name>.status`)
@@ -468,7 +486,7 @@ A client may connect at any time, including after the run has finished, and alwa
 | --- | --- |
 | `agent_start`, `agent_done` | `agent` may also be `render` or `ocr`. For `render`, `result` is `{"pages", "dpi"}`. For `ocr`, `result` is the article OCR text, and the event also has `provider`, `mean_confidence` and a `pages` list of `{page, status, lines, mean_confidence}`. |
 | `agent_skipped` | Also sent for `ocr` when no page was rendered, and for the four agents when there is no OCR text. |
-| `pipeline_done` | Also has `run_id`, `status` (the final run status) and `error`. It is always the last event. |
+| `pipeline_done` | Also has `run_id`, `status` (the final run status) and `error`. It is always the last event. `output_checks` and `provenance` are `{}` when the agent stages were skipped. |
 
 Events arrive in stage order: `render`, `ocr`, `orchestrator_decision`, then the agent events as on the text endpoint. A comment line (`: keep-alive`) is sent every 15 seconds while a stage is still working.
 

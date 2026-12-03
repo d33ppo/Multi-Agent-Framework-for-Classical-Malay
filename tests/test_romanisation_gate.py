@@ -310,8 +310,9 @@ class StageMetricTests(unittest.TestCase):
             [{"people": ["Sukarno", "Fatimah"], "places": ["Jakarta"]}],
             [{"people": ["sukarno"], "places": ["Jakarta", "Malaya"]}],
         )
-        self.assertEqual(result["per_field"]["people"], {"precision": 0.5, "recall": 1.0, "f1": 0.6667})
-        self.assertEqual(result["micro"]["precision"], 0.6667)
+        self.assertEqual(result["micro"]["per_field"]["people"], {"precision": 0.5, "recall": 1.0, "f1": 0.6667})
+        self.assertEqual(result["micro"]["overall"]["precision"], 0.6667)
+        self.assertEqual(result["micro"]["per_field"]["dates"], "n/a")  # no gold dates
 
     def test_rubric_summary_and_validation(self):
         rows = [

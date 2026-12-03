@@ -37,7 +37,7 @@ The QA plan verifies the FYP prototype from upload to OCR, agent processing, sto
 | OCR training | Google Colab with PyTorch where GPU is required. |
 | OCR preprocessing | Python, OpenCV, PyMuPDF. |
 | Agents | LangChain (`ChatOpenAI` and a runnable chain). Automated tests run the real LangChain code and fake only the HTTP request to OpenRouter. Selected manual tests use the configured LLM API. |
-| Test runner | Pytest or equivalent Python test runner. |
+| Test runner | Pytest. The suite runs with no network: `conftest.py` makes any socket connection to a non-loopback address fail the test and puts the Hugging Face libraries in offline mode, and OpenRouter is faked in `tests/support.py`. |
 
 ## Test Data Strategy
 
@@ -101,6 +101,11 @@ The QA plan verifies the FYP prototype from upload to OCR, agent processing, sto
 | AG-12 | LangChain chain keeps the event stream | Run the pipeline in mock mode, with and without the summary. | Events arrive as: translation start and done, then knowledge and summary start, then their results in the order they finish, then the final result. The translation result arrives before the concurrent pair finishes. |  |
 | AG-13 | LangChain client does not retry | Fake a `503` from OpenRouter for the translation call. | One request per attempt: 3 requests for 3 fault handler attempts. The error text names the status and body. |  |
 | AG-14 | Request sent through `ChatOpenAI` | Fake the HTTP response and inspect the request. | The request goes to the OpenRouter chat completions URL with the chosen model, the agent temperature, `max_tokens`, and a system and a user message. |  |
+| AG-15 | Temperature 0 and provenance | Run the live pipeline against faked OpenRouter, including a knowledge repair call. | Every request (translation, summary, knowledge, repair) has `temperature: 0`. The result has `provenance` with the model, mode, the `llm_config.AGENT_TEMPERATURES`, the git commit (`null` without git) and the SHA-256 of each prompt template; changing a prompt changes its hash. Prompt wording is unchanged. |  |
+| AG-16 | FR06 translation check | Check Malay text, English text, untranslated Jawi, empty output, and length ratios 0.49, 0.5, 2.0 and 2.01. | Malay passes. English and Jawi get `language`, empty gets `empty`. 0.5 and 2.0 pass, 0.49 and 2.01 get `length_ratio`. |  |
+| AG-17 | FR07 summary check | Check summaries of 1, 2, 3, 5 and 6 sentences, with abbreviations and initials, and at 40% and 41% of the translation. | 3 to 5 sentences pass; others get `sentence_count`. "Dr." and "A." do not end a sentence. 40% passes, 41% gets `length_ratio`. |  |
+| AG-18 | Grounding check | Summaries with numbers and names that are and are not in the translation. | Missing numbers and names are listed in `ungrounded_numbers` / `ungrounded_names` (`195` is not found inside `1950`; names match case-insensitively; sentence starters and titles are ignored). |  |
+| AG-19 | Output flags route to review without stopping the run | Fake a one-sentence summary and an English translation; make the checks crash. | The pipeline finishes with the outputs untouched, `output_checks_done` precedes `pipeline_done`, `needs_human_review` is true, and an upload run ends as `needs_review` with `output_checks` and `provenance` stored. A crash in the checks becomes `{error, needs_review: true}`. A clean run stays `completed`. |  |
 | AG-06 | Agent contradiction | Mock translation contradicting source meaning. | System flags contradiction for human review. |  |
 
 ## Romanisation Test Cases
@@ -123,7 +128,7 @@ The QA plan verifies the FYP prototype from upload to OCR, agent processing, sto
 | --- | --- | --- | --- | --- |
 | TR-01 | Translate valid romanised text | Run Translation Agent. | Modern Malay translation is produced. |  |
 | TR-02 | Hallucinated translation | Mock translation with unsupported added meaning. | Human review or consistency check flags output. |  |
-| TR-03 | Human rubric evaluation | Student and supervisor rate a sample for adequacy and fluency (1-5); run `stage_metrics.py rubric`. | Mean and standard deviation per criterion are recorded. No LLM-as-a-judge. |  |
+| TR-03 | Human rubric evaluation | Student and supervisor rate a sample for adequacy and fluency (1-5); run `stage_metrics.py rubric`. | Mean and sample standard deviation per criterion, overall and per rater, and quadratic weighted Cohen's kappa between the two raters on the items both rated (`null` with another number of raters or no expected disagreement). Unit test: ratings 1 3 5 5 vs 1 4 5 4 give kappa 0.9 by hand. No LLM-as-a-judge. |  |
 
 ## Summarisation Test Cases
 
@@ -131,7 +136,8 @@ The QA plan verifies the FYP prototype from upload to OCR, agent processing, sto
 | --- | --- | --- | --- | --- |
 | SUM-01 | Summarise valid translation | Run Summarisation Agent. | Summary and key points are stored. |  |
 | SUM-02 | Summary stage fails | Mock summary exception or empty output. | Runtime Fault Handler marks the stage incomplete; knowledge extraction still completes. |  |
-| SUM-03 | ROUGE evaluation | Run `stage_metrics.py summary` against 20-30 human reference summaries. | ROUGE-1/2/L are recorded. |  |
+| SUM-03 | ROUGE evaluation | Run `stage_metrics.py summary` against 20-30 human reference summaries. | ROUGE-1/2/L are recorded. A row without `reference` uses the locked reference `data/gold/references/<id>.json`. |  |
+| SUM-04 | Locked references | Run `stage_metrics.py verify-references`; change, remove and add a reference file in a temporary copy, then score summary and knowledge. | Matching files pass (exit 0). A changed, missing or unlisted file fails (exit 1), and summary and knowledge scoring refuse to run (exit 2, nothing scored). The references are only read, never written. |  |
 
 ## Knowledge Extraction Test Cases
 
@@ -140,7 +146,7 @@ The QA plan verifies the FYP prototype from upload to OCR, agent processing, sto
 | KE-01 | Extract entities and topics | Run Knowledge Extraction Agent. | JSON has exactly `people`, `places`, `dates`, `organizations`, `themes`, `key_claims` as lists of strings, plus an `evidence` list. Unknown keys are dropped. |  |
 | KE-02 | Inconsistent extracted entity | Mock entity not supported by translation/source. | System flags entity for review. |  |
 | KE-03 | Invalid JSON extraction | Return malformed JSON, or JSON that breaks the schema. | One repair call. If the repaired output is valid it is used; otherwise the stage is marked incomplete. |  |
-| KE-04 | Compare to annotation | Run `stage_metrics.py knowledge` against manually tagged gold entities. | Per-field and micro precision/recall/F1 are recorded. |  |
+| KE-04 | Compare to annotation | Run `stage_metrics.py knowledge` against manually tagged gold entities. | Per-article scores and micro and macro precision/recall/F1, overall and per field. A gold item with "\|" variants matches a prediction equal to any variant (case-insensitive, whitespace collapsed), each gold item is matched once (maximum one-to-one matching), and repeated predictions count once. A field with an empty gold list is "n/a" for that article, left out of every average, and its predictions are listed under `na_field_predictions`. A row without `gold` uses the locked reference. |  |
 | KE-05 | Concurrency | Run summary and knowledge extraction on the same translation. | Both start after translation and run concurrently. |  |
 | KE-06 | Evidence quote check | Mock evidence items whose quotes are and are not in the input text. | Quotes found word for word are kept. Paraphrased, missing, or malformed evidence is dropped without failing the stage. |  |
 

@@ -120,7 +120,8 @@ Method A and Method B run in parallel on the same OCR text. Translation must fin
    - Translation Agent: consumes Method A output (or the fallback, see below).
    - Summarisation Agent and Knowledge Extraction Agent concurrently, both on the translation.
 7. The Runtime Fault Handler wraps every stage: on exception, timeout, or empty output it logs the incident, passes the last valid output through, and marks the stage incomplete. The three LLM stages (Translation, Summarisation, Knowledge Extraction) are retried up to 2 times before that happens. See "Runtime Fault Handler Behaviour" below.
-8. Flagged or incomplete items are shown to the user and require human review before being used as final evidence.
+8. The output checks (`output_checks.py`) then flag the translation and summary: FR06 (the translation reads as Malay and its length is 0.5 to 2.0 times the romanised source), FR07 (the summary has 3 to 5 sentences and is at most 40% of the translation's length), and grounding (every number and capitalised name in the summary appears in the translation; the missing ones are listed). They only add flags: they never stop the run or change an output. Any flag sets `needs_review`. A crash inside the checks becomes a review flag. See "Output Checks" below.
+9. Flagged or incomplete items are shown to the user and require human review before being used as final evidence.
 
 The same stage order is implemented once in `pipeline_runner.iter_agent_pipeline` and reused by the CLI runner, the FastAPI streaming endpoint, and the upload job runner.
 
@@ -152,7 +153,9 @@ flowchart LR
 - When the orchestrator skips the summary for a short text, the `RunnableParallel` holds only the knowledge step.
 - `iter_agent_pipeline` consumes the chain with `chain.stream()`. The translation result arrives as soon as it is ready, and the two concurrent results arrive in the order they finish. Each one becomes an `agent_done` event, so the event stream is the same as before LangChain was introduced.
 
-**The LLM call.** `LLMTextRuntime.generate_text` sends a system message and a user message through `ChatOpenAI`, configured with the OpenRouter base URL (`https://openrouter.ai/api/v1`), the model chosen for the run (from the server-side allowlist for API requests), a 120 second timeout, and `max_retries=0`. The agents keep their own prompts, temperature and token limit. Mock mode returns before any `ChatOpenAI` object is created.
+**The LLM call.** `LLMTextRuntime.generate_text` sends a system message and a user message through `ChatOpenAI`, configured with the OpenRouter base URL (`https://openrouter.ai/api/v1`), the model chosen for the run (from the server-side allowlist for API requests), a 120 second timeout, and `max_retries=0`. The agents keep their own prompts and token limit. Mock mode returns before any `ChatOpenAI` object is created.
+
+**Reproducibility.** `llm_config.py` is the one place for the default model id (`DEFAULT_MODEL`, overridden by `OPENROUTER_MODEL`) and the temperature of every LLM call (`AGENT_TEMPERATURES`: translation, summary, knowledge and the knowledge repair call, all `0`). Each agent keeps its prompt as a template (`SYSTEM_PROMPT` plus `USER_PROMPT_TEMPLATE`, and `REPAIR_PROMPT_TEMPLATE` for the repair call). Every run result carries `provenance`: the model id, the mode, the temperatures, the git commit (and whether tracked files differ from it), and the SHA-256 of each prompt template. A provider may still vary slightly at temperature 0, so the provenance records what was asked, not a guarantee of identical text.
 
 **What LangChain does not do here.** It does not retry, validate or parse. Retries belong to the Runtime Fault Handler, JSON validation and the repair call belong to the Knowledge Extraction agent, and the 85% check belongs to the Inter-Method Agreement Gate. LangGraph is not used: the chain has no cycles, and the retry loop lives inside each step.
 
@@ -191,7 +194,7 @@ flowchart LR
 | `ocr` | The OCR provider reads each page and returns lines of `{text, box, confidence, order, low_confidence}`. The stage records how many lines were flagged low confidence. | A failed page is left out and the stage is marked incomplete; the other pages still count. If no page gives any text, the agent stages are skipped and the run ends as `failed`. |
 | `romanisation` to `knowledge` | Unchanged agent pipeline, see "Coordination Logic". | As described under "Failure Handling". The run continues and ends as `needs_review`. |
 
-**Run status.** `pending`, `running`, then one of: `completed` (every stage completed and the gate passed), `needs_review` (finished, but a stage was incomplete or the gate did not pass), or `failed` (no OCR text, an unexpected error, or a server restart). These are the common status values of `DATABASE_SCHEMA.md`. A failing stage never stops a run that still has text to work on.
+**Run status.** `pending`, `running`, then one of: `completed` (every stage completed, the gate passed and no output check fired), `needs_review` (finished, but a stage was incomplete, the gate did not pass, or an output check flagged the translation or summary), or `failed` (no OCR text, an unexpected error, or a server restart). These are the common status values of `DATABASE_SCHEMA.md`. A failing stage never stops a run that still has text to work on.
 
 **OCR provider interface.** `OCRProvider.recognise_page(page)` returns the text lines of one rendered page. The provider is chosen on the server. `OCR_PROVIDER` wins when it is set. Otherwise the provider is `trocr` when `OCR_MODEL_PATH` is set, and `tesseract` when it is not.
 
@@ -266,8 +269,10 @@ The project uses three separate mechanisms. They must not be conflated or descri
 | Mechanism | When | Purpose | Implementation |
 | --- | --- | --- | --- |
 | Inter-Method Agreement Gate | Runtime, after SubAgent 1 | Character-level agreement between Method A and Method B, computed as 1 - edit distance / longer length after lowercasing and removing punctuation. At least 85% passes; lower flags the item for human review. Translation still runs so the reviewer sees full output. | `agreement_gate.py` |
-| Stage Evaluation Metrics | Offline, for thesis reporting only | Romanisation: BLEU and chrF against Majalah Qalam romanised PDFs. Translation: human adequacy and fluency rubric (1-5). Summarisation: ROUGE against human reference summaries. Knowledge extraction: F1 against manually tagged gold entities. No LLM-as-a-judge. | `stage_metrics.py` |
+| Stage Evaluation Metrics | Offline, for thesis reporting only | Romanisation: BLEU and chrF against Majalah Qalam romanised PDFs. Translation: human adequacy and fluency rubric (1-5), with mean, stdev and quadratic weighted Cohen's kappa between the two raters. Summarisation: ROUGE against human reference summaries. Knowledge extraction: F1 against manually tagged gold entities ("\|" variants, one-to-one matching, "n/a" for empty gold fields, per-article, micro and macro). Summary and knowledge scoring first verify the locked references in `data/gold/references/` against `ocr_training/results/references_sha256.txt` and refuse to score on any mismatch. No LLM-as-a-judge. | `stage_metrics.py` |
 | Runtime Fault Handler | Runtime, around every stage | Catches exceptions, timeouts, and empty output; retries LLM stages on exception or timeout; logs; passes through the last valid output; marks the stage incomplete. Not a quality score. | `fault_handler.py` |
+
+The output checks (`output_checks.py`, see "Output Checks") are runtime review flags on the translation and summary. They are not a fourth validation mechanism and not a quality score: they only route an output to human review.
 
 Interpretation limit: Method A and Method B are both derived from the same modern Jawi data, so agreement measures consistency between the two readings, not correctness against the manuscript. Majalah Qalam uses pre-1986 spelling (for example fa for p, and omitted vowel letters), which lowers both dictionary coverage and agreement.
 9. Final output is displayed in the frontend and stored in Supabase.
@@ -320,6 +325,22 @@ Every outcome records `attempts`, the number of times the stage function was cal
 The handler is the only place where an LLM call is retried. `ChatOpenAI` is created with `max_retries=0`, because its default of 2 retries inside the client would multiply the attempts (up to 9 calls for one stage) and hide them from `attempts`.
 
 A timed-out call cannot be cancelled, so a retry after a timeout can overlap with the abandoned call. Retries are written to the Python log today. They will also be stored in `system_logs` and counted in `agent_runs.retry_count` once Supabase is connected.
+
+## Output Checks
+
+`output_checks.run_output_checks` runs once per run, after the LLM chain, inside `iter_agent_pipeline`, so the CLI runner, the streaming route and upload runs get the same result. Lengths are characters after collapsing whitespace.
+
+| Stage | Check | Flag |
+| --- | --- | --- |
+| `translation` (FR06) | Language: at least 10% of the words are common Malay function words, more Malay than English function words, and at most 20% of the letters still in Arabic script. | `language` (or `empty`) |
+| `translation` (FR06) | Translation length / romanised source length between 0.5 and 2.0 (inclusive). | `length_ratio` |
+| `summary` (FR07) | 3 to 5 sentences (abbreviations such as "Dr." and initials do not end a sentence). | `sentence_count` (or `empty`) |
+| `summary` (FR07) | Summary length at most 40% of the translation. | `length_ratio` |
+| `grounding` | Every number and capitalised name in the summary appears in the translation (whole word, case-insensitive). | `ungrounded_numbers`, `ungrounded_names`, each with `items` |
+
+A name is a run of capitalised words, joined by `bin`, `binti` and similar connectors and split by punctuation. Titles and initials ("Dr.", "A.") are left out. A capitalised first word of a sentence is ignored when it is a common word ("Artikel", "Menurut"). Limitation: any other capitalised first word that does not appear in the translation is treated as a name and flagged, because it cannot be told apart from one.
+
+The result is stored per stage as `{status, flags, metrics}` (`status` is `passed`, `flagged` or `skipped`; the summary checks are skipped when the orchestrator skips the summary), with `flag_count` and `needs_review`. It is sent as an `output_checks_done` event, stored as `output_checks` on the run result, and shown in the frontend result view. `needs_review` makes `needs_human_review` true and, for upload runs, the run status `needs_review`.
 
 ## Knowledge Extraction Output Validation
 

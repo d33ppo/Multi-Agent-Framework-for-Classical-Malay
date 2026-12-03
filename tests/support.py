@@ -55,6 +55,11 @@ CONTROLLED_ENV = (
     "LANGCHAIN_TRACING_V2",
 )
 LIVE = {"OPENROUTER_API_KEY": "test-key-not-real", "ALLOW_EXTERNAL_MANUSCRIPT_API": "true"}
+# Fake agent outputs that pass the output checks for the test articles (Malay, a
+# translation/source length ratio inside 0.5-2.0, a 3-sentence summary under 40%
+# of the translation, no ungrounded names), so a clean run ends "completed".
+FAKE_TRANSLATION = "Ibu pada masa dahulu ialah orang yang dihormati dan disayangi oleh seluruh keluarga."
+FAKE_SUMMARY = "Ibu baik. Ia mulia. Ia dihormati."
 KNOWLEDGE_JSON = json.dumps(
     {"people": [], "places": [], "dates": [], "organizations": [], "themes": ["ujian"], "key_claims": []}
 )
@@ -76,9 +81,9 @@ def fake_openrouter(_url, **kwargs):
     """Answer each agent by looking at its system prompt (summary and knowledge run concurrently)."""
     system_prompt = kwargs["json"]["messages"][0]["content"]
     if "translator" in system_prompt:
-        return FakeResponse("ibu pada masa dahulu")
+        return FakeResponse(FAKE_TRANSLATION)
     if "summarise" in system_prompt:
-        return FakeResponse("Ringkasan ujian.")
+        return FakeResponse(FAKE_SUMMARY)
     return FakeResponse(KNOWLEDGE_JSON)
 
 

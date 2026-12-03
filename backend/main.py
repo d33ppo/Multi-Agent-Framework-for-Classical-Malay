@@ -223,6 +223,8 @@ def run_pipeline(request: PipelineRequest) -> StreamingResponse:
                         "model":              runtime.model,
                         "mode":               runtime.mode,
                         "incomplete_stages":  final.get("incomplete_stages", []),
+                        "output_checks":      final.get("output_checks", {}),
+                        "provenance":         final.get("provenance", {}),
                         "needs_human_review": final.get("needs_human_review", True)})
 
         except Exception as exc:

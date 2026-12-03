@@ -23,6 +23,8 @@ from tests.support import (
     FakeNeural,
     FakeResponse,
     TempDirTestCase,
+    FAKE_SUMMARY,
+    FAKE_TRANSLATION,
     fake_openrouter,
     make_dictionary,
     make_image,
@@ -193,8 +195,8 @@ class UploadRunTests(UploadTestCase):
             [{"text": PAGE_1, "box": None, "confidence": None, "order": None, "low_confidence": None}],
         )
         self.assertEqual(outputs["romanisation"]["text"], "ibu pada ibu pada ibu\npada ibu pada ibu pada")
-        self.assertEqual(outputs["translation"], "ibu pada masa dahulu")
-        self.assertEqual(outputs["summary"], "Ringkasan ujian.")
+        self.assertEqual(outputs["translation"], FAKE_TRANSLATION)
+        self.assertEqual(outputs["summary"], FAKE_SUMMARY)
         self.assertEqual(outputs["knowledge"]["themes"], ["ujian"])
 
         order = [(event["type"], event.get("agent")) for event in events]
@@ -249,7 +251,7 @@ class UploadRunTests(UploadTestCase):
         self.assertEqual((statuses["summary"], statuses["knowledge"]), ("completed", "completed"))
         # The romanised text was passed through as the last valid output.
         self.assertEqual(run["outputs"]["translation"], run["outputs"]["romanisation"]["text"])
-        self.assertEqual(run["outputs"]["summary"], "Ringkasan ujian.")
+        self.assertEqual(run["outputs"]["summary"], FAKE_SUMMARY)
 
         done = self.stream(response.json()["events_url"])[-1]
         self.assertEqual((done["type"], done["status"], done["incomplete_stages"]),

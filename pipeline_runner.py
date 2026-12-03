@@ -7,6 +7,8 @@ Flow:
       -> Translation
         -> Summarisation and Knowledge Extraction (concurrently)
 Every stage is wrapped by the Runtime Fault Handler (fault_handler.run_stage).
+After the chain, the output checks (output_checks.py) flag the translation and
+summary for review; they never stop the run or change an output.
 
 Romanisation and the gate are plain Python. Translation, Summarisation and
 Knowledge Extraction are one LangChain runnable chain (build_llm_chain).
@@ -29,8 +31,10 @@ from langchain_core.runnables import Runnable, RunnableAssign, RunnableLambda, R
 
 from fault_handler import StageOutcome, run_stage
 from knowledge_agent import KnowledgeValidationError, run_knowledge_agent
+from llm_config import run_provenance
 from llm_text_runtime import LLMNotConfiguredError, LLMTextRuntime, live_config_problem
 from ocr_input_adapter import load_ocr_input
+from output_checks import safe_output_checks
 from pipeline_types import PipelineResult
 from result_exporter import export_pipeline_run
 from romanisation_agent import (
@@ -120,7 +124,9 @@ def iter_agent_pipeline(
     """
     Run the agent stages and yield progress events.
 
-    The final event has type "pipeline_result" and carries every stage output.
+    The last two events are "output_checks_done" (flags on the translation and summary)
+    and "pipeline_result", which carries every stage output, the checks and the run
+    provenance (model, temperatures, git commit, prompt hashes).
     """
     if neural is None and runtime.is_mock:
         neural = MockNeuralRomaniser()
@@ -163,15 +169,22 @@ def iter_agent_pipeline(
                     yield {"type": "agent_start", "agent": started, "label": AGENT_LABELS[started]}
 
     summary = stages["summary"].output.strip() if "summary" in stages else ""
+    translation = stages["translation"].output.strip()
+    checks = safe_output_checks(
+        source=romanisation.text, translation=translation, summary=summary, summary_skipped=skip_summary,
+    )
+    yield {"type": "output_checks_done", **checks}
     yield {
         "type": "pipeline_result",
         "romanisation": romanisation.to_dict(),
-        "translation": stages["translation"].output.strip(),
+        "translation": translation,
         "summary": summary,
         "knowledge": stages["knowledge"].output,
         "stage_status": {name: outcome.to_dict() for name, outcome in stages.items()},
         "incomplete_stages": [name for name, outcome in stages.items() if outcome.incomplete],
-        "needs_human_review": romanisation.needs_human_review,
+        "output_checks": checks,
+        "provenance": run_provenance(runtime),
+        "needs_human_review": romanisation.needs_human_review or checks["needs_review"],
     }
 
 
@@ -221,6 +234,8 @@ def run_pipeline(
         agreement_gate=romanisation["agreement_gate"],
         stage_status=final["stage_status"],
         needs_human_review=final["needs_human_review"],
+        output_checks=final["output_checks"],
+        provenance=final["provenance"],
         metadata={
             "agent_runtime": runtime.provider,
             "agent_mode": runtime.mode,

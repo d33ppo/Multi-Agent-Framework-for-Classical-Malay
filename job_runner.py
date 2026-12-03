@@ -166,6 +166,8 @@ class JobRunner:
             "stages": {name: {"status": "pending"} for name in STAGES},
             "incomplete_stages": [],
             "needs_human_review": False,
+            "output_checks": {},
+            "provenance": {},
             "outputs": {},
             "error": None,
         })
@@ -234,9 +236,10 @@ class JobRunner:
                 run.set_stage(name, status="incomplete")
 
         gate_flagged = record["stages"]["agreement_gate"]["status"] in ("flagged", "skipped")
+        checks_flagged = bool((record.get("output_checks") or {}).get("needs_review"))
         if error:
             status = "failed"
-        elif record["incomplete_stages"] or gate_flagged:
+        elif record["incomplete_stages"] or gate_flagged or checks_flagged:
             status = "needs_review"
         else:
             status = "completed"
@@ -259,6 +262,8 @@ class JobRunner:
             "model": record["model"],
             "mode": record["mode"],
             "incomplete_stages": record["incomplete_stages"],
+            "output_checks": record.get("output_checks") or {},
+            "provenance": record.get("provenance") or {},
             "needs_human_review": status != "completed",
             "error": error,
         }
@@ -416,6 +421,7 @@ class JobRunner:
             method_b=stage_status["romanisation_method_b"],
         )
         self._mark_incomplete(run, final["incomplete_stages"])
+        run.update(output_checks=final["output_checks"], provenance=final["provenance"])
         run.update(outputs={
             **run.to_dict()["outputs"],
             "romanisation": final["romanisation"],
