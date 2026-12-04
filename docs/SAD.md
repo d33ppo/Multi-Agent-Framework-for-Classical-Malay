@@ -54,9 +54,9 @@ flowchart LR
         RB[Method B: reverse-lookup dictionary]
     end
     A --> RB
-    RA --> GATE{Inter-Method Agreement Gate: at least 85%}
+    RA --> GATE{Inter-Method Agreement Gate: at least 80%}
     RB --> GATE
-    GATE -- Below 85% --> R[Flag for Human Review]
+    GATE -- Below 80% --> R[Flag for Human Review]
     GATE --> F[SubAgent 2: Translation]
     R --> F
     F --> G[SubAgent 3: Summarisation]
@@ -81,7 +81,7 @@ Method A and Method B run in parallel on the same OCR text. Translation must fin
 
 | Agent | Input | Output | Stored In |
 | --- | --- | --- | --- |
-| Romanisation Agent | Original OCR Jawi text | Method A text (primary), Method B text, ambiguous/unknown word log, agreement score | `romanisation_outputs` |
+| Romanisation Agent | Original OCR Jawi text | Method B text (primary), Method A text, ambiguous/unknown word log, agreement score | `romanisation_outputs` |
 | Translation Agent | Romanised text | Modern Malay translation, notes, confidence/uncertainty | `translation_outputs` |
 | Summarisation Agent | Modern Malay translation | Summary, key points, confidence/uncertainty | `summaries` |
 | Knowledge Extraction Agent | Translation, summary, optional source text | JSON with entities, dates, places, topics, relationships, confidence | `extracted_knowledge` |
@@ -92,7 +92,7 @@ Method A and Method B run in parallel on the same OCR text. Translation must fin
 | --- | --- | --- |
 | OCR preprocessing | OpenCV, PyMuPDF | PDF/image handling and page preprocessing. |
 | Fine-tuned OCR | YOLO line detector (`ultralytics`) and fine-tuned TrOCR (`transformers`), run locally. The configured pair is `models/trocr_v2` with `models/yolo/qalam_lines_v2_e200.pt` at `LINE_DETECTOR_IMGSZ=1280` | Target CER at most 10% and character accuracy at least 90%. On the locked test articles: 8.68% matched-line CER end to end on the 13 test pages (TrOCR v2 + YOLO v2 200 epochs at imgsz 1280; 3.08% on hand-drawn boxes); Tesseract 64.3% on hand-cut lines. |
-| Romanisation Method A | `mesolitica/jawi-nanot5-small-malaysian-cased` via `transformers`, run locally | Pretrained model used as-is (no fine-tuning). Reported chrF2++ 98.01 Jawi to Rumi on modern Jawi. |
+| Romanisation Method A | `mesolitica/jawi-nanot5-small-malaysian-cased` via `transformers`, run locally | Pretrained model used as-is (no fine-tuning). Reported chrF2++ 98.01 Jawi to Rumi on modern Jawi. Output is capped at about twice the input tokens (it looped to 256 tokens on some Qalam lines), and ف is rewritten to ڤ before the model because Qalam and the OCR labels write p as fa (`JAWI_NEURAL_FA_TO_PA=0` turns this off). |
 | Romanisation Method B | Reverse-lookup dictionary built from `mesolitica/jawi-ms-en` (`wikipedia-1word.json` + `rumi-set.json`/`jawi-set.json` train split) | Rule-based. Retries pre-1986 spelling variants, splits joined prefixes, and flags ambiguous/unknown words. |
 | OCR baseline | Tesseract | Used as benchmark baseline. |
 | VLM OCR baseline | Configured VLM/API | Used where sample privacy and API settings permit. |
@@ -116,8 +116,8 @@ Method A and Method B run in parallel on the same OCR text. Translation must fin
 5. Agent orchestrator creates one `agent_runs` record per agent stage.
 6. Agents run in this order:
    - Romanisation Agent: Method A and Method B in parallel.
-   - Inter-Method Agreement Gate: compares A and B; below 85% flags the item for human review.
-   - Translation Agent: consumes Method A output (or the fallback, see below).
+   - Inter-Method Agreement Gate: compares A and B; below 80% flags the item for human review.
+   - Translation Agent: consumes Method B output (or the fallback, see below). Method B is primary because it had CER 12.1% against 25.5% for Method A on 1,303 Za'ba train + validation rows (`ocr_training/results/romanisation_eval/final/`).
    - Summarisation Agent and Knowledge Extraction Agent concurrently, both on the translation.
 7. The Runtime Fault Handler wraps every stage: on exception, timeout, or empty output it logs the incident, passes the last valid output through, and marks the stage incomplete. The three LLM stages (Translation, Summarisation, Knowledge Extraction) are retried up to 2 times before that happens. See "Runtime Fault Handler Behaviour" below.
 8. The output checks (`output_checks.py`) then flag the translation and summary: FR06 (the translation reads as Malay and its length is 0.5 to 2.0 times the romanised source), FR07 (the summary has 3 to 5 sentences and is at most 40% of the translation's length), and grounding (every number and capitalised name in the summary appears in the translation; the missing ones are listed). They only add flags: they never stop the run or change an output. Any flag sets `needs_review`. A crash inside the checks becomes a review flag. See "Output Checks" below.
@@ -157,7 +157,7 @@ flowchart LR
 
 **Reproducibility.** `llm_config.py` is the one place for the default model id (`DEFAULT_MODEL`, overridden by `OPENROUTER_MODEL`) and the temperature of every LLM call (`AGENT_TEMPERATURES`: translation, summary, knowledge and the knowledge repair call, all `0`). Each agent keeps its prompt as a template (`SYSTEM_PROMPT` plus `USER_PROMPT_TEMPLATE`, and `REPAIR_PROMPT_TEMPLATE` for the repair call). Every run result carries `provenance`: the model id, the mode, the temperatures, the git commit (and whether tracked files differ from it), and the SHA-256 of each prompt template. A provider may still vary slightly at temperature 0, so the provenance records what was asked, not a guarantee of identical text.
 
-**What LangChain does not do here.** It does not retry, validate or parse. Retries belong to the Runtime Fault Handler, JSON validation and the repair call belong to the Knowledge Extraction agent, and the 85% check belongs to the Inter-Method Agreement Gate. LangGraph is not used: the chain has no cycles, and the retry loop lives inside each step.
+**What LangChain does not do here.** It does not retry, validate or parse. Retries belong to the Runtime Fault Handler, JSON validation and the repair call belong to the Knowledge Extraction agent, and the 80% check belongs to the Inter-Method Agreement Gate. LangGraph is not used: the chain has no cycles, and the retry loop lives inside each step.
 
 **Notes.**
 
@@ -268,7 +268,7 @@ The project uses three separate mechanisms. They must not be conflated or descri
 
 | Mechanism | When | Purpose | Implementation |
 | --- | --- | --- | --- |
-| Inter-Method Agreement Gate | Runtime, after SubAgent 1 | Character-level agreement between Method A and Method B, computed as 1 - edit distance / longer length after lowercasing and removing punctuation. At least 85% passes; lower flags the item for human review. Translation still runs so the reviewer sees full output. | `agreement_gate.py` |
+| Inter-Method Agreement Gate | Runtime, after SubAgent 1 | Character-level agreement between Method A and Method B, computed as 1 - edit distance / longer length after lowercasing and removing punctuation. At least 80% passes; lower flags the item for human review. Translation still runs so the reviewer sees full output. The threshold was chosen by `scripts/eval_romanisation.py` as the highest Youden J for flagging rows where Method B (the primary output) has CER above 10%, on 1,303 Za'ba train + validation rows. It flags about 65% of rows and J is only 0.30, so it is review triage, not a quality guarantee. | `agreement_gate.py` |
 | Stage Evaluation Metrics | Offline, for thesis reporting only | Romanisation: BLEU and chrF against Majalah Qalam romanised PDFs. Translation: human adequacy and fluency rubric (1-5), with mean, stdev and quadratic weighted Cohen's kappa between the two raters. Summarisation: ROUGE against human reference summaries. Knowledge extraction: F1 against manually tagged gold entities ("\|" variants, one-to-one matching, "n/a" for empty gold fields, per-article, micro and macro). Summary and knowledge scoring first verify the locked references in `data/gold/references/` against `ocr_training/results/references_sha256.txt` and refuse to score on any mismatch. No LLM-as-a-judge. | `stage_metrics.py` |
 | Runtime Fault Handler | Runtime, around every stage | Catches exceptions, timeouts, and empty output; retries LLM stages on exception or timeout; logs; passes through the last valid output; marks the stage incomplete. Not a quality score. | `fault_handler.py` |
 
@@ -297,8 +297,8 @@ For this reason, the system:
 | Upload has the wrong type, is too large, or has too many pages | Rejected with `400` or `413` before anything is stored. |
 | OCR fails on a page | That page is left out, the OCR stage is marked incomplete, and the run continues on the other pages and ends as `needs_review`. |
 | No OCR text at all | The agent stages are skipped and the run ends as `failed` with the cause. No LLM call is made. |
-| Any stage raises, times out, or returns empty output | Runtime Fault Handler logs the incident, passes the last valid output through (Method A fails: Method B text; both fail: original OCR text; Translation fails: romanised text), and marks the stage incomplete. LLM stages are retried first when the failure is an exception or a timeout. |
-| Methods A and B disagree (below 85%) | Inter-Method Agreement Gate flags the item for human review; the pipeline continues. |
+| Any stage raises, times out, or returns empty output | Runtime Fault Handler logs the incident, passes the last valid output through (Method B fails: Method A text; both fail: original OCR text; Translation fails: romanised text), and marks the stage incomplete. LLM stages are retried first when the failure is an exception or a timeout. |
+| Methods A and B disagree (below 80%) | Inter-Method Agreement Gate flags the item for human review; the pipeline continues. |
 | LLM/API response is incomplete | The call raises an error. The Runtime Fault Handler retries it up to 2 times with the same prompt, then passes the last valid output through and marks the stage incomplete. |
 | Agent output contradicts previous agent output | Run consistency check, flag contradiction, store both outputs, and require human review before final approval. |
 | JSON output is invalid | Knowledge Extraction validates its JSON against the schema. Invalid output gets one repair call. If it is still invalid, the stage is marked incomplete and its result is empty. Storing the raw invalid output is planned with Supabase. |

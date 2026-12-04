@@ -69,6 +69,16 @@ def romanisation_scores(hypotheses: list[str], references: list[str]) -> dict:
     }
 
 
+def cer(hypotheses: list[str], references: list[str]) -> float:
+    """Corpus character error rate: total edit distance / total reference characters."""
+    import Levenshtein
+
+    _check_aligned(hypotheses, references)
+    total = sum(len(ref) for ref in references)
+    edits = sum(Levenshtein.distance(hyp, ref) for hyp, ref in zip(hypotheses, references))
+    return round(edits / total, 4) if total else 0.0
+
+
 def summary_scores(hypotheses: list[str], references: list[str]) -> dict:
     """Mean ROUGE-1/2/L F-measure. No stemming: the Porter stemmer is English-only."""
     from rouge_score import rouge_scorer

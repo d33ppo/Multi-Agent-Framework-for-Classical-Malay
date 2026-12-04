@@ -178,14 +178,22 @@ class RomanisationAgentTests(unittest.TestCase):
         outcome = run_romanisation_agent("ايبو ڤد", neural=FakeNeural("xyz qrs"), dictionary=make_dictionary())
         self.assertEqual(outcome.gate.status, "flagged")
         self.assertTrue(outcome.needs_human_review)
-        self.assertEqual(outcome.text, "xyz qrs")  # Method A remains the primary output
+        self.assertEqual(outcome.text, "ibu pada")  # Method B is the primary output
+        self.assertEqual(outcome.method_a.output, "xyz qrs")
 
     def test_methods_run_in_parallel(self):
         started = time.time()
         run_romanisation_agent("ايبو", neural=FakeNeural("ibu", delay=0.3), dictionary=make_dictionary())
         self.assertLess(time.time() - started, 0.6)
 
-    def test_method_a_failure_falls_back_to_method_b(self):
+    def test_method_b_failure_falls_back_to_method_a(self):
+        outcome = run_romanisation_agent("ايبو", neural=FakeNeural("ibu"), dictionary=FailingDictionary())
+        self.assertEqual(outcome.text, "ibu")
+        self.assertTrue(outcome.method_b.incomplete)
+        self.assertIsNone(outcome.gate)
+        self.assertTrue(outcome.needs_human_review)
+
+    def test_method_a_failure_still_passes_method_b(self):
         outcome = run_romanisation_agent(
             "ايبو ڤد", neural=FakeNeural(error=RuntimeError("model missing")), dictionary=make_dictionary()
         )

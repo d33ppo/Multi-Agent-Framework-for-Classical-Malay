@@ -21,7 +21,9 @@ import Levenshtein
 
 from jawi_normalise import normalise_rumi_for_comparison
 
-AGREEMENT_THRESHOLD = 0.85
+# Calibrated on 1,303 Za'ba train + validation rows (scripts/eval_romanisation.py): highest
+# Youden J for flagging rows where the primary output (Method B) has CER above 10%.
+AGREEMENT_THRESHOLD = 0.80
 
 
 def character_agreement(text_a: str, text_b: str) -> float:

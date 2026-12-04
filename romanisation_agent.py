@@ -6,10 +6,13 @@ Runs two independent methods in parallel on the same input:
   - Method B (dictionary): jawi_dictionary.JawiRumiDictionary (reverse lookup)
 then passes both through the Inter-Method Agreement Gate.
 
-Method A is the primary output passed to Translation; Method B is the
-independent check. If Method A fails, Method B's text is passed through
-instead; if both fail, the original OCR text is passed through. Each fallback
-is flagged by the Runtime Fault Handler.
+Method B is the primary output passed to Translation; Method A is the
+independent check. On the Za'ba gold set (1,303 train + validation rows,
+ocr_training/results/romanisation_eval/final/) Method B had CER 12.1% against
+25.5% for Method A, and was better in all 43 articles. Words Method B does not
+know stay in Jawi between ⟦ ⟧ so the reviewer can see them. If Method B fails,
+Method A's text is passed through instead; if both fail, the original OCR text is
+passed through. Each fallback is flagged by the Runtime Fault Handler.
 """
 
 from __future__ import annotations
@@ -113,10 +116,10 @@ def run_romanisation_agent(
             method_b_coverage=method_b.output.coverage,
         )
 
-    if not method_a.incomplete:
-        text = method_a.output
-    elif method_b_text:
+    if method_b_text:
         text = method_b_text
+    elif not method_a.incomplete:
+        text = method_a.output
     else:
         text = ocr_jawi_text  # last valid output: the original OCR text
 

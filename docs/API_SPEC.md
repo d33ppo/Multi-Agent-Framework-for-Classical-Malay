@@ -414,7 +414,7 @@ Nothing is stored when the request is rejected.
     "render": {"status": "completed", "duration": 1.9, "error": null, "attempts": 1, "pages": 4, "dpi": 300},
     "ocr": {"status": "completed", "duration": 21.4, "error": null, "provider": "tesseract", "pages": 4, "failed_pages": [], "mean_confidence": 0.61, "low_confidence_lines": 0, "render_dpi": 300},
     "romanisation": {"status": "completed", "duration": 2.2, "method_a": {}, "method_b": {}},
-    "agreement_gate": {"status": "flagged", "gate_status": "flagged", "agreement": 0.71, "threshold": 0.85, "reason": "..."},
+    "agreement_gate": {"status": "flagged", "gate_status": "flagged", "agreement": 0.71, "threshold": 0.80, "reason": "..."},
     "translation": {"status": "completed", "duration": 6.3, "error": null, "attempts": 1},
     "summary": {"status": "completed", "duration": 2.8, "error": null, "attempts": 1},
     "knowledge": {"status": "completed", "duration": 3.1, "error": null, "attempts": 1}
