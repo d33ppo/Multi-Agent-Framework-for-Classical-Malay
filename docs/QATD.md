@@ -112,14 +112,15 @@ The QA plan verifies the FYP prototype from upload to OCR, agent processing, sto
 
 | ID | Test Case | Steps | Expected Result | Pass/Fail |
 | --- | --- | --- | --- | --- |
-| ROM-01 | Romanise valid OCR Jawi | Run Romanisation Agent. | Method A and Method B text are both produced; Method A is passed to Translation. |  |
+| ROM-01 | Romanise valid OCR Jawi | Run Romanisation Agent. | Method A and Method B text are both produced; Method B is passed to Translation. |  |
 | ROM-02 | Ambiguous Jawi word | Include a Jawi spelling with several common Rumi readings. | Most frequent candidate is used and the word is logged as `ambiguous` with candidates. |  |
 | ROM-03 | Unknown Jawi word | Include a word missing from the dictionary. | Word stays visible as `⟦jawi⟧`, is logged as `unknown`, and nothing crashes. |  |
 | ROM-04 | Old (pre-1986) spelling | Include ف-for-p or final ة spellings. | Dictionary resolves the modern variant and records the rule used. |  |
-| ROM-05 | Methods agree | Mock A and B with matching output. | Agreement Gate passes (at least 85%). |  |
+| ROM-05 | Methods agree | Mock A and B with matching output. | Agreement Gate passes (at least 80%). |  |
 | ROM-06 | Methods disagree | Mock A and B with different output. | Gate flags the item for human review; pipeline continues. |  |
-| ROM-07 | Method A fails | Mock neural model error. | Method B text is passed through; gate is skipped; stage marked incomplete. |  |
-| ROM-08 | Compare to gold standard | Run `stage_metrics.py romanisation` against Qalam romanised PDFs. | BLEU and chrF are recorded. |  |
+| ROM-07 | Method A fails | Mock neural model error. | Method B text is still passed through; gate is skipped; item flagged for review. |  |
+| ROM-07b | Method B fails | Mock lookup table missing. | Method A text is passed through; gate is skipped; stage marked incomplete. |  |
+| ROM-08 | Compare to gold standard | Run `scripts/build_romanisation_gold.py` on the article sheet CSVs, then `scripts/eval_romanisation.py --split calibration`, `--split validation` and, once, `--split test`. | CER, BLEU and chrF per method are recorded; the gate threshold comes from the calibration split; the test split refuses a second run. |  |
 | ROM-09 | TrOCR spelling into Method B | Romanise TrOCR-style Jawi that uses ف for /p/ and no ڤ. | Method B finds the modern ڤ entries through the `fa_to_pa` old-spelling retry and no word is unknown. |  |
 
 ## Translation Test Cases
@@ -183,7 +184,7 @@ The QA plan verifies the FYP prototype from upload to OCR, agent processing, sto
 | Area | Acceptance Criteria |
 | --- | --- |
 | OCR | Fine-tuned OCR reaches CER of at most 10% and character accuracy of at least 90% on the held-out test split (split by article). The line-level CER uses hand-drawn boxes; the page-level matched-line CER from `scripts/eval_page_cer.py` (detected boxes) is reported next to it. |
-| Romanisation gate | Method A/B agreement is reported per item; items below 85% are flagged for human review. |
+| Romanisation gate | Method A/B agreement is reported per item; items below 80% are flagged for human review. |
 | Evaluation method | Stage metrics use BLEU/chrF, human rubric, ROUGE, and F1 only. LLM-as-a-judge is not used. |
 | OCR benchmark | Fine-tuned OCR, Tesseract, and VLM OCR are compared where configured and references exist. |
 | Agents | All agent stages produce stored outputs with status and confidence/uncertainty where possible. |

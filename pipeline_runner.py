@@ -143,8 +143,9 @@ def iter_agent_pipeline(
         "label": "Romanisation Agent",
         "result": romanisation.text,
         "duration": max(romanisation.method_a.duration, romanisation.method_b.duration),
-        "incomplete": romanisation.method_a.incomplete,
+        "incomplete": romanisation.method_b.incomplete,  # Method B is the primary output
         "method_b_text": romanisation.method_b.output.text if romanisation.method_b_details() else None,
+        "method_a_text": romanisation.method_a.output,
     }
     yield {"type": "agreement_gate_done", **romanisation.to_dict()["agreement_gate"],
            "needs_human_review": romanisation.needs_human_review}

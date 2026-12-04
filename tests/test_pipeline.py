@@ -109,8 +109,8 @@ class PipelineTests(unittest.TestCase):
             neural=MockNeuralRomaniser(),
             dictionary=JawiRumiDictionary({"حكايت": {"hikayat": 10}}),
         )
-        self.assertIn("MOCK", outcome.text)
-        self.assertEqual(outcome.method_b.output.text, "hikayat")
+        self.assertEqual(outcome.text, "hikayat")  # Method B is the primary output
+        self.assertIn("MOCK", outcome.method_a.output)
 
     def test_mock_pipeline_generates_artifacts(self):
         tmpdir = ROOT / "output" / "test_pipeline_temp"

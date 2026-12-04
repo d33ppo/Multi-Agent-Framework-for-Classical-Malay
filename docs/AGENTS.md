@@ -99,8 +99,8 @@ The stack above is the target. This is what exists in the repo today. Keep this 
 
 ```text
 OCR text
-  -> SubAgent 1 Romanisation: Method A (jawi-nanot5-small, neural) || Method B (reverse-lookup dictionary)
-  -> Inter-Method Agreement Gate (>=85% character agreement, else flag for human review)
+  -> SubAgent 1 Romanisation: Method A (jawi-nanot5-small, neural) || Method B (reverse-lookup dictionary); Method B is the primary output
+  -> Inter-Method Agreement Gate (>=80% character agreement, calibrated on Za'ba train + validation rows, else flag for human review)
   -> SubAgent 2 Translation (OpenRouter LLM through LangChain ChatOpenAI, default google/gemini-2.5-flash)
   -> SubAgent 3 Summarisation || SubAgent 4 Knowledge Extraction (concurrent in a RunnableParallel, both consume the translation)
   -> Output checks (flags only): FR06 translation, FR07 summary, grounding of summary numbers and names
@@ -116,7 +116,8 @@ Runtime Fault Handler wraps every stage.
 
 - Keep the three validation mechanisms separate and named: Inter-Method Agreement Gate (runtime), Stage Evaluation Metrics (offline), Runtime Fault Handler (runtime fault tolerance).
 - Do not use LLM-as-a-judge for scoring or evaluation.
-- Do not fine-tune a romanisation model; Method A is a pretrained model used as-is.
+- Do not fine-tune a romanisation model; Method A is a pretrained model used as-is (only decoding settings and the ف to ڤ input rewrite are ours).
+- Method B is the primary romanisation output; on the Za'ba gold set it had CER 12.1% against 25.5% for Method A and was better in all 43 articles.
 - Changing this workflow requires updating `docs/SAD.md` and this file.
 
 ## Strict Project Rules

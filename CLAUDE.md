@@ -27,8 +27,8 @@ Keep this file consistent with `docs/AGENTS.md`.
 1. Scanned Jawi PDF or image input
 2. Pre-processing — OpenCV, PyMuPDF
 3. Fine-tuned TrOCR — extracts Jawi Unicode text
-4. Romanisation agent — Method A (neural, jawi-nanot5-small) and Method B (reverse-lookup dictionary) run in parallel
-5. Inter-Method Agreement Gate — ≥85% character agreement to pass; below that, flag for human review
+4. Romanisation agent — Method A (neural, jawi-nanot5-small) and Method B (reverse-lookup dictionary) run in parallel; Method B is the primary output passed to Translation (CER 12.1% vs 25.5% for Method A on the Za'ba gold set)
+5. Inter-Method Agreement Gate — ≥80% character agreement to pass (calibrated on 1,303 Za'ba train + validation rows by `scripts/eval_romanisation.py`); below that, flag for human review
 6. Translation agent — Classical Malay to Modern Malay (OpenRouter LLM)
 7. Summarisation agent and Knowledge extraction agent — run concurrently on the translation
 8. Supabase storage
@@ -69,7 +69,7 @@ Total corpus line count is TBD — compute from annotation data (average lines/p
 
 - Classical Malay Jawi has unique glyphs absent from standard Arabic: ca ﭺ, ga ڬ, nga ڠ, pa ڤ, va ۏ, nya ڽ
 - Tesseract fails on these glyphs — hence the custom TrOCR fine-tuning approach
-- Romanisation uses Method A (pretrained `mesolitica/jawi-nanot5-small-malaysian-cased`, used as-is, text-to-text) and Method B (reverse-lookup dictionary in `jawi_dictionary.py`, built with `python jawi_dictionary.py build`). No LLM romanisation and no fine-tuning of a romanisation model
+- Romanisation uses Method A (pretrained `mesolitica/jawi-nanot5-small-malaysian-cased`, used as-is, text-to-text; decoding is capped at about twice the input length and ف is rewritten to ڤ before it, `JAWI_NEURAL_FA_TO_PA=0` turns that off) and Method B (reverse-lookup dictionary in `jawi_dictionary.py`, built with `python jawi_dictionary.py build`). No LLM romanisation and no fine-tuning of a romanisation model
 - Majalah Qalam uses pre-1986 Jawi spelling (ف for p, ة for final t, omitted vowel letters); the dictionary data is modern Jawi, so Method B retries old-spelling variants and flags low-confidence matches as ambiguous
 - Never overwrite original OCR output
 
@@ -81,6 +81,7 @@ The Stack list above is the target stack. This section states what exists in the
 
 - **Dataset preparation:** 3 issues (1950_11, 1950_12, 1951_01) have human-corrected ground truth. 1950_07, 1950_09 and 1950_10 are uncorrected and excluded. Dataset v2 (export of 15 Nov 2026): 6,259 lines from 112 pages, 5,054 train / 564 validation / 641 test, same locked test articles
 - **TrOCR:** training code is in `ocr_training/` (dataset builder, YOLO line detector, Colab notebooks, local training scripts; weights stay local under `models/` and on Drive). On the 641 held-out test lines (13 pages): Tesseract 64.3% CER on hand-cut lines, TrOCR v2 3.08% on hand-drawn boxes, and the full system (TrOCR v2 + YOLO v2 200 epochs, imgsz 1280) 8.68% matched-line CER, within the RO2 target of 10%. Results table in `ocr_training/README.md`; `models/trocr_v2` and `models/yolo/qalam_lines_v2_e200.pt` are the configured models. Local CUDA training scripts are `ocr_training/train_yolo.py` and `train_trocr.py`. Inference is wired as the `trocr` provider (`ocr_trocr.py`), the default once `OCR_MODEL_PATH` is set. It reuses the training preprocessing (YOLO boxes, XY-cut reading order, eval crop) and models stay local under `models/`. Tesseract and fixture providers remain for the baseline and tests. Page-level evaluation on the locked test articles is `scripts/eval_page_cer.py`. The low-confidence threshold is uncalibrated until task 3.6
+- **Romanisation evaluation:** `scripts/build_romanisation_gold.py` builds the Za'ba gold set from the article sheet CSVs (gitignored, under `data/gold/`) and `scripts/eval_romanisation.py` reports CER, BLEU and chrF per method and calibrates the gate on train + validation; the locked test articles are scored once with the calibrated threshold
 - **Agent pipeline:** implemented with Method A/B romanisation, agreement gate, fault handler, concurrent summary + KE, and output checks (FR06, FR07, grounding) that flag runs for review (`pipeline_runner.py`, `output_checks.py`). Temperature 0 for every LLM call and per-run provenance (`llm_config.py`)
 - **LangChain:** used for the three LLM stages. `llm_text_runtime.py` calls OpenRouter through `langchain-openai` `ChatOpenAI`, and `pipeline_runner.build_llm_chain` expresses Translation, then Summarisation and Knowledge Extraction, as one runnable chain with `RunnableParallel`. Romanisation and the agreement gate are plain Python. LangGraph is not used
 - **Frontend:** a single static `frontend/index.html`, not a React app yet
