@@ -27,8 +27,8 @@ Keep this file consistent with `docs/AGENTS.md`.
 1. Scanned Jawi PDF or image input
 2. Pre-processing — OpenCV, PyMuPDF
 3. Fine-tuned TrOCR — extracts Jawi Unicode text
-4. Romanisation agent — Method A (neural, jawi-nanot5-small) and Method B (reverse-lookup dictionary) run in parallel; Method B is the primary output passed to Translation (CER 12.1% vs 25.5% for Method A on the Za'ba gold set)
-5. Inter-Method Agreement Gate — ≥80% character agreement to pass (calibrated on 1,303 Za'ba train + validation rows by `scripts/eval_romanisation.py`); below that, flag for human review
+4. Romanisation agent — Method A (neural, jawi-nanot5-small) and Method B (reverse-lookup dictionary) run in parallel; Method B is the primary output passed to Translation (CER 11.8% vs 25.4% for Method A on the Za'ba gold set)
+5. Inter-Method Agreement Gate — ≥80% character agreement to pass (calibrated on 1,301 Za'ba train + validation rows by `scripts/eval_romanisation.py`); below that, flag for human review
 6. Translation agent — Classical Malay to Modern Malay (OpenRouter LLM)
 7. Summarisation agent and Knowledge extraction agent — run concurrently on the translation
 8. Supabase storage

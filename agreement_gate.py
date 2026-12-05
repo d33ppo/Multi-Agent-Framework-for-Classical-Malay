@@ -21,7 +21,7 @@ import Levenshtein
 
 from jawi_normalise import normalise_rumi_for_comparison
 
-# Calibrated on 1,303 Za'ba train + validation rows (scripts/eval_romanisation.py): highest
+# Calibrated on 1,301 Za'ba train + validation rows (scripts/eval_romanisation.py): highest
 # Youden J for flagging rows where the primary output (Method B) has CER above 10%.
 AGREEMENT_THRESHOLD = 0.80
 

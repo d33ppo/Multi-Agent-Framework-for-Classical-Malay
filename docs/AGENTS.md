@@ -117,7 +117,7 @@ Runtime Fault Handler wraps every stage.
 - Keep the three validation mechanisms separate and named: Inter-Method Agreement Gate (runtime), Stage Evaluation Metrics (offline), Runtime Fault Handler (runtime fault tolerance).
 - Do not use LLM-as-a-judge for scoring or evaluation.
 - Do not fine-tune a romanisation model; Method A is a pretrained model used as-is (only decoding settings and the ف to ڤ input rewrite are ours).
-- Method B is the primary romanisation output; on the Za'ba gold set it had CER 12.1% against 25.5% for Method A and was better in all 43 articles.
+- Method B is the primary romanisation output; on the Za'ba gold set it had CER 11.8% against 25.4% for Method A on 1,301 train + validation rows and was better in 41 of 43 articles (A won only the two smallest).
 - Changing this workflow requires updating `docs/SAD.md` and this file.
 
 ## Strict Project Rules

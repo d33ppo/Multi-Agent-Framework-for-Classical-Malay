@@ -7,9 +7,10 @@ Runs two independent methods in parallel on the same input:
 then passes both through the Inter-Method Agreement Gate.
 
 Method B is the primary output passed to Translation; Method A is the
-independent check. On the Za'ba gold set (1,303 train + validation rows,
-ocr_training/results/romanisation_eval/final/) Method B had CER 12.1% against
-25.5% for Method A, and was better in all 43 articles. Words Method B does not
+independent check. On the Za'ba gold set (1,301 train + validation rows,
+ocr_training/results/romanisation_eval/v3/) Method B had CER 11.8% against
+25.4% for Method A, and was better in 41 of 43 articles (A won only the two
+smallest, 1951_01_021 and 1951_01_022, with 2 and 9 rows). Words Method B does not
 know stay in Jawi between ⟦ ⟧ so the reviewer can see them. If Method B fails,
 Method A's text is passed through instead; if both fail, the original OCR text is
 passed through. Each fallback is flagged by the Runtime Fault Handler.
