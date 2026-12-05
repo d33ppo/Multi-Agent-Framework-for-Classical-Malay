@@ -118,6 +118,25 @@ class BuildTests(TempDirTestCase):
         self.assertEqual(summary["label_fixes"], {"⹁->،": 2})
         self.assertNotIn("ibu", json.dumps(summary))  # the summary carries no source text
 
+    def test_separator_rows_are_dropped_but_number_rows_stay(self):
+        sheets = self.tmp / "sheets"
+        sheets.mkdir()
+        rows = done_rows()[:2] + [
+            ["s.pdf", "-----✳-----✳----- Kopi Pahit", "-----٣-٣------", "-----٣-٣------"],
+            ["n.pdf", "2", "٢.", "٢."],
+            ["d.pdf", "Kata - kata", "كات - كات", "كات - كات"],
+        ]
+        write_sheet(sheets / "1950_12_007_DONE.csv", ["file_name", "rumi_sentence", "jawi_autotransliterated",
+                                                      "jawi_corrected"], rows)
+        gold, rumi = self.tmp / "gold", self.tmp / "rumi"
+        summary = build.build(sheets, {"test": ["1950_12_007"]}, gold, rumi)
+        ids = [json.loads(line)["id"] for line in (gold / "test.jsonl").read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(ids, ["1950_12_007_r001", "1950_12_007_r002", "1950_12_007_r004", "1950_12_007_r005"])
+        self.assertEqual(summary["splits"]["test"]["separator_rows"], ["1950_12_007_r003"])
+        self.assertTrue(build.is_separator_row("----------١٩-١٩-١٩-١٩"))
+        self.assertFalse(build.is_separator_row("٢."))
+        self.assertFalse(build.is_separator_row("دان ------ ايت"))
+
     def test_refused_train_sheet_is_skipped_but_refused_test_sheet_stops(self):
         sheets = self.tmp / "sheets"
         sheets.mkdir()

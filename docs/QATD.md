@@ -120,7 +120,7 @@ The QA plan verifies the FYP prototype from upload to OCR, agent processing, sto
 | ROM-06 | Methods disagree | Mock A and B with different output. | Gate flags the item for human review; pipeline continues. |  |
 | ROM-07 | Method A fails | Mock neural model error. | Method B text is still passed through; gate is skipped; item flagged for review. |  |
 | ROM-07b | Method B fails | Mock lookup table missing. | Method A text is passed through; gate is skipped; stage marked incomplete. |  |
-| ROM-08 | Compare to gold standard | Run `scripts/build_romanisation_gold.py` on the article sheet CSVs, then `scripts/eval_romanisation.py --split calibration`, `--split validation` and, once, `--split test`. | CER, BLEU and chrF per method are recorded; the gate threshold comes from the calibration split; the test split refuses a second run. |  |
+| ROM-08 | Compare to gold standard | Run `scripts/build_romanisation_gold.py` on the article sheet CSVs, then `scripts/eval_romanisation.py --split calibration`, `--split validation` and, once, `--split test`. | CER, BLEU and chrF per method are recorded; the gate threshold comes from the calibration split; the test split refuses a second run; separator rows (no letters, dash run in the Jawi) are not in the gold set. |  |
 | ROM-09 | TrOCR spelling into Method B | Romanise TrOCR-style Jawi that uses ف for /p/ and no ڤ. | Method B finds the modern ڤ entries through the `fa_to_pa` old-spelling retry and no word is unknown. |  |
 
 ## Translation Test Cases
