@@ -20,6 +20,12 @@ Output (gitignored, under data/):
   data/gold/rumi_articles/<article_id>.txt  full Za'ba Rumi text, one paragraph per sheet row,
                                             in sheet (reading) order
 
+Separator rows are dropped: a row whose Jawi cell has no letters and holds a run of five or
+more hyphens is the decorative "----✳----" line of the Rumi edition. Its Jawi was transliterated
+from that line, not read from the scan, so it is not Qalam text. Rows of digits or punctuation
+only (list numbers such as "٢." / "2") are printed text and stay. Dropped IDs are listed per split
+in the summary.
+
 Jawi is normalised with trocr_dataset.normalise_text (NFC, the same LABEL_MAP as
 the OCR labels, whitespace collapsed) line by line, keeping the printed line breaks
 because the romanisers work per line. Rumi is whitespace-collapsed to one line.
@@ -64,6 +70,7 @@ TASK_OVERRIDES = {1: ("1950_11_002", 0)}  # task 1 has no metadata in the export
 ARTICLE_ID = re.compile(r"\d{4}_\d{2}_\d{3}")
 _ARABIC = re.compile(r"[؀-ۿݐ-ݿࢠ-ࣿﭐ-﷿ﹰ-﻿]")
 SAMPLE_ROWS = 12
+SEPARATOR_RUN = re.compile(r"-{5,}")
 
 
 def arabic_fraction(text: str) -> float:
@@ -174,11 +181,17 @@ def validation_articles(export: Path | None, test_articles: list[str]) -> list[s
     return training_splits(export, test_articles)["validation"]
 
 
+def is_separator_row(jawi: str) -> bool:
+    """The Rumi edition's "----✳----" line, carried into the Jawi column: no letters, a long dash run."""
+    return bool(SEPARATOR_RUN.search(jawi)) and not any(char.isalpha() for char in jawi)
+
+
 def gold_rows(records: list[dict]) -> list[dict]:
-    """Rows usable for scoring: both sides non-empty. The row number stays out of the gold file."""
+    """Rows usable for scoring: both sides non-empty and not a separator row. The row number stays
+    out of the gold file."""
     keys = ("id", "article_id", "jawi_sentence", "rumi_sentence")
     return [{key: record[key] for key in keys} for record in records
-            if record["jawi_sentence"] and record["rumi_sentence"]]
+            if record["jawi_sentence"] and record["rumi_sentence"] and not is_separator_row(record["jawi_sentence"])]
 
 
 def rumi_article_text(records: list[dict]) -> str:
@@ -199,7 +212,7 @@ def build(sheets_dir: Path, splits: dict[str, list[str]], gold_dir: Path = GOLD_
     sheets = find_sheets(sheets_dir, all_articles)
     summary = {"splits": {}, "label_fixes": {}, "sheets": {a: p.name for a, p in sheets.items()}, "refused": {}}
     for split, articles in splits.items():
-        rows, per_article = [], {}
+        rows, per_article, separators = [], {}, []
         for article in articles:
             try:
                 records = read_sheet(sheets[article], article)
@@ -209,12 +222,14 @@ def build(sheets_dir: Path, splits: dict[str, list[str]], gold_dir: Path = GOLD_
                 summary["refused"][article] = str(error).split(" Header:")[0]
                 continue
             usable = gold_rows(records)
+            separators += [r["id"] for r in records if r["rumi_sentence"] and is_separator_row(r["jawi_sentence"])]
             rows.extend(usable)
             per_article[article] = {"sheet_rows": len(records), "gold_rows": len(usable)}
             rumi_dir.mkdir(parents=True, exist_ok=True)
             (rumi_dir / f"{article}.txt").write_text(rumi_article_text(records), encoding="utf-8")
         write_jsonl(gold_dir / f"{split}.jsonl", rows)
-        summary["splits"][split] = {"articles": sorted(per_article), "rows": len(rows), "per_article": per_article}
+        summary["splits"][split] = {"articles": sorted(per_article), "rows": len(rows), "per_article": per_article,
+                                    "separator_rows": separators}
     summary["label_fixes"] = dict(td.LABEL_FIX_COUNTS)
     return summary
 
