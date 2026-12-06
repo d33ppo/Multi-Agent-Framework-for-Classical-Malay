@@ -157,6 +157,9 @@ class LLMTextRuntime:
 
         self.model = "mock" if self.mode == "mock" else (model or default_model())
         self._chat = None  # ChatOpenAI, built on the first live call
+        # Model ids OpenRouter reported in its responses. The provider can route a request to
+        # another model than the one asked for, so evaluation runs record what actually answered.
+        self.response_models: set[str] = set()
 
     @property
     def is_mock(self) -> bool:
@@ -195,7 +198,9 @@ class LLMTextRuntime:
                 f"OpenRouter API error {exc.status_code}: {exc.response.text[:500]}"
             ) from exc
 
-        return _extract_text(_as_openai_response(reply))
+        data = _as_openai_response(reply)
+        self.response_models.add(data["model"])
+        return _extract_text(data)
 
     def _chat_model(self):
         if self._chat is None:

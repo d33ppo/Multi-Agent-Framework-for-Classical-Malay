@@ -1,0 +1,390 @@
+"""
+Tests for the downstream evaluation harness (scripts/eval_downstream.py) and the
+scoring it adds to stage_metrics.py: passages, generation guards, blind rating sheets,
+merging, the rubric report, normalised entity matching, empty-gold false positives,
+bootstrap intervals and the end-to-end report. Every LLM call is the mock runtime;
+gold rows, OCR predictions and references are synthetic files in a temporary folder.
+"""
+
+import csv
+import hashlib
+import importlib.util
+import json
+from types import SimpleNamespace
+from unittest import mock
+
+import stage_metrics as sm
+from llm_text_runtime import LLMTextRuntime
+from tests.support import LIVE, TempDirTestCase, make_dictionary
+
+import ocr_trocr
+
+SCRIPTS = ocr_trocr.PROJECT_DIR / "scripts"
+
+
+def load_script(name):
+    spec = importlib.util.spec_from_file_location(name, SCRIPTS / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+ev = load_script("eval_downstream")
+
+
+def words(n, word="kata"):
+    return " ".join([word] * n)
+
+
+def gold_row(article, n, rumi_words, jawi="ايبو ڤد"):
+    return {"id": f"{article}_r{n:03d}", "article_id": article, "jawi_sentence": jawi,
+            "rumi_sentence": rumi_words}
+
+
+class PassageTests(TempDirTestCase):
+    def test_passage_rule(self):
+        rows = [
+            gold_row("A", 1, words(50)), gold_row("A", 2, words(50)),  # 100 words, next row would pass 150
+            gold_row("A", 3, words(60)), gold_row("A", 4, words(200)),  # under 80, so the long row is added
+            gold_row("A", 5, words(10)),  # an article's last passage may be short
+            gold_row("B", 1, words(200)), gold_row("B", 2, words(10)),  # a long row alone closes at once
+        ]
+        passages = ev.build_passages(rows)
+        self.assertEqual([p["row_ids"] for p in passages], [
+            ["A_r001", "A_r002"], ["A_r003", "A_r004"], ["A_r005"], ["B_r001"], ["B_r002"],
+        ])
+        self.assertEqual([p["words"] for p in passages], [100, 260, 10, 200, 10])
+        self.assertEqual([p["passage_id"] for p in passages], ["A_p01", "A_p02", "A_p03", "B_p01", "B_p02"])
+        self.assertEqual(passages[0]["rumi"], words(50) + "\n\n" + words(50))
+
+    def test_ocr_text_follows_page_and_reading_order(self):
+        path = self.tmp / "pred.jsonl"
+        pages = [
+            {"article_id": "A", "page_index": 1, "pred": [{"order": 0, "text": "c"}]},
+            {"article_id": "A", "page_index": 0, "pred": [{"order": 1, "text": "b"}, {"order": 0, "text": "a"},
+                                                          {"order": 2, "text": "  "}]},
+            {"article_id": "Z", "page_index": 0, "pred": [{"order": 0, "text": "other"}]},
+        ]
+        path.write_text("".join(json.dumps(p) + "\n" for p in pages), encoding="utf-8")
+        self.assertEqual(ev.load_ocr_articles(path, ["A"]), {"A": "a\nb\nc"})
+        with self.assertRaises(ValueError):
+            ev.load_ocr_articles(path, ["A", "missing"])
+
+
+class HarnessCase(TempDirTestCase):
+    def setUp(self):
+        super().setUp()
+        self.gold = self.tmp / "gold"
+        self.gold.mkdir()
+        test_rows = [gold_row("T1", i, words(45, "rumah") + " Kuala Lumpur 1950.") for i in range(1, 6)]
+        test_rows += [gold_row("T2", i, words(90, "orang")) for i in range(1, 3)]
+        for split, rows in (("test", test_rows), ("validation", [gold_row("V1", 1, words(85))]),
+                            ("train", [gold_row("R1", 1, words(85))])):
+            (self.gold / ev.SPLIT_FILES[split]).write_text(
+                "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+        self.ocr = self.tmp / "pred.jsonl"
+        self.ocr.write_text("".join(json.dumps({"article_id": a, "page_index": 0,
+                                                "pred": [{"order": 0, "text": "ايبو ڤد"}]}) + "\n"
+                                    for a in ("T1", "T2")), encoding="utf-8")
+        self.runtime = LLMTextRuntime(provider="mock")
+
+    def generate(self, split="test", **kwargs):
+        kwargs.setdefault("out_dir", self.tmp / "runs" / split)
+        return ev.generate(split, self.runtime, gold_dir=self.gold, ocr_predictions=self.ocr,
+                           dictionary=make_dictionary(), **kwargs)
+
+
+class GenerateTests(HarnessCase):
+    def test_test_run_writes_every_output_with_provenance_and_manifest(self):
+        result = self.generate()
+        out = self.tmp / "runs" / "test"
+        passages = ev.read_jsonl(out / "passages.jsonl")
+        translations = ev.read_jsonl(out / "translations.jsonl")
+        articles = ev.read_jsonl(out / "articles.jsonl")
+        self.assertEqual(result["passages"], len(passages))
+        self.assertEqual(len(translations), 2 * len(passages))  # C1 and C2 per passage
+        self.assertEqual({(a["article_id"], a["condition"]) for a in articles},
+                         {(a, c) for a in ("T1", "T2") for c in ("C1", "C2", "C3")})
+        c2 = next(t for t in translations if t["condition"] == "C2")
+        self.assertIn("ibu pada", c2["input"])  # Method B text, not the Jawi
+        c1 = next(t for t in translations if t["condition"] == "C1")
+        self.assertIn("rumah", c1["input"])
+        provenance = json.loads((out / "provenance.json").read_text(encoding="utf-8"))
+        self.assertEqual(provenance["split"], "test")
+        self.assertEqual(provenance["response_models"], [])  # the mock runtime calls no model
+        self.assertIn("prompt_sha256", provenance)
+        self.assertIsNotNone(provenance["ocr_predictions_sha256"])
+        ev.verify_manifest(out)  # unchanged files pass
+
+    def test_test_split_is_never_overwritten(self):
+        self.generate()
+        with self.assertRaises(SystemExit):
+            self.generate(overwrite=True)
+
+    def test_other_splits_need_overwrite_and_cannot_use_c3(self):
+        self.generate("validation", conditions=("C1", "C2"))
+        with self.assertRaises(SystemExit):
+            self.generate("validation", conditions=("C1", "C2"))
+        self.generate("validation", conditions=("C1", "C2"), overwrite=True)
+        with self.assertRaises(SystemExit):
+            self.generate("train", conditions=("C1", "C3"))
+
+    def test_article_filter_and_no_passages(self):
+        result = self.generate("test", conditions=("C1",), articles=["T2"], passages=False)
+        self.assertEqual((result["passages"], result["articles"]), (0, 1))
+        with self.assertRaises(ValueError):
+            self.generate("validation", articles=["nope"], overwrite=True, conditions=("C1",))
+
+    def test_live_test_run_needs_a_clean_checkout(self):
+        live = SimpleNamespace(is_mock=False, model="m", mode="live", response_models=set())
+        with mock.patch.object(ev, "run_provenance", return_value={"git_dirty": True}):
+            with self.assertRaises(SystemExit):
+                ev.generate("test", live, out_dir=self.tmp / "live", gold_dir=self.gold,
+                            ocr_predictions=self.ocr, dictionary=make_dictionary())
+        self.assertFalse((self.tmp / "live").exists())
+
+    def test_a_changed_output_fails_the_manifest(self):
+        self.generate()
+        out = self.tmp / "runs" / "test"
+        with open(out / "translations.jsonl", "a", encoding="utf-8") as handle:
+            handle.write("{}\n")
+        with self.assertRaises(SystemExit):
+            ev.verify_manifest(out)
+
+
+class SheetTests(HarnessCase):
+    def setUp(self):
+        super().setUp()
+        self.generate()
+        self.run_dir = self.tmp / "runs" / "test"
+        self.result = ev.make_sheets(self.run_dir)
+        self.sheets = self.run_dir / "sheets"
+        self.key = json.loads((self.run_dir / "rating_key.json").read_text(encoding="utf-8"))
+
+    def read(self, name):
+        with open(self.sheets / name, encoding="utf-8-sig", newline="") as handle:
+            return list(csv.DictReader(handle))
+
+    def test_sheets_are_blind_and_split_into_halves(self):
+        passages = {v["passage_id"] for v in self.key.values()}
+        deep = self.read("deep_pass1_fluency.csv")
+        self.assertEqual(len(deep), 2 * len(passages))
+        self.assertNotIn("source_rumi", deep[0])  # fluency is judged without the source
+        self.assertNotIn("condition", deep[0])
+        self.assertIn("source_rumi", self.read("deep_pass2_adequacy.csv")[0])
+        half = len(deep) // 2
+        for passage in passages:
+            positions = [i for i, row in enumerate(deep) if self.key[row["item_id"]]["passage_id"] == passage]
+            self.assertEqual(len(positions), 2)
+            self.assertTrue(positions[0] < half <= positions[1])  # different halves
+
+    def test_supervisor_rates_both_outputs_of_half_the_passages(self):
+        supervisor = self.read("supervisor_pass2_adequacy.csv")
+        passages = {self.key[r["item_id"]]["passage_id"] for r in supervisor}
+        total = {v["passage_id"] for v in self.key.values()}
+        self.assertEqual(len(passages), (len(total) + 1) // 2)
+        self.assertEqual(len(supervisor), 2 * len(passages))
+
+    def test_sheets_are_made_once(self):
+        with self.assertRaises(SystemExit):
+            ev.make_sheets(self.run_dir)
+
+    def fill(self, name, column, value, tags=None):
+        rows = self.read(name)
+        for row in rows:
+            row[column] = value
+            for tag, tag_value in (tags or {}).items():
+                row[tag] = tag_value
+        with open(self.sheets / name, "w", encoding="utf-8-sig", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
+            writer.writeheader()
+            writer.writerows(rows)
+
+    def test_merge_refuses_blank_ratings_then_writes_the_rubric(self):
+        with self.assertRaises(SystemExit):
+            ev.merge_ratings(self.run_dir)
+        for rater in ("deep", "supervisor"):
+            self.fill(f"{rater}_pass1_fluency.csv", "fluency", "4")
+            self.fill(f"{rater}_pass2_adequacy.csv", "adequacy", "5", {"NAME": "x"})
+        result = ev.merge_ratings(self.run_dir)
+        with open(self.run_dir / "rubric.csv", encoding="utf-8", newline="") as handle:
+            rows = list(csv.DictReader(handle))
+        self.assertEqual(result["ratings"], len(rows))
+        self.assertEqual({r["condition"] for r in rows}, {"C1", "C2"})
+        self.assertEqual({r["NAME"] for r in rows}, {"1"})
+        report = sm.rubric_report(rows)
+        self.assertEqual(report["conditions"]["C1"]["adequacy"]["mean"], 5)
+        self.assertEqual(report["conditions"]["C1"]["tag_rates"]["NAME"], 1)
+
+    def test_merge_refuses_out_of_range(self):
+        for rater in ("deep", "supervisor"):
+            self.fill(f"{rater}_pass1_fluency.csv", "fluency", "6")
+            self.fill(f"{rater}_pass2_adequacy.csv", "adequacy", "3")
+        with self.assertRaises(SystemExit):
+            ev.merge_ratings(self.run_dir)
+
+
+class RubricReportTests(TempDirTestCase):
+    def rows(self):
+        def row(item, passage, condition, rater, adequacy, fluency, name=""):
+            return {"item_id": item, "passage_id": passage, "condition": condition, "rater": rater,
+                    "adequacy": str(adequacy), "fluency": str(fluency), "OMIT": "", "ADD": "0",
+                    "NAME": name, "MEAN": "", "OLD": ""}
+        return [
+            row("T1", "p1", "C1", "deep", 5, 5), row("T1", "p1", "C1", "sup", 4, 5, "1"),
+            row("T2", "p1", "C2", "deep", 3, 4), row("T2", "p1", "C2", "sup", 3, 2),
+            row("T3", "p2", "C1", "deep", 4, 4),
+            row("T4", "p2", "C2", "deep", 2, 3, "y"),
+        ]
+
+    def test_item_means_tags_agreement_and_paired_difference(self):
+        report = sm.rubric_report(self.rows())
+        c1 = report["conditions"]["C1"]
+        self.assertEqual(c1["items"], 2)
+        self.assertEqual(c1["adequacy"]["mean"], 4.25)  # items 4.5 and 4
+        self.assertEqual(c1["share_adequacy_4_plus"], 1.0)
+        self.assertEqual(c1["tag_rates"]["NAME"], 0.25)  # item T1 has 1 of 2 raters, T3 none
+        agreement = report["agreement"]
+        self.assertEqual(agreement["shared_items"], 2)
+        self.assertEqual(agreement["adequacy"]["exact"], 0.5)
+        self.assertEqual(agreement["adequacy"]["within_1"], 1.0)
+        self.assertEqual(agreement["fluency"]["within_1"], 0.5)
+        self.assertEqual(agreement["NAME"]["agreement"], 0.5)
+        diff = report["c2_minus_c1"]
+        self.assertEqual(diff["passages"], 2)
+        self.assertEqual(diff["adequacy"]["mean"], -1.75)  # (3 - 4.5) and (2 - 4)
+
+    def test_rejects_bad_ratings_and_tags(self):
+        rows = self.rows()
+        rows[0]["adequacy"] = "0"
+        with self.assertRaises(ValueError):
+            sm.rubric_report(rows)
+        rows = self.rows()
+        rows[0]["NAME"] = "maybe"
+        with self.assertRaises(ValueError):
+            sm.rubric_report(rows)
+
+    def test_binary_kappa(self):
+        self.assertEqual(sm.cohen_kappa_binary([1, 0, 1, 0], [1, 0, 1, 0]), 1.0)
+        self.assertEqual(sm.cohen_kappa_binary([1, 1, 0, 0], [1, 0, 1, 0]), 0.0)
+        self.assertIsNone(sm.cohen_kappa_binary([0, 0], [0, 0]))
+
+    def test_rubric_cli_uses_the_report_when_conditions_are_present(self):
+        path = self.tmp / "rubric.csv"
+        with open(path, "w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=list(self.rows()[0]))
+            writer.writeheader()
+            writer.writerows(self.rows())
+        with mock.patch("builtins.print") as printed:
+            self.assertEqual(sm.main(["rubric", str(path)]), 0)
+        self.assertIn("c2_minus_c1", json.loads(printed.call_args[0][0]))
+
+
+class BootstrapAndEntityTests(TempDirTestCase):
+    def test_bootstrap_is_deterministic_and_needs_two_units(self):
+        from statistics import mean
+        self.assertIsNone(sm.bootstrap_ci([3], mean))
+        self.assertEqual(sm.bootstrap_ci([2, 2, 2], mean), [2, 2])
+        a = sm.bootstrap_ci([1, 2, 3, 4, 5], mean, resamples=500)
+        self.assertEqual(a, sm.bootstrap_ci([1, 2, 3, 4, 5], mean, resamples=500))
+        self.assertTrue(a[0] < 3 < a[1])
+
+    def test_normalisation_rules(self):
+        n = sm.normalise_entity
+        self.assertEqual(n("Tuan Haji Abdul-Rahman"), "abdulrahman")
+        self.assertEqual(n("Che' Gu Mat"), "gu mat")
+        self.assertEqual(n("Chik Shamsuddin"), "cik syamsuddin")
+        self.assertEqual(n("Dzulkifli"), "zulkifli")
+        self.assertEqual(n("Raja Muda"), "raja muda")  # royal titles stay
+        self.assertEqual(n("Haji"), "haji")  # a bare title keeps its word
+        self.assertEqual(n("tahun 1950", "dates"), "1950")
+        self.assertEqual(n("tahun 1950"), "tahun 1950")  # only for dates
+
+    def test_normalised_match_and_empty_gold_false_positives(self):
+        preds = [{"people": ["Haji Chik"], "places": [], "dates": ["1951"], "organizations": []}]
+        golds = [{"people": ["Cik"], "places": ["Mesir"], "dates": [], "organizations": []}]
+        strict = sm.entity_f1(preds, golds)
+        normalised = sm.entity_f1(preds, golds, normalised=True)
+        self.assertEqual(strict["micro"]["overall"]["f1"], 0.0)
+        self.assertEqual(normalised["micro"]["overall"]["recall"], 0.5)  # Cik found, Mesir missed
+        self.assertEqual(normalised["micro"]["overall"]["precision"], 1.0)  # the date is n/a here
+        with_fp = normalised["micro_empty_gold_fp"]["overall"]
+        self.assertEqual((with_fp["precision"], with_fp["empty_gold_predictions"]), (0.5, 1))  # counted now
+        self.assertEqual(normalised["micro_empty_gold_fp"]["per_field"]["dates"]["precision"], 0.0)
+
+    def test_preservation(self):
+        kept = ev.preservation("Pada tahun 1950 Tuan Haji Chik pergi ke Kuala Lumpur.",
+                               "Pada tahun 1950, Tuan Haji Cik pergi ke Kuala Lumpur.")
+        self.assertEqual((kept["numbers"], kept["numbers_kept"]), (1, 1))
+        self.assertEqual(kept["names"], kept["names_kept"])
+        lost = ev.preservation("Ia tiba 1950 di Kuala Lumpur.", "Ia tiba 1951 di sana.")
+        self.assertEqual((lost["numbers_kept"], lost["names_kept"]), (0, 0))
+
+
+class ReportTests(HarnessCase):
+    def write_reference(self, article, summary, **entities):
+        folder = self.tmp / sm.REFERENCES_DIR
+        folder.mkdir(parents=True, exist_ok=True)
+        data = {"article_id": article, "summary": summary,
+                **{f: entities.get(f, []) for f in ("people", "places", "dates", "organizations")}}
+        path = folder / f"{article}.json"
+        path.write_text(json.dumps(data), encoding="utf-8")
+        return path
+
+    def lock(self, paths):
+        hash_file = self.tmp / sm.REFERENCES_HASH_FILE
+        hash_file.parent.mkdir(parents=True, exist_ok=True)
+        hash_file.write_text("".join(
+            f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.relative_to(self.tmp).as_posix()}\n" for p in paths),
+            encoding="utf-8")
+
+    def test_report_scores_locked_references_and_targets(self):
+        self.generate()
+        run_dir = self.tmp / "runs" / "test"
+        refs = [self.write_reference("T1", "Ringkasan tentang rumah di Kuala Lumpur.", places=["Kuala Lumpur"]),
+                self.write_reference("T2", "Ringkasan tentang orang.")]
+        self.lock(refs)
+        result = ev.report([run_dir], root=self.tmp)
+        self.assertEqual(result["references_used"], ["T1", "T2"])
+        block = result["by_split"]["test"]
+        self.assertEqual(set(block["summary"]), {"C1", "C2", "C3"})
+        self.assertIn("lead3", block["summary"]["C1"])
+        self.assertIn("primary_strict_micro_f1_empty_gold_fp", block["entities"]["C1"])
+        self.assertEqual(block["rubric"], "not rated yet (run merge after both raters finish)")
+        self.assertIn("propagation_chrf_c2_vs_c1", block["translation_checks"])
+        self.assertEqual(result["pre_registered_targets"]["judged_on"], "test")
+        self.assertIn("entities_c1_strict_micro_f1", result["pre_registered_targets"])
+        self.assertNotIn("all_runs", result)
+
+    def test_report_keeps_splits_apart_and_judges_targets_on_test(self):
+        self.generate()
+        self.generate("train", conditions=("C1", "C2"), passages=False)
+        refs = [self.write_reference(a, "Ringkasan tentang orang.") for a in ("T1", "T2", "R1")]
+        self.lock(refs)
+        result = ev.report([self.tmp / "runs" / "train", self.tmp / "runs" / "test"], root=self.tmp)
+        self.assertEqual(result["by_split"]["train"]["summary"]["C1"]["articles"], 1)
+        self.assertEqual(result["by_split"]["test"]["summary"]["C1"]["articles"], 2)
+        self.assertEqual(result["all_runs"]["summary"]["C1"]["articles"], 3)
+        self.assertEqual(result["by_split"]["train"]["rubric"], "no rubric passages")
+        self.assertEqual(result["pre_registered_targets"]["judged_on"], "test")
+
+    def test_report_refuses_changed_references(self):
+        self.generate()
+        ref = self.write_reference("T1", "Asal.")
+        self.lock([ref])
+        ref.write_text(json.dumps({"article_id": "T1", "summary": "Diubah."}), encoding="utf-8")
+        with self.assertRaises(sm.ReferenceHashError):
+            ev.report([self.tmp / "runs" / "test"], root=self.tmp)
+
+
+class ResponseModelTests(TempDirTestCase):
+    def test_runtime_records_the_model_that_answered(self):
+        import os
+        os.environ.update(LIVE)  # restored by EnvTestCase
+        runtime = LLMTextRuntime(provider="auto")
+        reply = SimpleNamespace(content="Teks.", response_metadata={"model_name": "google/gemini-2.5-flash-001",
+                                                                   "finish_reason": "stop"})
+        chat = SimpleNamespace(invoke=lambda *a, **k: reply)
+        with mock.patch.object(runtime, "_chat_model", return_value=chat):
+            self.assertEqual(runtime.generate_text(system_prompt="s", user_prompt="u"), "Teks.")
+        self.assertEqual(runtime.response_models, {"google/gemini-2.5-flash-001"})
