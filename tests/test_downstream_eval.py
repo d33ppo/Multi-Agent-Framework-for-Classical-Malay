@@ -190,6 +190,14 @@ class SheetTests(HarnessCase):
             self.assertEqual(len(positions), 2)
             self.assertTrue(positions[0] < half <= positions[1])  # different halves
 
+    def test_both_raters_get_the_same_items_in_the_same_order(self):
+        zaba = [r["item_id"] for r in self.read("zaba_pass2_adequacy.xlsx")]
+        hasnoor = [r["item_id"] for r in self.read("hasnoor_pass2_adequacy.xlsx")]
+        self.assertEqual(zaba, hasnoor)
+        self.assertEqual(sorted(zaba), sorted(self.key))
+        self.assertEqual(self.result["items_per_rater"], {"zaba": len(self.key), "hasnoor": len(self.key)})
+        self.assertEqual(self.result["minutes_per_rater"], len(self.key) * 2 * ev.MINUTES_PER_ITEM_PASS)
+
     def test_xlsx_has_malay_headers_dropdowns_and_tag_cells(self):
         from openpyxl import load_workbook
         ws = load_workbook(self.sheets / "zaba_pass2_adequacy.xlsx").active
@@ -260,6 +268,44 @@ class PilotSheetTests(HarnessCase):
         self.assertEqual(len({v["passage_id"] for v in record["items"].values()}), 2)
 
 
+class PassageSelectionTests(TempDirTestCase):
+    # The 35 test passages by article (mock run of 6 Dec 2026).
+    COUNTS = {"1950_11_009": 8, "1950_11_013": 2, "1950_12_003": 7, "1950_12_007": 4, "1950_12_010": 12,
+              "1950_12_014": 2}
+
+    def passages(self):
+        return {f"{a}_p{i:02d}": a for a, n in self.COUNTS.items() for i in range(1, n + 1)}
+
+    def test_fifteen_of_thirty_five_by_largest_remainder(self):
+        chosen = ev.select_rubric_passages(self.passages(), 15)
+        self.assertEqual(len(chosen), 15)
+        per_article = {a: sum(p.startswith(a) for p in chosen) for a in self.COUNTS}
+        # exact shares 3.43, 0.86, 3.0, 1.71, 5.14, 0.86: floors 3,0,3,1,5,0, then +1 for 013, 014, 007
+        self.assertEqual(per_article, {"1950_11_009": 3, "1950_11_013": 1, "1950_12_003": 3, "1950_12_007": 2,
+                                       "1950_12_010": 5, "1950_12_014": 1})
+        self.assertEqual(chosen, ev.select_rubric_passages(self.passages(), 15))  # fixed seed
+        self.assertNotEqual(chosen, ev.select_rubric_passages(self.passages(), 15, seed=7))
+
+    def test_all_passages_when_n_covers_them_and_n_must_be_positive(self):
+        self.assertEqual(ev.select_rubric_passages(self.passages(), 40), sorted(self.passages()))
+        with self.assertRaises(SystemExit):
+            ev.select_rubric_passages(self.passages(), 0)
+
+
+class ChosenPassageSheetTests(HarnessCase):
+    def test_make_sheets_rates_only_the_chosen_passages(self):
+        self.gold.joinpath("validation.jsonl").write_text("".join(
+            json.dumps(gold_row(a, i, words(90))) + "\n" for a in ("V1", "V2") for i in (1, 2, 3, 4)),
+            encoding="utf-8")
+        self.generate("validation", conditions=("C1", "C2"))
+        run_dir = self.tmp / "runs" / "validation"
+        result = ev.make_sheets(run_dir, n_passages=4)
+        self.assertEqual((result["passages"], result["items"]), (4, 8))
+        self.assertEqual(result["passages_per_article"], {"V1": 2, "V2": 2})
+        record = json.loads((run_dir / "rating_key.json").read_text(encoding="utf-8"))
+        self.assertEqual(sorted({v["passage_id"] for v in record["items"].values()}), record["passages"])
+
+
 class RubricReportTests(TempDirTestCase):
     def rows(self):
         def row(item, passage, condition, rater, adequacy, fluency, name=""):
@@ -267,10 +313,10 @@ class RubricReportTests(TempDirTestCase):
                     "adequacy": str(adequacy), "fluency": str(fluency), "OMIT": "", "ADD": "0",
                     "NAME": name, "MEAN": "", "OLD": ""}
         return [
-            row("T1", "p1", "C1", "deep", 5, 5), row("T1", "p1", "C1", "sup", 4, 5, "1"),
-            row("T2", "p1", "C2", "deep", 3, 4), row("T2", "p1", "C2", "sup", 3, 2),
-            row("T3", "p2", "C1", "deep", 4, 4),
-            row("T4", "p2", "C2", "deep", 2, 3, "y"),
+            row("T1", "p1", "C1", "zaba", 5, 5), row("T1", "p1", "C1", "hasnoor", 4, 5, "1"),
+            row("T2", "p1", "C2", "zaba", 3, 4), row("T2", "p1", "C2", "hasnoor", 3, 2),
+            row("T3", "p2", "C1", "zaba", 4, 4),
+            row("T4", "p2", "C2", "zaba", 2, 3, "y"),
         ]
 
     def test_item_means_tags_agreement_and_paired_difference(self):

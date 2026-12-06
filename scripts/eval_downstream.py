@@ -23,9 +23,12 @@ Steps:
             from translations.jsonl: random item ids, a fixed-seed shuffle, the condition
             hidden, the C1 and C2 outputs of a passage in different halves. Pass 1 (fluency)
             shows the output only; pass 2 (adequacy and error tags) shows the gold Rumi beside
-            it. Two raters, neither of them the developer (--raters, default zaba,hasnoor). rating_key.json (next to, not inside, the
-            sheets folder) maps items to passages and conditions: raters must not open it.
-  merge     Joins the filled sheets with key.json into rubric.csv, refusing blank or
+            it. Two raters, neither of them the developer (--raters, default zaba,hasnoor),
+            both rate every item: both outputs of 15 passages (--passages) chosen by article
+            in proportion to each article's passage count. rating_key.json (next to, not
+            inside, the sheets folder) maps items to passages and conditions: raters must not
+            open it.
+  merge     Joins the filled sheets with rating_key.json into rubric.csv, refusing blank or
             out-of-range ratings.
   report    Scores everything into report.json: the rubric (stage_metrics.rubric_report),
             the automatic translation checks, summary ROUGE and chrF against the locked
@@ -42,6 +45,17 @@ Usage (from the repo root):
     python scripts/eval_downstream.py sheets --run-dir data/downstream_eval/test
     python scripts/eval_downstream.py merge --run-dir data/downstream_eval/test
     python scripts/eval_downstream.py report --run-dir data/downstream_eval/test [--run-dir data/downstream_eval/train]
+
+Amendment of 6 Dec 2026 (made before any output was generated; also in docs/QATD.md):
+  The design of 5 Dec named the raters "deep" (the developer) and "supervisor", with the
+  supervisor rating a random half. On 27 Nov 2026 the supervisor had said the second rater
+  must be someone else and the developer must not rate his own system (self-rating bias).
+  The raters are now two people who are not the developer, zaba and hasnoor (--raters), and
+  kappa and the pre-registered targets use them. To keep each rater within 2 hours (35 test
+  passages x 2 outputs x 2 passes x 2 minutes = 280 minutes would not fit), both raters rate
+  the same 15 passages (30 items, about 120 minutes each), stratified by article, so kappa
+  rests on all 30 items. The other test passages are not rated by people. Sheets are .xlsx
+  with Malay headers, 1-5 dropdowns and TRUE/FALSE tag cells.
 """
 
 from __future__ import annotations
@@ -79,6 +93,11 @@ SEED = 42
 # The two raters. Neither is the developer (supervisor instruction of 27 Nov 2026; see the
 # amendment of 6 Dec 2026 in docs/QATD.md). Override with --raters.
 RATERS = ("zaba", "hasnoor")
+# Passages each rater scores on a non-pilot run: both raters rate both outputs (C1, C2) of
+# the same passages, chosen by article in proportion to its passage count (amendment of
+# 6 Dec 2026). 15 passages = 30 items per rater, about 2 hours at 2 minutes per item per pass.
+RUBRIC_PASSAGES = 15
+MINUTES_PER_ITEM_PASS = 2  # planning estimate only, reported with the sheets
 LEAD_SENTENCES = 3
 
 OUTPUT_FILES = ("passages.jsonl", "translations.jsonl", "articles.jsonl", "provenance.json")
@@ -437,8 +456,11 @@ def _read_xlsx(path: Path) -> list[dict]:
     return out
 
 
-def make_sheets(run_dir: Path, seed: int = SEED, raters: tuple[str, ...] = RATERS, pilot: int | None = None) -> dict:
+def make_sheets(run_dir: Path, seed: int = SEED, raters: tuple[str, ...] = RATERS, pilot: int | None = None,
+                n_passages: int = RUBRIC_PASSAGES) -> dict:
     """
+    Both raters rate every item: both outputs (C1, C2) of n_passages passages chosen by
+    select_rubric_passages.
     pilot=N makes the rater pilot instead: N random passages, and every rater gets both
     outputs of each. Not allowed on the test split, whose outputs raters see only once.
     """
@@ -463,7 +485,10 @@ def make_sheets(run_dir: Path, seed: int = SEED, raters: tuple[str, ...] = RATER
         raise SystemExit("No rubric translations in this run.")
     if pilot is not None:
         chosen = set(random.Random(seed).sample(sorted(by_passage), min(pilot, len(by_passage))))
-        by_passage = {p: v for p, v in by_passage.items() if p in chosen}
+    else:
+        chosen = set(select_rubric_passages(
+            {p: passages[p]["article_id"] for p in by_passage}, n_passages, seed))
+    by_passage = {p: v for p, v in by_passage.items() if p in chosen}
 
     rng = random.Random(seed)
     halves: tuple[list, list] = ([], [])
@@ -484,20 +509,48 @@ def make_sheets(run_dir: Path, seed: int = SEED, raters: tuple[str, ...] = RATER
         items.append({"item_id": item_id, "passage_id": t["passage_id"], "translation": t["output"],
                       "source_rumi": passages[t["passage_id"]]["rumi"]})
 
-    passage_ids = sorted(by_passage)
-    shared = set(passage_ids) if pilot is not None else set(
-        random.Random(seed + 1).sample(passage_ids, (len(passage_ids) + 1) // 2))
     sheet_dir.mkdir(parents=True, exist_ok=True)
     counts = {}
-    for rater in raters:
-        mine = items if rater == raters[0] else [i for i in items if i["passage_id"] in shared]
-        _write_xlsx(sheet_dir / f"{rater}_pass1_fluency.xlsx", FLUENCY_COLUMNS, mine)
-        _write_xlsx(sheet_dir / f"{rater}_pass2_adequacy.xlsx", ADEQUACY_COLUMNS, mine)
-        counts[rater] = len(mine)
-    key_path.write_text(json.dumps({"raters": list(raters), "pilot": pilot is not None, "items": key}, indent=1),
-                        encoding="utf-8")
-    return {"sheet_dir": str(sheet_dir), "key": str(key_path), "items": len(items), "items_per_rater": counts,
-            "pilot": pilot is not None}
+    for rater in raters:  # both raters get every item, in the same order
+        _write_xlsx(sheet_dir / f"{rater}_pass1_fluency.xlsx", FLUENCY_COLUMNS, items)
+        _write_xlsx(sheet_dir / f"{rater}_pass2_adequacy.xlsx", ADEQUACY_COLUMNS, items)
+        counts[rater] = len(items)
+    per_article: dict[str, int] = {}
+    for passage_id in by_passage:
+        article = passages[passage_id]["article_id"]
+        per_article[article] = per_article.get(article, 0) + 1
+    key_path.write_text(json.dumps({"raters": list(raters), "pilot": pilot is not None,
+                                    "passages": sorted(by_passage), "passages_per_article": dict(sorted(per_article.items())),
+                                    "items": key}, indent=1), encoding="utf-8")
+    return {"sheet_dir": str(sheet_dir), "key": str(key_path), "passages": len(by_passage), "items": len(items),
+            "items_per_rater": counts, "passages_per_article": dict(sorted(per_article.items())),
+            "minutes_per_rater": len(items) * 2 * MINUTES_PER_ITEM_PASS, "pilot": pilot is not None}
+
+
+def select_rubric_passages(passage_articles: dict[str, str], n: int, seed: int = SEED) -> list[str]:
+    """
+    Picks n passages stratified by article: each article gets a share proportional to its
+    passage count (largest remainder, ties broken by article id), then its passages are
+    drawn with random.Random(seed) from the sorted ids. All passages when n covers them.
+    """
+    if n <= 0:
+        raise SystemExit(f"--passages must be positive; got {n}.")
+    if n >= len(passage_articles):
+        return sorted(passage_articles)
+    groups: dict[str, list[str]] = {}
+    for passage_id, article in sorted(passage_articles.items()):
+        groups.setdefault(article, []).append(passage_id)
+    total = len(passage_articles)
+    exact = {a: n * len(ids) / total for a, ids in groups.items()}
+    quota = {a: int(q) for a, q in exact.items()}
+    by_remainder = sorted(groups, key=lambda a: (-(exact[a] - quota[a]), a))
+    for article in by_remainder[: n - sum(quota.values())]:
+        quota[article] += 1
+    rng = random.Random(seed)
+    chosen = []
+    for article in sorted(groups):
+        chosen.extend(rng.sample(groups[article], quota[article]))
+    return sorted(chosen)
 
 
 def _read_csv(path: Path) -> list[dict]:
@@ -760,6 +813,8 @@ def main(argv: list[str] | None = None) -> int:
                            help="Rater pilot: N random passages, both raters rate all (validation only)")
             p.add_argument("--raters", default=",".join(RATERS),
                            help=f"The two raters, comma separated (default: {','.join(RATERS)})")
+            p.add_argument("--passages", type=int, default=RUBRIC_PASSAGES,
+                           help=f"Passages both raters rate, stratified by article (default: {RUBRIC_PASSAGES})")
 
     args = parser.parse_args(argv)
     if args.command == "generate":
@@ -784,7 +839,7 @@ def main(argv: list[str] | None = None) -> int:
         )
     elif args.command == "sheets":
         raters = tuple(r.strip() for r in args.raters.split(",") if r.strip())
-        result = make_sheets(Path(args.run_dir[0]), raters=raters, pilot=args.pilot)
+        result = make_sheets(Path(args.run_dir[0]), raters=raters, pilot=args.pilot, n_passages=args.passages)
     elif args.command == "merge":
         result = merge_ratings(Path(args.run_dir[0]))
     else:
