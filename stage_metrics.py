@@ -11,6 +11,11 @@ Stage Evaluation Metrics (offline, for thesis reporting — NOT a runtime gate).
 
 LLM-as-a-judge is deliberately not used anywhere (rejected by panel/supervisor).
 
+The pre-registered downstream evaluation (scripts/eval_downstream.py) also uses
+rubric_report (rubric with error tags, agreement, bootstrap intervals, C2 minus C1),
+summary_article_scores (ROUGE plus chrF), entity_f1(normalised=True) and its
+micro_empty_gold_fp result, and bootstrap_ci.
+
 Inputs:
   romanisation : JSONL, one {"id", "hypothesis", "reference"} per line
   summary      : JSONL, one {"id", "hypothesis", "reference"?} per line
@@ -97,9 +102,33 @@ def _norm_entity(value: object) -> str:
     return " ".join(str(value).lower().split())
 
 
-def gold_variants(item: object) -> set[str]:
+# Normalised entity match (secondary result, rules fixed in the pre-registered design of 5 Dec 2026).
+ENTITY_PUNCTUATION = re.compile(r"[.,'\u2019\u2018-]")
+PERSONAL_TITLES = frozenset(
+    "tuan encik enche inche che haji hajah hj dato datuk dr prof ustaz sir mr mrs".split()
+)  # royal and hereditary titles (sultan, raja, tengku, tunku, syed, tun) are part of the name
+DATE_PREFIXES = frozenset({"tahun", "pada"})
+
+
+def normalise_entity(value: object, field: str | None = None) -> str:
+    """
+    The normalised match: lowercase; delete . , ' and hyphens; strip leading personal titles
+    (and, for dates, a leading "tahun" or "pada"); then Za'ba to modern spelling (ch -> c,
+    sh -> sy, word-initial dz -> z). Titles are stripped before the spelling change so that
+    "Che'" is still recognised. A value that is only a title keeps its words.
+    """
+    words = ENTITY_PUNCTUATION.sub("", str(value).lower()).split()
+    strip = PERSONAL_TITLES | (DATE_PREFIXES if field == "dates" else frozenset())
+    start = 0
+    while start < len(words) - 1 and words[start] in strip:
+        start += 1
+    text = " ".join(words[start:])
+    return re.sub(r"\bdz", "z", text.replace("ch", "c").replace("sh", "sy"))
+
+
+def gold_variants(item: object, norm=_norm_entity) -> set[str]:
     """A gold item may list accepted variants separated by "|"."""
-    return {_norm_entity(part) for part in str(item).split("|") if part.strip()}
+    return {norm(part) for part in str(item).split("|") if norm(part)}
 
 
 def _max_matching(preds: list[str], golds: list[set[str]]) -> dict[int, int]:
@@ -122,20 +151,20 @@ def _max_matching(preds: list[str], golds: list[set[str]]) -> dict[int, int]:
     return owner
 
 
-def match_field(predicted: list, gold: list) -> dict:
+def match_field(predicted: list, gold: list, norm=_norm_entity) -> dict:
     """
     Match one field of one article. A prediction matches a gold item when it equals any
     of the item's variants; each gold item can be matched once. Repeated predictions
-    (after normalising) count once.
+    (after normalising) count once. `norm` is the comparison form (strict by default).
     """
     shown: dict[str, str] = {}
     for value in predicted or []:
-        key = _norm_entity(value)
+        key = norm(value)
         if key:
             shown.setdefault(key, str(value).strip())
     preds = list(shown)
-    gold_items = [str(item).strip() for item in gold or [] if gold_variants(item)]
-    owner = _max_matching(preds, [gold_variants(item) for item in gold_items])
+    gold_items = [str(item).strip() for item in gold or [] if gold_variants(item, norm)]
+    owner = _max_matching(preds, [gold_variants(item, norm) for item in gold_items])
     matched_preds = set(owner.values())
     return {
         "tp": len(owner),
@@ -173,6 +202,7 @@ def entity_f1(
     golds: list[dict],
     fields: tuple[str, ...] = ENTITY_FIELDS,
     ids: list[str] | None = None,
+    normalised: bool = False,
 ) -> dict:
     """
     Exact-match entity precision/recall/F1 with "|" gold variants and one-to-one matching.
@@ -180,6 +210,11 @@ def entity_f1(
     A field whose gold list is empty for an article is reported as "n/a" for that article:
     it is left out of every average, and its predictions are listed under
     "na_field_predictions" instead of being counted as false positives.
+    "micro_empty_gold_fp" is the micro average with those predictions counted as false
+    positives instead, for references annotated exhaustively (an empty list means "none in
+    the text"). It is the primary entity result of the pre-registered design.
+
+    normalised=True compares with normalise_entity instead of the strict form.
 
     Returns per-article scores, micro averages (pooled counts) and macro averages
     (mean of the per-article scores), each overall and per field.
@@ -189,8 +224,12 @@ def entity_f1(
     if len(ids) != len(golds):
         raise ValueError("ids and golds differ in length.")
 
+    def norm_for(field: str):
+        return (lambda value: normalise_entity(value, field)) if normalised else _norm_entity
+
     per_article: dict[str, dict] = {}
     na_predictions: dict[str, dict[str, list[str]]] = {}
+    na_counts = {f: 0 for f in fields}  # distinct predictions in fields whose gold list is empty
     field_totals = {f: [0, 0, 0] for f in fields}
     field_article_scores: dict[str, list] = {f: [] for f in fields}
     article_scores = []
@@ -198,15 +237,19 @@ def entity_f1(
     for article, pred, gold in zip(ids, predictions, golds):
         per_field: dict[str, object] = {}
         counts = [0, 0, 0]
+        article_na = 0
         for f in fields:
-            gold_list = [item for item in gold.get(f) or [] if gold_variants(item)]
+            norm = norm_for(f)
+            gold_list = [item for item in gold.get(f) or [] if gold_variants(item, norm)]
             if not gold_list:
                 per_field[f] = NOT_APPLICABLE
-                extra = [str(v).strip() for v in pred.get(f) or [] if _norm_entity(v)]
+                extra = [str(v).strip() for v in pred.get(f) or [] if norm(v)]
                 if extra:
                     na_predictions.setdefault(article, {})[f] = list(dict.fromkeys(extra))
+                    na_counts[f] += len({norm(v) for v in extra})
+                    article_na += len({norm(v) for v in extra})
                 continue
-            result = match_field(pred.get(f) or [], gold_list)
+            result = match_field(pred.get(f) or [], gold_list, norm)
             tp, fp, fn = result["tp"], result["fp"], result["fn"]
             raw = _prf_raw(tp, fp, fn)
             per_field[f] = {**_rounded(*raw), **result}
@@ -221,16 +264,23 @@ def entity_f1(
             overall = {**_rounded(*raw), "tp": counts[0], "fp": counts[1], "fn": counts[2]}
         else:
             overall = NOT_APPLICABLE
-        per_article[article] = {"overall": overall, "per_field": per_field}
+        per_article[article] = {"overall": overall, "per_field": per_field, "empty_gold_predictions": article_na}
 
     pooled = [sum(field_totals[f][i] for f in fields) for i in range(3)]
     scored_fields = [f for f in fields if field_article_scores[f]]
+    with_fp = {f: (field_totals[f][0], field_totals[f][1] + na_counts[f], field_totals[f][2]) for f in fields}
     return {
         "items": len(golds),
         "fields": list(fields),
+        "match": "normalised" if normalised else "strict",
         "micro": {
             "overall": prf(*pooled) if scored_fields else NOT_APPLICABLE,
             "per_field": {f: prf(*field_totals[f]) if field_article_scores[f] else NOT_APPLICABLE for f in fields},
+        },
+        "micro_empty_gold_fp": {
+            "overall": {**prf(*(sum(with_fp[f][i] for f in fields) for i in range(3))),
+                        "empty_gold_predictions": sum(na_counts.values())},
+            "per_field": {f: prf(*with_fp[f]) for f in fields},
         },
         "macro": {
             "overall": _macro(article_scores),
@@ -306,6 +356,153 @@ def rubric_summary(rows: list[dict]) -> dict:
             summary["kappa_note"] = f"Kappa needs exactly 2 raters; found {len(raters)}."
         result[criterion] = summary
     return result
+
+
+BOOTSTRAP_RESAMPLES = 10_000
+BOOTSTRAP_SEED = 42
+RUBRIC_TAGS = ("OMIT", "ADD", "NAME", "MEAN", "OLD")
+TAG_TRUE = frozenset({"1", "x", "y", "yes", "true"})
+TAG_FALSE = frozenset({"", "0", "n", "no", "false"})
+
+
+def bootstrap_ci(units: list, statistic, resamples: int = BOOTSTRAP_RESAMPLES, seed: int = BOOTSTRAP_SEED,
+                 level: float = 0.95) -> list[float] | None:
+    """
+    Percentile bootstrap interval of statistic(sample of units), resampling the units with
+    replacement (passages for rubric scores, articles for summary and entity scores).
+    None with fewer than 2 units.
+    """
+    import random
+
+    if len(units) < 2:
+        return None
+    rng = random.Random(seed)
+    values = sorted(statistic([units[rng.randrange(len(units))] for _ in units]) for _ in range(resamples))
+    tail = (1 - level) / 2
+    low = values[int(tail * resamples)]
+    high = values[min(resamples - 1, int((1 - tail) * resamples))]
+    return [round(low, 4), round(high, 4)]
+
+
+def micro_f1_from_counts(counts: list[tuple[int, int, int]]) -> float:
+    """Micro F1 of pooled (tp, fp, fn) counts, for resampling articles."""
+    return _prf_raw(*(sum(c[i] for c in counts) for i in range(3)))[2]
+
+
+def summary_article_scores(hypothesis: str, reference: str) -> dict:
+    """ROUGE-1/2/L F-measure (no stemming) and sentence chrF of one summary against its reference."""
+    import sacrebleu
+    from rouge_score import rouge_scorer
+
+    scorer = rouge_scorer.RougeScorer(["rouge1", "rouge2", "rougeL"], use_stemmer=False)
+    scores = scorer.score(reference, hypothesis)
+    return {
+        **{name: round(scores[name].fmeasure, 4) for name in ("rouge1", "rouge2", "rougeL")},
+        "chrf": round(sacrebleu.sentence_chrf(hypothesis, [reference]).score, 2),
+        "words": len(hypothesis.split()),
+    }
+
+
+def parse_tag(value: object) -> int:
+    text = str(value or "").strip().lower()
+    if text in TAG_TRUE:
+        return 1
+    if text in TAG_FALSE:
+        return 0
+    raise ValueError(f"Tag value must be blank/0/1 (or y/n, x): {value!r}")
+
+
+def cohen_kappa_binary(a: list[int], b: list[int]) -> float | None:
+    """Unweighted Cohen's kappa for two raters' yes/no tags. None when undefined."""
+    n = len(a)
+    if n == 0 or n != len(b):
+        return None
+    observed = sum(x == y for x, y in zip(a, b)) / n
+    pa, pb = sum(a) / n, sum(b) / n
+    expected = pa * pb + (1 - pa) * (1 - pb)
+    if expected == 1:
+        return None
+    return round((observed - expected) / (1 - expected), 4)
+
+
+def _item_level(rows: list[dict], tags: tuple[str, ...]) -> dict[str, dict]:
+    """Per item: the mean of the raters' scores and tags, plus the passage and condition."""
+    items: dict[str, dict] = {}
+    for r in rows:
+        item = items.setdefault(r["item_id"], {"passage_id": r.get("passage_id"), "condition": r.get("condition"),
+                                               "adequacy": [], "fluency": [], **{t: [] for t in tags}})
+        item["adequacy"].append(int(r["adequacy"]))
+        item["fluency"].append(int(r["fluency"]))
+        for t in tags:
+            item[t].append(parse_tag(r.get(t)))
+    return {k: {**v, **{c: mean(v[c]) for c in ("adequacy", "fluency", *tags)}} for k, v in items.items()}
+
+
+def _agreement(rows: list[dict], tags: tuple[str, ...]) -> dict:
+    """Agreement between exactly two raters on the items both rated."""
+    raters = sorted({r["rater"] for r in rows})
+    if len(raters) != 2:
+        return {"note": f"Agreement needs exactly 2 raters; found {len(raters)}."}
+    by_rater = [{r["item_id"]: r for r in rows if r["rater"] == rater} for rater in raters]
+    shared = sorted(set(by_rater[0]) & set(by_rater[1]))
+    out: dict = {"raters": raters, "shared_items": len(shared)}
+    for criterion in ("adequacy", "fluency"):
+        a = [int(by_rater[0][i][criterion]) for i in shared]
+        b = [int(by_rater[1][i][criterion]) for i in shared]
+        out[criterion] = {
+            "kappa_quadratic": quadratic_weighted_kappa(a, b) if shared else None,
+            "exact": round(sum(x == y for x, y in zip(a, b)) / len(shared), 4) if shared else None,
+            "within_1": round(sum(abs(x - y) <= 1 for x, y in zip(a, b)) / len(shared), 4) if shared else None,
+            "mean_difference": round(mean(a) - mean(b), 3) if shared else None,  # first rater minus second
+        }
+    for t in tags:
+        a = [parse_tag(by_rater[0][i].get(t)) for i in shared]
+        b = [parse_tag(by_rater[1][i].get(t)) for i in shared]
+        out[t] = {
+            "agreement": round(sum(x == y for x, y in zip(a, b)) / len(shared), 4) if shared else None,
+            "kappa": cohen_kappa_binary(a, b),
+        }
+    return out
+
+
+def rubric_report(rows: list[dict], tags: tuple[str, ...] = RUBRIC_TAGS) -> dict:
+    """
+    The pre-registered translation rubric result. Rows carry item_id, passage_id, condition,
+    rater, adequacy, fluency and the error tags (blank/0/1).
+
+    An item's score is the mean of the raters who rated it; a tag's value on an item is the
+    share of its raters who ticked it, and a tag rate is the mean over items. Per condition:
+    item-level means with 95% bootstrap intervals over passages, the share of items with
+    adequacy 4 or more, tag rates, and rubric_summary (per-rater means and kappa). Agreement
+    is reported on all shared items, and C2 minus C1 is a paired difference by passage.
+    """
+    low, high = RUBRIC_SCALE
+    for r in rows:
+        for criterion in ("adequacy", "fluency"):
+            if not low <= int(r[criterion]) <= high:
+                raise ValueError(f"{criterion} rating outside {low}-{high} for item {r['item_id']}: {r[criterion]}")
+    items = _item_level(rows, tags)
+    conditions = sorted({i["condition"] for i in items.values()})
+    report: dict = {"ratings": len(rows), "items": len(items), "conditions": {}, "agreement": _agreement(rows, tags)}
+    for condition in conditions:
+        chosen = [i for i in items.values() if i["condition"] == condition]
+        block: dict = {"items": len(chosen)}
+        for criterion in ("adequacy", "fluency"):
+            values = [i[criterion] for i in chosen]
+            block[criterion] = {"mean": round(mean(values), 3), "ci95": bootstrap_ci(values, mean)}
+        block["share_adequacy_4_plus"] = round(sum(i["adequacy"] >= 4 for i in chosen) / len(chosen), 4)
+        block["tag_rates"] = {t: round(mean(i[t] for i in chosen), 4) for t in tags}
+        block["per_rater"] = rubric_summary([r for r in rows if r.get("condition") == condition])
+        report["conditions"][condition] = block
+    if {"C1", "C2"} <= set(conditions):
+        by_passage = {c: {i["passage_id"]: i for i in items.values() if i["condition"] == c} for c in ("C1", "C2")}
+        paired = sorted(set(by_passage["C1"]) & set(by_passage["C2"]))
+        report["c2_minus_c1"] = {"passages": len(paired)}
+        for criterion in ("adequacy", "fluency"):
+            diffs = [by_passage["C2"][p][criterion] - by_passage["C1"][p][criterion] for p in paired]
+            report["c2_minus_c1"][criterion] = {
+                "mean": round(mean(diffs), 3) if diffs else None, "ci95": bootstrap_ci(diffs, mean)}
+    return report
 
 
 def _box_iou(a, b) -> float:
@@ -629,8 +826,9 @@ def main(argv: list[str] | None = None) -> int:
             return 2
 
     if args.stage == "rubric":
-        with open(args.path, encoding="utf-8", newline="") as handle:
-            result = rubric_summary(list(csv.DictReader(handle)))
+        with open(args.path, encoding="utf-8-sig", newline="") as handle:
+            rows = list(csv.DictReader(handle))
+        result = rubric_report(rows) if rows and "condition" in rows[0] else rubric_summary(rows)
     elif args.stage == "knowledge":
         result = score_knowledge_rows(_read_jsonl(args.path), root)
     elif args.stage == "summary":

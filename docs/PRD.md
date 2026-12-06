@@ -101,9 +101,9 @@ If OCR is inaccurate, downstream agents may romanise wrongly, translate incorrec
 | OCR | Character Error Rate | Lower CER than baseline Tesseract on selected evaluation samples. |
 | OCR comparison | Benchmark table | Fine-tuned OCR, Tesseract, and VLM-based OCR compared on the same samples where possible. |
 | Romanisation | BLEU / chrF | Compare against Majalah Qalam romanised PDFs (gold standard). |
-| Translation | Human rubric | Adequacy and fluency (1-5) rated by student and supervisor on a sample. No gold translation exists; no LLM-as-a-judge. |
-| Summarisation | ROUGE | Compare against 20-30 human-written reference summaries. |
-| Knowledge extraction | F1 | Precision/recall/F1 against manually tagged gold entities. |
+| Translation | Human rubric | Adequacy and fluency (1-5) plus error tags, rated blind by student and supervisor on about 38 test passages in two input conditions. Target: mean adequacy and fluency at least 4.0 (agent on gold Rumi), quadratic kappa at least 0.60. No gold translation exists; no LLM-as-a-judge. |
+| Summarisation | ROUGE | ROUGE-1/2/L and chrF against 20 human-written reference summaries (6 test articles plus 14 drawn train articles), compared with a lead-3 baseline. |
+| Knowledge extraction | F1 | Strict micro precision/recall/F1 against manually tagged gold entities, predictions in empty gold fields counted as false positives. Target: at least 0.70 on gold Rumi input. |
 | Reliability | Failure handling | Low confidence, invalid JSON, incomplete LLM response, and unavailable API cases handled without data loss. |
 
 ## Gold-Standard Evaluation Overview

@@ -1,0 +1,708 @@
+"""
+Downstream evaluation harness: Translation, Summarisation and Knowledge Extraction.
+
+Implements the pre-registered design of 5 Dec 2026 (Claude Doc "Downstream evaluation
+design (translation, summary, entities): pre-registration"). Nothing here uses an LLM
+as a judge: the LLM only produces the outputs that people and fixed metrics score.
+
+Conditions (what Translation receives):
+  C1  gold Za'ba Rumi rows                        the agents alone (upper bound)
+  C2  Method B romanisation of the gold Jawi rows romanisation damage
+  C3  the deployed pipeline on the saved full-system OCR output of the test pages
+      (ocr_training/results/page_eval_v2_e200/predictions_greedy.jsonl); OCR is not run again
+
+Steps:
+  generate  For one split: builds the rubric passages (runs of consecutive gold rows of
+            80 to 150 words), translates each passage once per rubric condition (C1, C2),
+            and runs the whole-article chain (Translation, then Summary and Knowledge
+            Extraction) once per article and condition. Writes passages.jsonl,
+            translations.jsonl, articles.jsonl, provenance.json and manifest.sha256 under
+            data/downstream_eval/<split>/ (gitignored: the files hold Qalam text). It never
+            overwrites a test run. A live test run needs a clean git checkout.
+  sheets    Blind rating sheets from translations.jsonl: random item ids, a fixed-seed
+            shuffle, the condition hidden, the C1 and C2 outputs of a passage in different
+            halves. Pass 1 (fluency) shows the output only; pass 2 (adequacy and error tags)
+            shows the gold Rumi beside it. Deep gets every item; the supervisor gets every
+            item of a random half of the passages. rating_key.json (next to, not inside, the
+            sheets folder) maps items to passages and conditions: raters must not open it.
+  merge     Joins the filled sheets with key.json into rubric.csv, refusing blank or
+            out-of-range ratings.
+  report    Scores everything into report.json: the rubric (stage_metrics.rubric_report),
+            the automatic translation checks, summary ROUGE and chrF against the locked
+            references with a lead-3 baseline, entity F1 (strict and normalised; empty gold
+            fields as n/a and as false positives), 95% bootstrap intervals, and the
+            pre-registered targets. Summary and entity scoring refuse to run unless every
+            locked reference passes its SHA-256 check.
+
+Usage (from the repo root):
+    python scripts/eval_downstream.py generate --split validation --overwrite
+    python scripts/eval_downstream.py generate --split test
+    python scripts/eval_downstream.py generate --split train --articles 1950_11_002,... --conditions C1,C2 --no-passages
+    python scripts/eval_downstream.py sheets --run-dir data/downstream_eval/test
+    python scripts/eval_downstream.py merge --run-dir data/downstream_eval/test
+    python scripts/eval_downstream.py report --run-dir data/downstream_eval/test [--run-dir data/downstream_eval/train]
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import json
+import random
+import re
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from statistics import mean
+
+PROJECT_DIR = Path(__file__).resolve().parent.parent
+if str(PROJECT_DIR) not in sys.path:
+    sys.path.insert(0, str(PROJECT_DIR))
+
+import stage_metrics as sm  # noqa: E402
+from fault_handler import run_stage  # noqa: E402
+from llm_config import run_provenance  # noqa: E402
+from output_checks import check_translation, safe_output_checks, split_sentences, summary_names, summary_numbers  # noqa: E402
+
+GOLD_DIR = PROJECT_DIR / "data" / "gold" / "romanisation"
+RUNS_DIR = PROJECT_DIR / "data" / "downstream_eval"
+OCR_PREDICTIONS = PROJECT_DIR / "ocr_training" / "results" / "page_eval_v2_e200" / "predictions_greedy.jsonl"
+SPLIT_FILES = {"train": "train.jsonl", "validation": "validation.jsonl", "test": "test.jsonl"}
+
+PASSAGE_MIN_WORDS = 80
+PASSAGE_MAX_WORDS = 150
+RUBRIC_CONDITIONS = ("C1", "C2")
+ALL_CONDITIONS = ("C1", "C2", "C3")
+SEED = 42
+RATERS = ("deep", "supervisor")
+LEAD_SENTENCES = 3
+
+OUTPUT_FILES = ("passages.jsonl", "translations.jsonl", "articles.jsonl", "provenance.json")
+
+# Pre-registered targets (design section "Statistics and decision criteria").
+TARGETS = {
+    "translation_c1_mean_adequacy": 4.0,
+    "translation_c1_mean_fluency": 4.0,
+    "translation_c1_share_adequacy_4_plus": 0.80,
+    "translation_c1_name_tag_rate_max": 0.10,
+    "rubric_kappa_min": 0.60,
+    "propagation_adequacy_drop_reported_above": 0.5,
+    "entities_c1_strict_micro_f1": 0.70,
+    "summary_beats_lead3_min_articles": 4,
+}
+
+
+# ── Inputs ────────────────────────────────────────────────────────────
+
+
+def read_jsonl(path: Path) -> list[dict]:
+    return [json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def write_jsonl(path: Path, rows: list[dict]) -> None:
+    path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
+
+
+def sha256_file(path: Path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def load_gold_rows(split: str, gold_dir: Path = GOLD_DIR, articles: list[str] | None = None) -> list[dict]:
+    """Gold rows of one split in sheet order (rows with both Jawi and Rumi, separators dropped by the builder)."""
+    rows = read_jsonl(Path(gold_dir) / SPLIT_FILES[split])
+    if articles:
+        missing = sorted(set(articles) - {r["article_id"] for r in rows})
+        if missing:
+            raise ValueError(f"Articles not in the {split} gold set: {', '.join(missing)}")
+        rows = [r for r in rows if r["article_id"] in set(articles)]
+    return rows
+
+
+def _by_article(rows: list[dict]) -> dict[str, list[dict]]:
+    grouped: dict[str, list[dict]] = {}
+    for row in rows:
+        grouped.setdefault(row["article_id"], []).append(row)
+    return grouped
+
+
+def build_passages(rows: list[dict], min_words: int = PASSAGE_MIN_WORDS, max_words: int = PASSAGE_MAX_WORDS) -> list[dict]:
+    """
+    Runs of consecutive rows of one article. A passage closes before a row that would push it
+    past max_words, unless it still has fewer than min_words, in which case that row is added
+    and the passage closes after it. A single long row is its own passage; an article's last
+    passage may be short.
+    """
+    passages = []
+    for article, article_rows in _by_article(rows).items():
+        current: list[dict] = []
+        words = 0
+
+        def close():
+            if current:
+                passages.append({
+                    "passage_id": f"{article}_p{sum(p['article_id'] == article for p in passages) + 1:02d}",
+                    "article_id": article,
+                    "row_ids": [r["id"] for r in current],
+                    "rumi": "\n\n".join(r["rumi_sentence"] for r in current),
+                    "jawi": "\n".join(r["jawi_sentence"] for r in current),
+                    "words": sum(len(r["rumi_sentence"].split()) for r in current),
+                })
+
+        for row in article_rows:
+            n = len(row["rumi_sentence"].split())
+            if current and words + n > max_words and words >= min_words:
+                close()
+                current, words = [], 0
+            current.append(row)
+            words += n
+            if words >= max_words:
+                close()
+                current, words = [], 0
+        close()
+    return passages
+
+
+def article_texts(rows: list[dict]) -> dict[str, dict[str, str]]:
+    """Whole-article C1 (Rumi) and C2 (Jawi) inputs from the same gold rows."""
+    return {
+        article: {
+            "rumi": "\n\n".join(r["rumi_sentence"] for r in article_rows),
+            "jawi": "\n".join(r["jawi_sentence"] for r in article_rows),
+        }
+        for article, article_rows in _by_article(rows).items()
+    }
+
+
+def load_ocr_articles(path: Path, articles: list[str]) -> dict[str, str]:
+    """The saved full-system OCR text per article: pages in order, lines in predicted reading order."""
+    pages = [p for p in read_jsonl(path) if p["article_id"] in set(articles)]
+    missing = sorted(set(articles) - {p["article_id"] for p in pages})
+    if missing:
+        raise ValueError(f"No saved OCR predictions for: {', '.join(missing)}")
+    text: dict[str, list[str]] = {}
+    for page in sorted(pages, key=lambda p: (p["article_id"], p["page_index"])):
+        lines = sorted(page["pred"], key=lambda line: line["order"])
+        text.setdefault(page["article_id"], []).extend(line["text"] for line in lines if line["text"].strip())
+    return {article: "\n".join(lines) for article, lines in text.items()}
+
+
+# ── Generation ────────────────────────────────────────────────────────
+
+
+def method_b(dictionary, jawi: str) -> tuple[str, str | None]:
+    """Method B text, the primary romanisation. On failure the Jawi passes through, as in the pipeline."""
+    try:
+        return dictionary.romanise(jawi).text, None
+    except Exception as exc:  # noqa: BLE001 - recorded, like the Runtime Fault Handler does
+        return jawi, f"{type(exc).__name__}: {exc}"
+
+
+def translate_passage(text: str, runtime) -> dict:
+    """One Translation call under the Runtime Fault Handler, with the pipeline's retries."""
+    from pipeline_runner import LLM_STAGE_RETRY
+    from translation_agent import run_translation_agent
+
+    outcome = run_stage("translation", run_translation_agent, text, runtime, fallback=text, **LLM_STAGE_RETRY)
+    return {"output": outcome.output.strip(), "status": outcome.to_dict()}
+
+
+def run_article_c1(rumi: str, runtime) -> dict:
+    """The deployed chain on gold Rumi: Translation, then Summary and Knowledge Extraction, then the output checks."""
+    from pipeline_runner import build_llm_chain
+
+    state = build_llm_chain(runtime).invoke({"romanised": rumi})
+    stages = {name: state[name] for name in ("translation", "summary", "knowledge")}
+    translation = stages["translation"].output.strip()
+    summary = stages["summary"].output.strip()
+    return {
+        "input": rumi,
+        "translation": translation,
+        "summary": summary,
+        "knowledge": stages["knowledge"].output,
+        "output_checks": safe_output_checks(source=rumi, translation=translation, summary=summary),
+        "incomplete_stages": [name for name, outcome in stages.items() if outcome.incomplete],
+        "stage_status": {name: outcome.to_dict() for name, outcome in stages.items()},
+    }
+
+
+def run_article_pipeline(jawi: str, runtime, neural=None, dictionary=None) -> dict:
+    """The deployed pipeline from Jawi (C2 on gold Jawi, C3 on OCR text)."""
+    from pipeline_runner import iter_agent_pipeline
+
+    final = {}
+    for event in iter_agent_pipeline(jawi, runtime, neural=neural, dictionary=dictionary):
+        if event["type"] == "pipeline_result":
+            final = event
+    return {
+        "input": jawi,
+        "romanised": final["romanisation"]["text"],
+        "agreement_gate": final["romanisation"]["agreement_gate"],
+        "translation": final["translation"],
+        "summary": final["summary"],
+        "knowledge": final["knowledge"],
+        "output_checks": final["output_checks"],
+        "incomplete_stages": final["incomplete_stages"],
+        "stage_status": final["stage_status"],
+    }
+
+
+def _check_out_dir(out_dir: Path, split: str, overwrite: bool) -> None:
+    existing = [name for name in OUTPUT_FILES if (out_dir / name).exists()]
+    if not existing:
+        return
+    if split == "test":
+        raise SystemExit(f"{out_dir} already holds a test run ({', '.join(existing)}). The test split is "
+                         "generated once and never overwritten.")
+    if not overwrite:
+        raise SystemExit(f"{out_dir} already holds outputs ({', '.join(existing)}). Pass --overwrite "
+                         "(not allowed for the test split).")
+
+
+def generate(
+    split: str,
+    runtime,
+    *,
+    out_dir: Path,
+    conditions: tuple[str, ...] = ALL_CONDITIONS,
+    passages: bool = True,
+    articles: list[str] | None = None,
+    gold_dir: Path = GOLD_DIR,
+    ocr_predictions: Path = OCR_PREDICTIONS,
+    dictionary=None,
+    neural=None,
+    overwrite: bool = False,
+) -> dict:
+    out_dir = Path(out_dir)
+    _check_out_dir(out_dir, split, overwrite)
+    if "C3" in conditions and split != "test":
+        raise SystemExit("C3 needs the saved OCR test predictions; OCR was trained or validated on other splits.")
+    provenance = run_provenance(runtime)
+    if split == "test" and not runtime.is_mock and provenance.get("git_dirty") is not False:
+        raise SystemExit("A live test run must come from a clean git checkout (git_dirty is "
+                         f"{provenance.get('git_dirty')!r}). Commit or stash first.")
+
+    lookup_path = None
+    if dictionary is None:
+        from jawi_dictionary import DEFAULT_LOOKUP_PATH, JawiRumiDictionary
+        lookup_path = Path(DEFAULT_LOOKUP_PATH)
+        dictionary = JawiRumiDictionary.load(lookup_path)
+    if neural is None and runtime.is_mock:
+        from romanisation_agent import MockNeuralRomaniser
+        neural = MockNeuralRomaniser()
+
+    rows = load_gold_rows(split, gold_dir, articles)
+    texts = article_texts(rows)
+    ocr = load_ocr_articles(ocr_predictions, sorted(texts)) if "C3" in conditions else {}
+
+    passage_rows = build_passages(rows) if passages else []
+    translations = []
+    for passage in passage_rows:
+        for condition in [c for c in RUBRIC_CONDITIONS if c in conditions]:
+            if condition == "C1":
+                source, b_error = passage["rumi"], None
+            else:
+                source, b_error = method_b(dictionary, passage["jawi"])
+            result = translate_passage(source, runtime)
+            translations.append({"passage_id": passage["passage_id"], "article_id": passage["article_id"],
+                                 "condition": condition, "input": source, "method_b_error": b_error, **result})
+
+    article_rows = []
+    for article in sorted(texts):
+        for condition in conditions:
+            if condition == "C1":
+                result = run_article_c1(texts[article]["rumi"], runtime)
+            elif condition == "C2":
+                result = run_article_pipeline(texts[article]["jawi"], runtime, neural, dictionary)
+            else:
+                result = run_article_pipeline(ocr[article], runtime, neural, dictionary)
+            article_rows.append({"article_id": article, "condition": condition, **result})
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    write_jsonl(out_dir / "passages.jsonl", passage_rows)
+    write_jsonl(out_dir / "translations.jsonl", translations)
+    write_jsonl(out_dir / "articles.jsonl", article_rows)
+    record = {
+        "split": split,
+        "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "conditions": list(conditions),
+        "articles": sorted(texts),
+        "passages": len(passage_rows),
+        "passage_words": [PASSAGE_MIN_WORDS, PASSAGE_MAX_WORDS],
+        **provenance,
+        "response_models": sorted(getattr(runtime, "response_models", set())),
+        "gold_file_sha256": sha256_file(Path(gold_dir) / SPLIT_FILES[split]),
+        "ocr_predictions_sha256": sha256_file(ocr_predictions) if "C3" in conditions else None,
+        "method_b_lookup_sha256": sha256_file(lookup_path) if lookup_path else None,
+        "python": sys.version.split()[0],
+    }
+    (out_dir / "provenance.json").write_text(json.dumps(record, indent=1, ensure_ascii=False), encoding="utf-8")
+    manifest = "".join(f"{sha256_file(out_dir / name)}  {name}\n" for name in OUTPUT_FILES)
+    (out_dir / "manifest.sha256").write_text(manifest, encoding="utf-8")
+    return {"out_dir": str(out_dir), "passages": len(passage_rows), "translations": len(translations),
+            "articles": len(article_rows), "response_models": record["response_models"]}
+
+
+def verify_manifest(run_dir: Path) -> None:
+    """Refuse to rate or score outputs that changed after generation."""
+    run_dir = Path(run_dir)
+    for line in (run_dir / "manifest.sha256").read_text(encoding="utf-8").splitlines():
+        digest, name = line.split("  ", 1)
+        if sha256_file(run_dir / name) != digest:
+            raise SystemExit(f"{run_dir / name} changed after generation (SHA-256 mismatch). Refusing to continue.")
+
+
+# ── Rating sheets ─────────────────────────────────────────────────────
+
+FLUENCY_COLUMNS = ("item_id", "translation", "fluency", "comment")
+ADEQUACY_COLUMNS = ("item_id", "source_rumi", "translation", "adequacy", *sm.RUBRIC_TAGS, "comment")
+
+
+def _write_csv(path: Path, columns: tuple[str, ...], rows: list[dict]) -> None:
+    # utf-8-sig so Excel on Windows opens the text correctly.
+    with open(path, "w", encoding="utf-8-sig", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=columns)
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({c: row.get(c, "") for c in columns})
+
+
+def make_sheets(run_dir: Path, seed: int = SEED, raters: tuple[str, ...] = RATERS) -> dict:
+    run_dir = Path(run_dir)
+    verify_manifest(run_dir)
+    sheet_dir = run_dir / "sheets"
+    key_path = run_dir / "rating_key.json"
+    if key_path.exists():
+        raise SystemExit(f"{key_path} exists: the sheets are made once, before anyone rates.")
+    passages = {p["passage_id"]: p for p in read_jsonl(run_dir / "passages.jsonl")}
+    outputs = [t for t in read_jsonl(run_dir / "translations.jsonl") if t["condition"] in RUBRIC_CONDITIONS]
+    by_passage: dict[str, dict[str, dict]] = {}
+    for t in outputs:
+        by_passage.setdefault(t["passage_id"], {})[t["condition"]] = t
+    if not by_passage:
+        raise SystemExit("No rubric translations in this run.")
+
+    rng = random.Random(seed)
+    halves: tuple[list, list] = ([], [])
+    for passage_id in sorted(by_passage):
+        conds = sorted(by_passage[passage_id])
+        rng.shuffle(conds)
+        for half, condition in zip(halves, conds):  # the two outputs of a passage go to different halves
+            half.append(by_passage[passage_id][condition])
+    for half in halves:
+        rng.shuffle(half)
+    ordered = halves[0] + halves[1]
+
+    key = {}
+    items = []
+    for n, t in enumerate(ordered, start=1):
+        item_id = f"T{n:03d}"
+        key[item_id] = {"passage_id": t["passage_id"], "condition": t["condition"]}
+        items.append({"item_id": item_id, "passage_id": t["passage_id"], "translation": t["output"],
+                      "source_rumi": passages[t["passage_id"]]["rumi"]})
+
+    passage_ids = sorted(by_passage)
+    shared = set(random.Random(seed + 1).sample(passage_ids, (len(passage_ids) + 1) // 2))
+    sheet_dir.mkdir(parents=True, exist_ok=True)
+    counts = {}
+    for rater in raters:
+        mine = items if rater == raters[0] else [i for i in items if i["passage_id"] in shared]
+        _write_csv(sheet_dir / f"{rater}_pass1_fluency.csv", FLUENCY_COLUMNS, mine)
+        _write_csv(sheet_dir / f"{rater}_pass2_adequacy.csv", ADEQUACY_COLUMNS, mine)
+        counts[rater] = len(mine)
+    key_path.write_text(json.dumps(key, indent=1), encoding="utf-8")
+    return {"sheet_dir": str(sheet_dir), "key": str(key_path), "items": len(items), "items_per_rater": counts}
+
+
+def _read_csv(path: Path) -> list[dict]:
+    with open(path, encoding="utf-8-sig", newline="") as handle:
+        return list(csv.DictReader(handle))
+
+
+def merge_ratings(run_dir: Path, raters: tuple[str, ...] = RATERS) -> dict:
+    sheet_dir = Path(run_dir) / "sheets"
+    key = json.loads((Path(run_dir) / "rating_key.json").read_text(encoding="utf-8"))
+    low, high = sm.RUBRIC_SCALE
+    merged, problems = [], []
+    for rater in raters:
+        fluency = {r["item_id"]: r for r in _read_csv(sheet_dir / f"{rater}_pass1_fluency.csv")}
+        adequacy = {r["item_id"]: r for r in _read_csv(sheet_dir / f"{rater}_pass2_adequacy.csv")}
+        if set(fluency) != set(adequacy):
+            problems.append(f"{rater}: pass 1 and pass 2 list different items")
+        for item_id in sorted(set(fluency) & set(adequacy)):
+            row = {"item_id": item_id, **key[item_id], "rater": rater}
+            for criterion, sheet in (("fluency", fluency), ("adequacy", adequacy)):
+                value = sheet[item_id].get(criterion, "").strip()
+                if not value.isdigit() or not low <= int(value) <= high:
+                    problems.append(f"{rater} {item_id}: {criterion} must be {low}-{high}, got {value!r}")
+                row[criterion] = value
+            for tag in sm.RUBRIC_TAGS:
+                try:
+                    row[tag] = sm.parse_tag(adequacy[item_id].get(tag))
+                except ValueError as exc:
+                    problems.append(f"{rater} {item_id}: {exc}")
+            merged.append(row)
+    if problems:
+        raise SystemExit("Fix the sheets first:\n  " + "\n  ".join(problems))
+    out = Path(run_dir) / "rubric.csv"
+    columns = ("item_id", "passage_id", "condition", "rater", "adequacy", "fluency", *sm.RUBRIC_TAGS)
+    with open(out, "w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=columns)
+        writer.writeheader()
+        writer.writerows(merged)
+    return {"rubric_csv": str(out), "ratings": len(merged)}
+
+
+# ── Scoring ───────────────────────────────────────────────────────────
+
+
+def _norm_text(text: str) -> str:
+    """The entity normalisation applied to running text, for containment checks."""
+    return " " + sm.normalise_entity(text) + " "
+
+
+def preservation(source: str, output: str) -> dict:
+    """Numbers and capitalised names of the gold Rumi that appear in the output (normalised)."""
+    numbers = summary_numbers(source)
+    names = summary_names(source)
+    haystack = _norm_text(output)
+    kept_numbers = [n for n in numbers if re.search(rf"(?<!\d){re.escape(n)}(?!\d)", output)]
+    kept_names = [n for n in names if f" {sm.normalise_entity(n)} " in haystack]
+    return {"numbers": len(numbers), "numbers_kept": len(kept_numbers),
+            "names": len(names), "names_kept": len(kept_names)}
+
+
+def translation_checks(translations: list[dict], passages: dict[str, dict]) -> dict:
+    """Automatic, reference-free translation checks per condition, plus C2 against C1 chrF."""
+    import sacrebleu
+
+    report: dict = {}
+    for condition in sorted({t["condition"] for t in translations}):
+        chosen = [t for t in translations if t["condition"] == condition]
+        fr06 = [not check_translation(t["output"], t["input"])["flags"] for t in chosen]
+        kept = [preservation(passages[t["passage_id"]]["rumi"], t["output"]) for t in chosen]
+        totals = {k: sum(x[k] for x in kept) for k in ("numbers", "numbers_kept", "names", "names_kept")}
+        report[condition] = {
+            "items": len(chosen),
+            "fr06_pass_rate": round(mean(fr06), 4),
+            "incomplete": sum(t["status"]["status"] != "completed" for t in chosen),
+            "number_preservation": sm._ratio(totals["numbers_kept"], totals["numbers"]),
+            "name_preservation": sm._ratio(totals["names_kept"], totals["names"]),
+            "length_ratio_mean": round(mean(len(t["output"]) / max(1, len(t["input"])) for t in chosen), 4),
+        }
+    c1 = {t["passage_id"]: t["output"] for t in translations if t["condition"] == "C1"}
+    c2 = {t["passage_id"]: t["output"] for t in translations if t["condition"] == "C2"}
+    shared = sorted(set(c1) & set(c2))
+    if shared:
+        values = [sacrebleu.sentence_chrf(c2[p], [c1[p]]).score for p in shared]
+        report["propagation_chrf_c2_vs_c1"] = {"mean": round(mean(values), 2),
+                                               "ci95": sm.bootstrap_ci(values, mean)}
+    return report
+
+
+def lead_sentences(text: str, n: int = LEAD_SENTENCES) -> str:
+    return " ".join(split_sentences(text)[:n])
+
+
+def summary_report(articles: list[dict], references: dict[str, dict]) -> dict:
+    report: dict = {}
+    for condition in sorted({a["condition"] for a in articles}):
+        chosen = [a for a in articles if a["condition"] == condition and a["article_id"] in references]
+        if not chosen:
+            continue
+        per_article = {}
+        for a in chosen:
+            ref = references[a["article_id"]]["summary"]
+            per_article[a["article_id"]] = {
+                "agent": sm.summary_article_scores(a["summary"], ref),
+                "lead3": sm.summary_article_scores(lead_sentences(a["translation"]), ref),
+                "fr07_flagged": bool(a["output_checks"].get("summary", {}).get("flags")),
+                "ungrounded": bool(a["output_checks"].get("grounding", {}).get("flags")),
+            }
+        block: dict = {"articles": len(per_article), "per_article": per_article}
+        for system in ("agent", "lead3"):
+            block[system] = {}
+            for metric in ("rouge1", "rouge2", "rougeL", "chrf", "words"):
+                values = [v[system][metric] for v in per_article.values()]
+                block[system][metric] = {"mean": round(mean(values), 4), "ci95": sm.bootstrap_ci(values, mean)}
+        wins = [v["agent"]["rougeL"] > v["lead3"]["rougeL"] and v["agent"]["chrf"] > v["lead3"]["chrf"]
+                for v in per_article.values()]
+        block["articles_agent_beats_lead3_on_rougeL_and_chrf"] = sum(wins)
+        block["fr07_flag_rate"] = round(mean(v["fr07_flagged"] for v in per_article.values()), 4)
+        block["ungrounded_rate"] = round(mean(v["ungrounded"] for v in per_article.values()), 4)
+        report[condition] = block
+    return report
+
+
+def entity_report(articles: list[dict], references: dict[str, dict]) -> dict:
+    report: dict = {}
+    for condition in sorted({a["condition"] for a in articles}):
+        chosen = [a for a in articles if a["condition"] == condition and a["article_id"] in references]
+        if not chosen:
+            continue
+        ids = [a["article_id"] for a in chosen]
+        preds = [a["knowledge"] or {} for a in chosen]
+        golds = [references[i] for i in ids]
+        strict = sm.entity_f1(preds, golds, ids=ids)
+        normalised = sm.entity_f1(preds, golds, ids=ids, normalised=True)
+
+        def counts_with_fp(result: dict, article: str) -> tuple[int, int, int]:
+            scores = result["per_article"][article]
+            overall = scores["overall"]
+            tp, fp, fn = (0, 0, 0) if overall == sm.NOT_APPLICABLE else (overall["tp"], overall["fp"], overall["fn"])
+            return tp, fp + scores["empty_gold_predictions"], fn
+
+        units = [counts_with_fp(strict, i) for i in ids]
+        report[condition] = {
+            "articles": len(ids),
+            "primary_strict_micro_f1_empty_gold_fp": {
+                **strict["micro_empty_gold_fp"]["overall"], "ci95": sm.bootstrap_ci(units, sm.micro_f1_from_counts)},
+            "strict": strict,
+            "normalised": normalised,
+        }
+    return report
+
+
+def _passes(value, target, higher_is_better=True):
+    if value is None:
+        return None
+    return value >= target if higher_is_better else value <= target
+
+
+def targets_report(rubric: dict | None, summary: dict, entities: dict) -> dict:
+    out: dict = {"targets": TARGETS}
+    if rubric and "C1" in rubric.get("conditions", {}):
+        c1 = rubric["conditions"]["C1"]
+        out["translation_c1_mean_adequacy"] = _passes(c1["adequacy"]["mean"], TARGETS["translation_c1_mean_adequacy"])
+        out["translation_c1_mean_fluency"] = _passes(c1["fluency"]["mean"], TARGETS["translation_c1_mean_fluency"])
+        out["translation_c1_share_adequacy_4_plus"] = _passes(
+            c1["share_adequacy_4_plus"], TARGETS["translation_c1_share_adequacy_4_plus"])
+        out["translation_c1_name_tag_rate"] = _passes(
+            c1["tag_rates"]["NAME"], TARGETS["translation_c1_name_tag_rate_max"], higher_is_better=False)
+        agreement = rubric.get("agreement", {})
+        kappas = [agreement.get(c, {}).get("kappa_quadratic") for c in ("adequacy", "fluency")]
+        out["rubric_kappa"] = None if None in kappas else all(k >= TARGETS["rubric_kappa_min"] for k in kappas)
+        drop = rubric.get("c2_minus_c1", {}).get("adequacy", {}).get("mean")
+        out["propagation_adequacy_drop_above_0_5"] = None if drop is None else -drop > 0.5
+    if "C1" in entities:
+        out["entities_c1_strict_micro_f1"] = _passes(
+            entities["C1"]["primary_strict_micro_f1_empty_gold_fp"]["f1"], TARGETS["entities_c1_strict_micro_f1"])
+    for condition, block in summary.items():
+        means = (block["agent"]["rougeL"]["mean"] > block["lead3"]["rougeL"]["mean"]
+                 and block["agent"]["chrf"]["mean"] > block["lead3"]["chrf"]["mean"])
+        out[f"summary_{condition}_beats_lead3"] = means and (
+            block["articles_agent_beats_lead3_on_rougeL_and_chrf"] >= TARGETS["summary_beats_lead3_min_articles"])
+    return out
+
+
+def report(run_dirs: list[Path], root: Path = PROJECT_DIR) -> dict:
+    """
+    Scores each run on its own (keyed by split) and, with more than one run, all runs together.
+    The pre-registered targets are judged on the test run (the first run when none is a test run).
+    """
+    sm.require_verified_references(root)
+    runs = []
+    for run_dir in map(Path, run_dirs):
+        verify_manifest(run_dir)
+        split = json.loads((run_dir / "provenance.json").read_text(encoding="utf-8"))["split"]
+        runs.append({
+            "dir": run_dir, "split": split,
+            "translations": read_jsonl(run_dir / "translations.jsonl"),
+            "passages": {p["passage_id"]: p for p in read_jsonl(run_dir / "passages.jsonl")},
+            "articles": read_jsonl(run_dir / "articles.jsonl"),
+        })
+    references = {}
+    for article in sorted({a["article_id"] for run in runs for a in run["articles"]}):
+        try:
+            references[article] = sm.load_reference(article, root)
+        except FileNotFoundError:
+            continue
+
+    out: dict = {"run_dirs": [str(r["dir"]) for r in runs], "references_used": sorted(references), "by_split": {}}
+    for run in runs:
+        rubric_csv = run["dir"] / "rubric.csv"
+        rubric = sm.rubric_report(_read_csv(rubric_csv)) if rubric_csv.exists() else None
+        out["by_split"][run["split"]] = {
+            "translation_checks": translation_checks(run["translations"], run["passages"]),
+            "rubric": rubric if rubric else (
+                "not rated yet (run merge after both raters finish)" if run["translations"] else "no rubric passages"),
+            "summary": summary_report(run["articles"], references),
+            "entities": entity_report(run["articles"], references),
+        }
+    if len(runs) > 1:
+        articles = [a for run in runs for a in run["articles"]]
+        out["all_runs"] = {"summary": summary_report(articles, references),
+                           "entities": entity_report(articles, references)}
+    headline = next((r["split"] for r in runs if r["split"] == "test"), runs[0]["split"])
+    block = out["by_split"][headline]
+    rubric = block["rubric"] if isinstance(block["rubric"], dict) else None
+    out["pre_registered_targets"] = {"judged_on": headline,
+                                     **targets_report(rubric, block["summary"], block["entities"])}
+    return out
+
+
+# ── CLI ───────────────────────────────────────────────────────────────
+
+
+def main(argv: list[str] | None = None) -> int:
+    if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    parser = argparse.ArgumentParser(description="Downstream evaluation (translation rubric, ROUGE, entity F1).")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    gen = sub.add_parser("generate", help="Generate the agent outputs for one split, once.")
+    gen.add_argument("--split", required=True, choices=sorted(SPLIT_FILES))
+    gen.add_argument("--conditions", default=None, help="Comma list of C1,C2,C3 (default: C1,C2,C3 for test, else C1,C2)")
+    gen.add_argument("--articles", default=None, help="Comma list of article ids (default: the whole split)")
+    gen.add_argument("--no-passages", action="store_true", help="Skip the rubric passages (summary and entity runs only)")
+    gen.add_argument("--out-dir", default=None)
+    gen.add_argument("--gold-dir", default=str(GOLD_DIR))
+    gen.add_argument("--ocr-predictions", default=str(OCR_PREDICTIONS))
+    gen.add_argument("--provider", default="auto", help="'mock' for an offline dry run")
+    gen.add_argument("--model", default=None)
+    gen.add_argument("--overwrite", action="store_true", help="Replace an earlier run (never for the test split)")
+
+    for name in ("sheets", "merge", "report"):
+        p = sub.add_parser(name)
+        p.add_argument("--run-dir", action="append", required=True)
+
+    args = parser.parse_args(argv)
+    if args.command == "generate":
+        from llm_text_runtime import LLMTextRuntime, live_config_problem
+
+        if args.provider != "mock":
+            problem = live_config_problem()
+            if problem:
+                raise SystemExit(f"Live LLM access is not configured: {problem}")
+        runtime = LLMTextRuntime(provider=args.provider, model=args.model)
+        default_conditions = "C1,C2,C3" if args.split == "test" else "C1,C2"
+        conditions = tuple(c.strip() for c in (args.conditions or default_conditions).split(",") if c.strip())
+        unknown = sorted(set(conditions) - set(ALL_CONDITIONS))
+        if unknown:
+            parser.error(f"Unknown conditions: {unknown}")
+        out_dir = Path(args.out_dir) if args.out_dir else RUNS_DIR / (
+            f"mock_{args.split}" if runtime.is_mock else args.split)
+        result = generate(
+            args.split, runtime, out_dir=out_dir, conditions=conditions, passages=not args.no_passages,
+            articles=[a.strip() for a in args.articles.split(",")] if args.articles else None,
+            gold_dir=Path(args.gold_dir), ocr_predictions=Path(args.ocr_predictions), overwrite=args.overwrite,
+        )
+    elif args.command == "sheets":
+        result = make_sheets(Path(args.run_dir[0]))
+    elif args.command == "merge":
+        result = merge_ratings(Path(args.run_dir[0]))
+    else:
+        try:
+            result = report([Path(d) for d in args.run_dir])
+        except sm.ReferenceHashError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+        out = Path(args.run_dir[0]) / "report.json"
+        out.write_text(json.dumps(result, indent=1, ensure_ascii=False), encoding="utf-8")
+        result = {"report": str(out), "pre_registered_targets": result["pre_registered_targets"]}
+    print(json.dumps(result, indent=1, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

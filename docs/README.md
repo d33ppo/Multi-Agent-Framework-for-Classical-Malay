@@ -93,6 +93,14 @@ python stage_metrics.py verify-references          # locked references vs ocr_tr
 python stage_metrics.py knowledge eval/knowledge.jsonl   # rows without "gold" use data/gold/references/<id>.json
 python stage_metrics.py rubric eval/translation_rubric.csv
 
+# Downstream evaluation (pre-registered design of 5 Dec 2026): outputs under data/downstream_eval/<split>/
+python scripts/eval_downstream.py generate --split validation --overwrite   # dry run / rater pilot
+python scripts/eval_downstream.py generate --split test                     # once, from a clean checkout
+python scripts/eval_downstream.py generate --split train --articles <ids> --conditions C1,C2 --no-passages
+python scripts/eval_downstream.py sheets --run-dir data/downstream_eval/test   # blind rating sheets
+python scripts/eval_downstream.py merge --run-dir data/downstream_eval/test    # after both raters finish
+python scripts/eval_downstream.py report --run-dir data/downstream_eval/test --run-dir data/downstream_eval/train
+
 # Page-level OCR evaluation of the TrOCR provider on the locked test articles
 python scripts/eval_page_cer.py --export exports/<label_studio_export>.json --pages-base <dataset folder>
 
