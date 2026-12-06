@@ -224,6 +224,21 @@ class SheetTests(HarnessCase):
             ev.merge_ratings(self.run_dir)
 
 
+class PilotSheetTests(HarnessCase):
+    def test_pilot_gives_both_raters_the_same_passages_and_refuses_test(self):
+        self.generate()
+        with self.assertRaises(SystemExit):
+            ev.make_sheets(self.tmp / "runs" / "test", pilot=1)
+        self.gold.joinpath("validation.jsonl").write_text("".join(
+            json.dumps(gold_row(a, i, words(90))) + "\n" for a in ("V1", "V2") for i in (1, 2, 3)), encoding="utf-8")
+        self.generate("validation", conditions=("C1", "C2"))
+        run_dir = self.tmp / "runs" / "validation"
+        result = ev.make_sheets(run_dir, pilot=2)
+        self.assertEqual(result["items_per_rater"], {"deep": 4, "supervisor": 4})
+        key = json.loads((run_dir / "rating_key.json").read_text(encoding="utf-8"))
+        self.assertEqual(len({v["passage_id"] for v in key.values()}), 2)
+
+
 class RubricReportTests(TempDirTestCase):
     def rows(self):
         def row(item, passage, condition, rater, adequacy, fluency, name=""):

@@ -38,6 +38,7 @@ Usage (from the repo root):
     python scripts/eval_downstream.py generate --split validation --overwrite
     python scripts/eval_downstream.py generate --split test
     python scripts/eval_downstream.py generate --split train --articles 1950_11_002,... --conditions C1,C2 --no-passages
+    python scripts/eval_downstream.py sheets --run-dir data/downstream_eval/validation --pilot 8
     python scripts/eval_downstream.py sheets --run-dir data/downstream_eval/test
     python scripts/eval_downstream.py merge --run-dir data/downstream_eval/test
     python scripts/eval_downstream.py report --run-dir data/downstream_eval/test [--run-dir data/downstream_eval/train]
@@ -367,9 +368,16 @@ def _write_csv(path: Path, columns: tuple[str, ...], rows: list[dict]) -> None:
             writer.writerow({c: row.get(c, "") for c in columns})
 
 
-def make_sheets(run_dir: Path, seed: int = SEED, raters: tuple[str, ...] = RATERS) -> dict:
+def make_sheets(run_dir: Path, seed: int = SEED, raters: tuple[str, ...] = RATERS, pilot: int | None = None) -> dict:
+    """
+    pilot=N makes the rater pilot instead: N random passages, and every rater gets both
+    outputs of each. Not allowed on the test split, whose outputs raters see only once.
+    """
     run_dir = Path(run_dir)
     verify_manifest(run_dir)
+    split = json.loads((run_dir / "provenance.json").read_text(encoding="utf-8"))["split"]
+    if pilot is not None and split == "test":
+        raise SystemExit("The pilot uses validation passages, never the test split.")
     sheet_dir = run_dir / "sheets"
     key_path = run_dir / "rating_key.json"
     if key_path.exists():
@@ -381,6 +389,9 @@ def make_sheets(run_dir: Path, seed: int = SEED, raters: tuple[str, ...] = RATER
         by_passage.setdefault(t["passage_id"], {})[t["condition"]] = t
     if not by_passage:
         raise SystemExit("No rubric translations in this run.")
+    if pilot is not None:
+        chosen = set(random.Random(seed).sample(sorted(by_passage), min(pilot, len(by_passage))))
+        by_passage = {p: v for p, v in by_passage.items() if p in chosen}
 
     rng = random.Random(seed)
     halves: tuple[list, list] = ([], [])
@@ -402,7 +413,8 @@ def make_sheets(run_dir: Path, seed: int = SEED, raters: tuple[str, ...] = RATER
                       "source_rumi": passages[t["passage_id"]]["rumi"]})
 
     passage_ids = sorted(by_passage)
-    shared = set(random.Random(seed + 1).sample(passage_ids, (len(passage_ids) + 1) // 2))
+    shared = set(passage_ids) if pilot is not None else set(
+        random.Random(seed + 1).sample(passage_ids, (len(passage_ids) + 1) // 2))
     sheet_dir.mkdir(parents=True, exist_ok=True)
     counts = {}
     for rater in raters:
@@ -411,7 +423,8 @@ def make_sheets(run_dir: Path, seed: int = SEED, raters: tuple[str, ...] = RATER
         _write_csv(sheet_dir / f"{rater}_pass2_adequacy.csv", ADEQUACY_COLUMNS, mine)
         counts[rater] = len(mine)
     key_path.write_text(json.dumps(key, indent=1), encoding="utf-8")
-    return {"sheet_dir": str(sheet_dir), "key": str(key_path), "items": len(items), "items_per_rater": counts}
+    return {"sheet_dir": str(sheet_dir), "key": str(key_path), "items": len(items), "items_per_rater": counts,
+            "pilot": pilot is not None}
 
 
 def _read_csv(path: Path) -> list[dict]:
@@ -665,6 +678,9 @@ def main(argv: list[str] | None = None) -> int:
     for name in ("sheets", "merge", "report"):
         p = sub.add_parser(name)
         p.add_argument("--run-dir", action="append", required=True)
+        if name == "sheets":
+            p.add_argument("--pilot", type=int, default=None,
+                           help="Rater pilot: N random passages, both raters rate all (validation only)")
 
     args = parser.parse_args(argv)
     if args.command == "generate":
@@ -688,7 +704,7 @@ def main(argv: list[str] | None = None) -> int:
             gold_dir=Path(args.gold_dir), ocr_predictions=Path(args.ocr_predictions), overwrite=args.overwrite,
         )
     elif args.command == "sheets":
-        result = make_sheets(Path(args.run_dir[0]))
+        result = make_sheets(Path(args.run_dir[0]), pilot=args.pilot)
     elif args.command == "merge":
         result = merge_ratings(Path(args.run_dir[0]))
     else:
