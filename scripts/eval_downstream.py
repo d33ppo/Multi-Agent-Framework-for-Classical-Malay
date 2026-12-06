@@ -19,11 +19,11 @@ Steps:
             translations.jsonl, articles.jsonl, provenance.json and manifest.sha256 under
             data/downstream_eval/<split>/ (gitignored: the files hold Qalam text). It never
             overwrites a test run. A live test run needs a clean git checkout.
-  sheets    Blind rating sheets from translations.jsonl: random item ids, a fixed-seed
-            shuffle, the condition hidden, the C1 and C2 outputs of a passage in different
-            halves. Pass 1 (fluency) shows the output only; pass 2 (adequacy and error tags)
-            shows the gold Rumi beside it. Deep gets every item; the supervisor gets every
-            item of a random half of the passages. rating_key.json (next to, not inside, the
+  sheets    Blind rating sheets (.xlsx, Malay headers, 1-5 dropdowns, TRUE/FALSE tag cells)
+            from translations.jsonl: random item ids, a fixed-seed shuffle, the condition
+            hidden, the C1 and C2 outputs of a passage in different halves. Pass 1 (fluency)
+            shows the output only; pass 2 (adequacy and error tags) shows the gold Rumi beside
+            it. Two raters, neither of them the developer (--raters, default zaba,hasnoor). rating_key.json (next to, not inside, the
             sheets folder) maps items to passages and conditions: raters must not open it.
   merge     Joins the filled sheets with key.json into rubric.csv, refusing blank or
             out-of-range ratings.
@@ -76,7 +76,9 @@ PASSAGE_MAX_WORDS = 150
 RUBRIC_CONDITIONS = ("C1", "C2")
 ALL_CONDITIONS = ("C1", "C2", "C3")
 SEED = 42
-RATERS = ("deep", "supervisor")
+# The two raters. Neither is the developer (supervisor instruction of 27 Nov 2026; see the
+# amendment of 6 Dec 2026 in docs/QATD.md). Override with --raters.
+RATERS = ("zaba", "hasnoor")
 LEAD_SENTENCES = 3
 
 OUTPUT_FILES = ("passages.jsonl", "translations.jsonl", "articles.jsonl", "provenance.json")
@@ -357,15 +359,82 @@ def verify_manifest(run_dir: Path) -> None:
 
 FLUENCY_COLUMNS = ("item_id", "translation", "fluency", "comment")
 ADEQUACY_COLUMNS = ("item_id", "source_rumi", "translation", "adequacy", *sm.RUBRIC_TAGS, "comment")
+# Malay column headers shown to the raters; the code in brackets keeps each column unambiguous.
+HEADERS_MS = {
+    "item_id": "ID Item",
+    "translation": "Terjemahan",
+    "source_rumi": "Teks Sumber (Rumi Za'ba)",
+    "fluency": "Kelancaran (1-5)",
+    "adequacy": "Ketepatan Makna (1-5)",
+    "OMIT": "Tertinggal (OMIT)",
+    "ADD": "Tambahan (ADD)",
+    "NAME": "Nama/Nombor/Tarikh Berubah (NAME)",
+    "MEAN": "Salah Makna (MEAN)",
+    "OLD": "Ejaan Lama Kekal (OLD)",
+    "comment": "Catatan",
+}
+COLUMN_WIDTHS = {"item_id": 9, "translation": 70, "source_rumi": 70, "comment": 30}
+SCORE_COLUMNS = ("fluency", "adequacy")
 
 
-def _write_csv(path: Path, columns: tuple[str, ...], rows: list[dict]) -> None:
-    # utf-8-sig so Excel on Windows opens the text correctly.
-    with open(path, "w", encoding="utf-8-sig", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=columns)
-        writer.writeheader()
-        for row in rows:
-            writer.writerow({c: row.get(c, "") for c in columns})
+def _write_xlsx(path: Path, columns: tuple[str, ...], rows: list[dict]) -> None:
+    """
+    One rating sheet. Score cells get a 1-5 dropdown. Tag cells hold FALSE with a TRUE/FALSE
+    dropdown; in Excel 365, selecting a tag column and choosing Insert > Checkbox turns those
+    cells into checkboxes (openpyxl cannot write Excel checkboxes itself).
+    """
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font
+    from openpyxl.utils import get_column_letter
+    from openpyxl.worksheet.datavalidation import DataValidation
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Penilaian"
+    ws.append([HEADERS_MS[c] for c in columns])
+    for cell in ws[1]:
+        cell.font = Font(bold=True)
+        cell.alignment = Alignment(wrap_text=True, vertical="top")
+    for row in rows:
+        ws.append([False if c in sm.RUBRIC_TAGS else row.get(c, "") for c in columns])
+    last = len(rows) + 1
+    scores = DataValidation(type="list", formula1='"1,2,3,4,5"', allow_blank=True,
+                            errorTitle="Skor tidak sah", error="Pilih skor 1 hingga 5.")
+    tags = DataValidation(type="list", formula1='"TRUE,FALSE"', allow_blank=False)
+    ws.add_data_validation(scores)
+    ws.add_data_validation(tags)
+    for index, column in enumerate(columns, start=1):
+        letter = get_column_letter(index)
+        ws.column_dimensions[letter].width = COLUMN_WIDTHS.get(column, 16)
+        if last > 1 and column in SCORE_COLUMNS:
+            scores.add(f"{letter}2:{letter}{last}")
+        if last > 1 and column in sm.RUBRIC_TAGS:
+            tags.add(f"{letter}2:{letter}{last}")
+    for row in ws.iter_rows(min_row=2):
+        for cell in row:
+            cell.alignment = Alignment(wrap_text=True, vertical="top")
+    ws.freeze_panes = "B2"
+    wb.save(path)
+
+
+def _read_xlsx(path: Path) -> list[dict]:
+    """A filled rating sheet, keyed by the internal column names."""
+    from openpyxl import load_workbook
+
+    ws = load_workbook(path, read_only=True, data_only=True).active
+    rows = ws.iter_rows(values_only=True)
+    by_header = {v: k for k, v in HEADERS_MS.items()}
+    header = next(rows)
+    unknown = [h for h in header if h not in by_header]
+    if unknown:
+        raise SystemExit(f"{path.name}: unexpected column headers {unknown}")
+    names = [by_header[h] for h in header]
+    out = []
+    for values in rows:
+        if all(v is None for v in values):
+            continue
+        out.append({name: "" if v is None else str(v) for name, v in zip(names, values)})
+    return out
 
 
 def make_sheets(run_dir: Path, seed: int = SEED, raters: tuple[str, ...] = RATERS, pilot: int | None = None) -> dict:
@@ -373,6 +442,9 @@ def make_sheets(run_dir: Path, seed: int = SEED, raters: tuple[str, ...] = RATER
     pilot=N makes the rater pilot instead: N random passages, and every rater gets both
     outputs of each. Not allowed on the test split, whose outputs raters see only once.
     """
+    raters = tuple(raters)
+    if len(raters) != 2 or len(set(raters)) != 2:
+        raise SystemExit(f"The rubric needs exactly two different raters (kappa); got {list(raters)}.")
     run_dir = Path(run_dir)
     verify_manifest(run_dir)
     split = json.loads((run_dir / "provenance.json").read_text(encoding="utf-8"))["split"]
@@ -419,10 +491,11 @@ def make_sheets(run_dir: Path, seed: int = SEED, raters: tuple[str, ...] = RATER
     counts = {}
     for rater in raters:
         mine = items if rater == raters[0] else [i for i in items if i["passage_id"] in shared]
-        _write_csv(sheet_dir / f"{rater}_pass1_fluency.csv", FLUENCY_COLUMNS, mine)
-        _write_csv(sheet_dir / f"{rater}_pass2_adequacy.csv", ADEQUACY_COLUMNS, mine)
+        _write_xlsx(sheet_dir / f"{rater}_pass1_fluency.xlsx", FLUENCY_COLUMNS, mine)
+        _write_xlsx(sheet_dir / f"{rater}_pass2_adequacy.xlsx", ADEQUACY_COLUMNS, mine)
         counts[rater] = len(mine)
-    key_path.write_text(json.dumps(key, indent=1), encoding="utf-8")
+    key_path.write_text(json.dumps({"raters": list(raters), "pilot": pilot is not None, "items": key}, indent=1),
+                        encoding="utf-8")
     return {"sheet_dir": str(sheet_dir), "key": str(key_path), "items": len(items), "items_per_rater": counts,
             "pilot": pilot is not None}
 
@@ -432,20 +505,24 @@ def _read_csv(path: Path) -> list[dict]:
         return list(csv.DictReader(handle))
 
 
-def merge_ratings(run_dir: Path, raters: tuple[str, ...] = RATERS) -> dict:
+def merge_ratings(run_dir: Path) -> dict:
+    """Joins the filled sheets of the raters named in rating_key.json into rubric.csv."""
     sheet_dir = Path(run_dir) / "sheets"
-    key = json.loads((Path(run_dir) / "rating_key.json").read_text(encoding="utf-8"))
+    record = json.loads((Path(run_dir) / "rating_key.json").read_text(encoding="utf-8"))
+    raters, key = record["raters"], record["items"]
     low, high = sm.RUBRIC_SCALE
     merged, problems = [], []
     for rater in raters:
-        fluency = {r["item_id"]: r for r in _read_csv(sheet_dir / f"{rater}_pass1_fluency.csv")}
-        adequacy = {r["item_id"]: r for r in _read_csv(sheet_dir / f"{rater}_pass2_adequacy.csv")}
+        fluency = {r["item_id"]: r for r in _read_xlsx(sheet_dir / f"{rater}_pass1_fluency.xlsx")}
+        adequacy = {r["item_id"]: r for r in _read_xlsx(sheet_dir / f"{rater}_pass2_adequacy.xlsx")}
         if set(fluency) != set(adequacy):
             problems.append(f"{rater}: pass 1 and pass 2 list different items")
         for item_id in sorted(set(fluency) & set(adequacy)):
             row = {"item_id": item_id, **key[item_id], "rater": rater}
             for criterion, sheet in (("fluency", fluency), ("adequacy", adequacy)):
                 value = sheet[item_id].get(criterion, "").strip()
+                if re.fullmatch(r"\d+\.0+", value):  # Excel may store a picked 4 as 4.0
+                    value = value.split(".")[0]
                 if not value.isdigit() or not low <= int(value) <= high:
                     problems.append(f"{rater} {item_id}: {criterion} must be {low}-{high}, got {value!r}")
                 row[criterion] = value
@@ -681,6 +758,8 @@ def main(argv: list[str] | None = None) -> int:
         if name == "sheets":
             p.add_argument("--pilot", type=int, default=None,
                            help="Rater pilot: N random passages, both raters rate all (validation only)")
+            p.add_argument("--raters", default=",".join(RATERS),
+                           help=f"The two raters, comma separated (default: {','.join(RATERS)})")
 
     args = parser.parse_args(argv)
     if args.command == "generate":
@@ -704,7 +783,8 @@ def main(argv: list[str] | None = None) -> int:
             gold_dir=Path(args.gold_dir), ocr_predictions=Path(args.ocr_predictions), overwrite=args.overwrite,
         )
     elif args.command == "sheets":
-        result = make_sheets(Path(args.run_dir[0]), pilot=args.pilot)
+        raters = tuple(r.strip() for r in args.raters.split(",") if r.strip())
+        result = make_sheets(Path(args.run_dir[0]), raters=raters, pilot=args.pilot)
     elif args.command == "merge":
         result = merge_ratings(Path(args.run_dir[0]))
     else:
