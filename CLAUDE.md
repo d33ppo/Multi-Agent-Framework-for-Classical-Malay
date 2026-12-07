@@ -51,7 +51,7 @@ Runtime Fault Handler wraps every stage: on exception/timeout/empty output it lo
 |---|---|---|
 | OCR | `jawi_corrected` annotations | CER ≤10%, character accuracy ≥90% (RO2 target) |
 | Romanisation | Za'ba Rumi transcription sheets (article CSVs) | CER, BLEU / chrF |
-| Translation | Blind human rubric by two raters who are not the developer (zaba, hasnoor; supervisor instruction of 27 Nov 2026) | Adequacy + fluency, 1–5, error tags, quadratic kappa |
+| Translation | Blind human rubric by two raters who are not the developer (Dr Hasnoor, proposed by the supervisor, and one staff member of the UM Za'ba library, the collaborator; supervisor instruction of 27 Nov 2026) | Adequacy + fluency, 1–5, error tags, quadratic kappa |
 | Summarisation | 20 human-written reference summaries (6 test articles + 14 train articles drawn with seed 42), locked by SHA-256 | ROUGE, chrF, lead-3 baseline |
 | Knowledge extraction | Manually tagged gold entities | F1 |
 

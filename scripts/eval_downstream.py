@@ -50,7 +50,9 @@ Amendment of 6 Dec 2026 (made before any output was generated; also in docs/QATD
   The design of 5 Dec named the raters "deep" (the developer) and "supervisor", with the
   supervisor rating a random half. On 27 Nov 2026 the supervisor had said the second rater
   must be someone else and the developer must not rate his own system (self-rating bias).
-  The raters are now two people who are not the developer, zaba and hasnoor (--raters), and
+  The raters are now two people who are not the developer (--raters): hasnoor (Dr Hasnoor,
+  proposed by the supervisor) and zaba (one staff member of the UM Za'ba library, the same
+  person for the pilot and every test item; "zaba" names the slot, not the library), and
   kappa and the pre-registered targets use them. To keep each rater within 2 hours (35 test
   passages x 2 outputs x 2 passes x 2 minutes = 280 minutes would not fit), both raters rate
   the same 15 passages (30 items, about 120 minutes each), stratified by article, so kappa
@@ -90,7 +92,8 @@ PASSAGE_MAX_WORDS = 150
 RUBRIC_CONDITIONS = ("C1", "C2")
 ALL_CONDITIONS = ("C1", "C2", "C3")
 SEED = 42
-# The two raters. Neither is the developer (supervisor instruction of 27 Nov 2026; see the
+# The two raters: hasnoor (Dr Hasnoor) and zaba (one staff member of the UM Za'ba library,
+# the same person throughout). Neither is the developer (supervisor instruction of 27 Nov 2026; see the
 # amendment of 6 Dec 2026 in docs/QATD.md). Override with --raters.
 RATERS = ("zaba", "hasnoor")
 # Passages each rater scores on a non-pilot run: both raters rate both outputs (C1, C2) of

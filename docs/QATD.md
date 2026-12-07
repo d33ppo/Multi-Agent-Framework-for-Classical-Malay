@@ -139,7 +139,7 @@ Dated 6 Dec 2026, made before any live downstream output was generated and befor
 
 | | Design of 5 Dec 2026 | Amended 6 Dec 2026 |
 |---|---|---|
-| Raters | "deep" (the developer) rates all passages, "supervisor" rates a random half | Two raters who are not the developer: zaba and hasnoor (`--raters`, default `zaba,hasnoor`) |
+| Raters | "deep" (the developer) rates all passages, "supervisor" rates a random half | Two raters who are not the developer: `hasnoor` (Dr Hasnoor, proposed by the supervisor, Dr Shahreeza) and `zaba` (one staff member of the UM Za'ba library, the project's collaborator) (`--raters`, default `zaba,hasnoor`). `zaba` names a slot, not the library: one person fills it, named in the thesis, and that same person does the pilot and all 30 test items, or kappa does not measure two raters. As of 7 Dec 2026 the library has not yet said who. |
 | Passages rated | All test passages (35 in the mock count) | 15 test passages, stratified by article (largest remainder, seed 42): 3, 1, 3, 2, 5 and 1 from 1950_11_009, 1950_11_013, 1950_12_003, 1950_12_007, 1950_12_010 and 1950_12_014 |
 | Overlap | Kappa on the supervisor's half | Both raters rate all 30 items (15 passages x C1, C2), so kappa uses all 30 |
 | Sheets | CSV | .xlsx with Malay headers, 1-5 dropdowns and TRUE/FALSE tag cells |
