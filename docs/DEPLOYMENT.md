@@ -121,10 +121,14 @@ mkdir -p data/method_b
 curl -L -o data/method_b/wikipedia-1word.json https://huggingface.co/datasets/mesolitica/jawi-ms-en/resolve/main/wikipedia-1word.json
 curl -L -o data/method_b/rumi-set.json https://huggingface.co/datasets/mesolitica/jawi-ms-en/resolve/main/rumi-set.json
 curl -L -o data/method_b/jawi-set.json https://huggingface.co/datasets/mesolitica/jawi-ms-en/resolve/main/jawi-set.json
+pip install wordfreq==3.1.1   # in requirements.txt; build time only
+python scripts/build_romanisation_gold.py   # first, if data/gold/romanisation/train.jsonl is missing
 python jawi_dictionary.py build
 ```
 
 Use `python jawi_dictionary.py build --words-only` to skip the ~59MB phrase files.
+
+Since 7 Dec 2026 the build also stores Malay and English word classes for the Rumi candidates, so Method B stops answering common Malay Jawi with English words (سوات suit for suatu). The Malay class is the Za'ba gold train-split Rumi vocabulary (`data/gold/romanisation/train.jsonl`, `--malay-vocab`; validation and test files are refused) plus words that `wordfreq` 3.1.1 (frozen 2021 data, works offline) finds more often in Malay than in English. The English class is words with Zipf frequency at least 3.0 in English and at least 0.5 higher than in Malay, outside the train vocabulary. Without `train.jsonl` the build warns and uses `wordfreq` only. `--no-word-classes` reproduces the earlier lookup. A lookup file without word classes still loads, with a warning, and behaves as before. The build report (`meta.word_classes`) records the class sizes, the train file's SHA-256 and the `wordfreq` version.
 
 ## Romanisation Method A Model
 

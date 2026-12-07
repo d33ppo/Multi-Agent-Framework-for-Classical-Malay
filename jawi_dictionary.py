@@ -15,6 +15,20 @@ spelling can map to several Rumi words; lookups return the most frequent
 candidate and flag the word as ambiguous when a runner-up is common enough.
 Words not in the table are flagged as unknown and kept visible in the output.
 
+Malay Wikipedia contains English text (titles, quotes, page furniture), so some
+Jawi spellings map to English words (سوات -> suit, انديا -> and). The build therefore
+also stores two word classes for the Rumi candidates (see classify_candidates):
+  - malay: words in the Za'ba train-split Rumi vocabulary, or more frequent in Malay
+    than in English according to wordfreq (frozen 2021 data, offline);
+  - english: common English words (wordfreq) clearly more frequent in English than in
+    Malay and absent from the train vocabulary.
+At lookup time an English candidate loses to any other candidate, and a guess that is
+not a Malay word (an English word, or a rare foreign name reached only through an
+old-spelling rewrite) is replaced by a Malay word whose Jawi spelling is at most one
+letter away, when one exists (rule "malay_rescue", always flagged ambiguous). Exact
+matches that are not English, such as most proper nouns, are left alone. Only the
+train split is ever read for the vocabulary; validation and test Rumi are refused.
+
 Build the table (one-off):
     python jawi_dictionary.py build
 Measure coverage on local ground-truth Jawi text:
@@ -54,6 +68,12 @@ CLITIC_OVERRIDES = {"د": "di", "ك": "ke"}
 
 # Qalam also often joins these words to the next one (يڠتركنل = yang terkenal).
 JOINED_PREFIXES = (("يڠ", "yang"), ("د", "di"), ("ك", "ke"))
+
+# Word classes for Rumi candidates (wordfreq Zipf scale: 3.0 = once per million words).
+DEFAULT_MALAY_VOCAB_PATH = Path(__file__).resolve().parent / "data" / "gold" / "romanisation" / "train.jsonl"
+ENGLISH_MIN_ZIPF = 3.0  # common enough in English to be a real English word
+ENGLISH_MARGIN = 0.5  # and at least ~3x more frequent in English than in Malay
+MALAY_MIN_ZIPF = 2.0  # a Malay word by frequency: at least this common in Malay, and more than in English
 
 UNKNOWN_OPEN, UNKNOWN_CLOSE = "⟦", "⟧"  # ⟦ ⟧ wrap unknown Jawi words in output
 
@@ -141,6 +161,55 @@ def build_lookup(
     return entries, report
 
 
+def load_malay_vocab(path: str | Path) -> set[str]:
+    """
+    Rumi words of the Za'ba gold train split, used as a Malay allow signal.
+
+    Only the train split may be used: the validation and test Rumi are evaluation
+    references, so a file whose name is not train.jsonl is refused.
+    """
+    from jawi_normalise import normalise_rumi_for_comparison
+
+    path = Path(path)
+    if path.name != "train.jsonl":
+        raise ValueError(f"Only the train split may be used as the Malay vocabulary, not {path.name}")
+    vocab: set[str] = set()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            for word in normalise_rumi_for_comparison(json.loads(line)["rumi_sentence"]).split():
+                vocab.update(word.split("-"))
+                vocab.add(word)
+    return vocab
+
+
+def _wordfreq_zipf(word: str, lang: str) -> float:
+    try:
+        from wordfreq import zipf_frequency
+    except ImportError as exc:  # build-time only dependency
+        raise ImportError("Building the Method B word classes needs wordfreq: pip install wordfreq") from exc
+    return zipf_frequency(word, lang)
+
+
+def classify_candidates(
+    entries: dict[str, dict[str, int]],
+    malay_vocab: set[str] = frozenset(),
+    zipf=_wordfreq_zipf,
+) -> dict[str, list[str]]:
+    """Split the table's Rumi candidates into Malay words and English-only words (others: neither)."""
+    candidates = sorted({rumi for counts in entries.values() for rumi in counts})
+    malay, english = [], []
+    for rumi in candidates:
+        if rumi in malay_vocab:
+            malay.append(rumi)
+            continue
+        en, ms = zipf(rumi, "en"), zipf(rumi, "ms")
+        if ms >= MALAY_MIN_ZIPF and ms > en:
+            malay.append(rumi)
+        elif en >= ENGLISH_MIN_ZIPF and en - ms >= ENGLISH_MARGIN:
+            english.append(rumi)
+    return {"malay": malay, "english": english}
+
+
 def build_from_files(data_dir: Path = DATA_DIR, include_phrases: bool = True) -> tuple[dict, dict]:
     word_pairs = json.loads((data_dir / "wikipedia-1word.json").read_text(encoding="utf-8"))
     phrase_pairs: list[tuple[str, str]] = []
@@ -215,10 +284,40 @@ class DictionaryRomanisation:
         }
 
 
+def _within_one_edit(a: str, b: str) -> bool:
+    """True when a and b differ by at most one inserted, deleted or substituted letter."""
+    if abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) > len(b):
+        a, b = b, a
+    i = j = edits = 0
+    while i < len(a) and j < len(b):
+        if a[i] != b[j]:
+            edits += 1
+            if edits > 1:
+                return False
+            if len(a) == len(b):
+                i += 1
+            j += 1
+        else:
+            i += 1
+            j += 1
+    return edits + (len(b) - j) <= 1
+
+
 class JawiRumiDictionary:
-    def __init__(self, entries: dict[str, dict[str, int]]):
+    def __init__(
+        self,
+        entries: dict[str, dict[str, int]],
+        malay: set[str] | None = None,
+        english: set[str] | None = None,
+    ):
         self.entries = entries
+        # Without word classes (old lookup files, small test tables) lookups behave as before.
+        self.malay = set(malay) if malay is not None else None
+        self.english = set(english or ())
         self._skeletons: dict[str, Counter] | None = None
+        self._skeleton_keys: dict[str, list[str]] | None = None
 
     @classmethod
     def load(cls, path: str | Path = DEFAULT_LOOKUP_PATH) -> "JawiRumiDictionary":
@@ -228,7 +327,11 @@ class JawiRumiDictionary:
                 f"Method B lookup table not found at {path}. Build it with: python jawi_dictionary.py build"
             )
         data = json.loads(path.read_text(encoding="utf-8"))
-        return cls(data["entries"])
+        classes = data.get("word_classes")
+        if not classes:
+            logger.warning("Method B lookup %s has no word classes; rebuild it to filter English words.", path)
+            return cls(data["entries"])
+        return cls(data["entries"], malay=classes["malay"], english=classes["english"])
 
     def lookup_word(self, jawi_word: str) -> WordLookup:
         """
@@ -261,7 +364,11 @@ class JawiRumiDictionary:
         skeleton_counts = self._skeleton_index().get(consonant_skeleton(jawi_word))
         if skeleton_counts:
             candidates = skeleton_counts.most_common(5)
-            return WordLookup(jawi_word, candidates[0][0], "ambiguous", "consonant_skeleton", candidates)
+            guess = self._prefer_malay(
+                WordLookup(jawi_word, candidates[0][0], "ambiguous", "consonant_skeleton", candidates)
+            )
+            if guess:
+                return guess
 
         return WordLookup(jawi_word, None, "unknown")
 
@@ -276,7 +383,67 @@ class JawiRumiDictionary:
             return None
         candidates = pooled.most_common(5)
         status = "ambiguous" if _is_ambiguous(pooled.most_common()) else "known"
-        return WordLookup(jawi_word, candidates[0][0], status, rule_for[candidates[0][0]], candidates)
+        return self._prefer_malay(
+            WordLookup(jawi_word, candidates[0][0], status, rule_for[candidates[0][0]], candidates)
+        )
+
+    def _prefer_malay(self, result: WordLookup) -> WordLookup | None:
+        """
+        Replace a guess that is not a Malay word with a Malay word one letter away, when
+        there is one. Applies to English words and to anything reached only through an
+        old-spelling rewrite or the consonant skeleton; an exact match that is not English
+        (most proper nouns) is kept. An English word reached only through a rewrite or the
+        skeleton, with no Malay alternative, is dropped (None): on the Za'ba train and
+        validation rows such guesses were wrong 476 times out of 479.
+        """
+        if self.malay is None or result.rumi in self.malay:
+            return result
+        if result.rule == "exact" and result.rumi not in self.english:
+            return result
+        rescued = self._malay_rescue(result.jawi)
+        if rescued:
+            return rescued
+        if result.rumi in self.english and result.rule != "exact":
+            return None
+        return result
+
+    def _malay_rescue(self, jawi_word: str) -> WordLookup | None:
+        """
+        A Malay word whose Jawi spelling shares the consonant skeleton and is at most one
+        letter from the word (or one of its old-spelling variants): Qalam often omits a
+        vowel letter, so سوات is سواتو suatu and سفرت is سڤرتي seperti. Closest spelling
+        first, then the most frequent. Always flagged ambiguous.
+        """
+        variants = [variant for variant, _ in spelling_variants(jawi_word)]
+        best: dict[str, tuple[int, int]] = {}  # rumi -> (distance, count)
+        for jawi in self._skeleton_index_keys().get(consonant_skeleton(jawi_word), ()):
+            if jawi in variants:
+                distance = 0
+            elif any(_within_one_edit(jawi, variant) for variant in variants):
+                distance = 1
+            else:
+                continue
+            for rumi, count in self.entries[jawi].items():
+                if rumi not in self.malay:
+                    continue
+                old = best.get(rumi)
+                if old is None or distance < old[0]:
+                    best[rumi] = (distance, count)
+                elif distance == old[0]:
+                    best[rumi] = (distance, old[1] + count)
+        if not best:
+            return None
+        ranked = sorted(best.items(), key=lambda item: (item[1][0], -item[1][1], item[0]))
+        candidates = [(rumi, count) for rumi, (_, count) in ranked[:5]]
+        return WordLookup(jawi_word, candidates[0][0], "ambiguous", "malay_rescue", candidates)
+
+    def _skeleton_index_keys(self) -> dict[str, list[str]]:
+        """Consonant-skeleton -> Jawi spellings in the table, built on first use."""
+        if self._skeleton_keys is None:
+            self._skeleton_keys = defaultdict(list)
+            for jawi in self.entries:
+                self._skeleton_keys[consonant_skeleton(jawi)].append(jawi)
+        return self._skeleton_keys
 
     def _skeleton_index(self) -> dict[str, Counter]:
         """Consonant-skeleton -> {Rumi: count}, built on first use."""
@@ -326,13 +493,32 @@ class JawiRumiDictionary:
 
 
 def _cmd_build(args: argparse.Namespace) -> None:
+    import hashlib
+    from importlib.metadata import version
+
     entries, report = build_from_files(Path(args.data_dir), include_phrases=not args.words_only)
+    payload: dict = {"meta": report, "entries": entries}
+    if not args.no_word_classes:
+        vocab_path = Path(args.malay_vocab)
+        vocab = load_malay_vocab(vocab_path) if vocab_path.exists() else set()
+        if not vocab:
+            logger.warning("No Malay vocabulary at %s: word classes use wordfreq only.", vocab_path)
+        classes = classify_candidates(entries, vocab)
+        payload["word_classes"] = classes
+        report["word_classes"] = {
+            "malay_candidates": len(classes["malay"]),
+            "english_candidates": len(classes["english"]),
+            "malay_vocab_file": vocab_path.name if vocab else None,
+            "malay_vocab_sha256": hashlib.sha256(vocab_path.read_bytes()).hexdigest() if vocab else None,
+            "malay_vocab_words": len(vocab),
+            "wordfreq_version": version("wordfreq"),
+            "english_min_zipf": ENGLISH_MIN_ZIPF,
+            "english_margin": ENGLISH_MARGIN,
+            "malay_min_zipf": MALAY_MIN_ZIPF,
+        }
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(
-        json.dumps({"meta": report, "entries": entries}, ensure_ascii=False),
-        encoding="utf-8",
-    )
+    output.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     print(json.dumps(report, indent=2, ensure_ascii=False))
     print(f"Lookup table written to {output}")
 
@@ -375,6 +561,10 @@ def main() -> None:
     build.add_argument("--data-dir", default=str(DATA_DIR))
     build.add_argument("--output", default=str(DEFAULT_LOOKUP_PATH))
     build.add_argument("--words-only", action="store_true", help="Skip the rumi-set/jawi-set phrase windows.")
+    build.add_argument("--malay-vocab", default=str(DEFAULT_MALAY_VOCAB_PATH),
+                       help="Za'ba gold train.jsonl whose Rumi words count as Malay (train split only).")
+    build.add_argument("--no-word-classes", action="store_true",
+                       help="Skip the Malay/English word classes (reproduces the pre-7 Dec 2026 lookup).")
     build.set_defaults(func=_cmd_build)
 
     coverage = sub.add_parser("coverage", help="Report dictionary coverage on Jawi text files.")
