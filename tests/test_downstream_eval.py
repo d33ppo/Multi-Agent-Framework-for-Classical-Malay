@@ -209,6 +209,21 @@ class SheetTests(HarnessCase):
         self.assertIn('"TRUE,FALSE"', lists)
         self.assertIs(ws.cell(row=2, column=headers.index("Tertinggal (OMIT)") + 1).value, False)
 
+    def test_reading_a_sheet_closes_the_file(self):
+        # Windows cannot delete or move a file that is still open (WinError 32).
+        import openpyxl
+        opened = []
+        real = openpyxl.load_workbook
+
+        def spy(*args, **kwargs):
+            opened.append(real(*args, **kwargs))
+            return opened[-1]
+
+        with mock.patch.object(openpyxl, "load_workbook", spy):
+            self.read("zaba_pass1_fluency.xlsx")
+        self.assertEqual(len(opened), 1)
+        self.assertIsNone(opened[0]._archive.fp)  # closed
+
     def test_sheets_are_made_once(self):
         with self.assertRaises(SystemExit):
             ev.make_sheets(self.run_dir)

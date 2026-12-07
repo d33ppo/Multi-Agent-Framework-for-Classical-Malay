@@ -443,19 +443,25 @@ def _read_xlsx(path: Path) -> list[dict]:
     """A filled rating sheet, keyed by the internal column names."""
     from openpyxl import load_workbook
 
-    ws = load_workbook(path, read_only=True, data_only=True).active
-    rows = ws.iter_rows(values_only=True)
-    by_header = {v: k for k, v in HEADERS_MS.items()}
-    header = next(rows)
-    unknown = [h for h in header if h not in by_header]
-    if unknown:
-        raise SystemExit(f"{path.name}: unexpected column headers {unknown}")
-    names = [by_header[h] for h in header]
-    out = []
-    for values in rows:
-        if all(v is None for v in values):
-            continue
-        out.append({name: "" if v is None else str(v) for name, v in zip(names, values)})
+    # read_only keeps the file open until close(); on Windows an open file cannot be
+    # moved or deleted, so close it on every path, the refusal included.
+    wb = load_workbook(path, read_only=True, data_only=True)
+    try:
+        ws = wb.active
+        rows = ws.iter_rows(values_only=True)
+        by_header = {v: k for k, v in HEADERS_MS.items()}
+        header = next(rows)
+        unknown = [h for h in header if h not in by_header]
+        if unknown:
+            raise SystemExit(f"{path.name}: unexpected column headers {unknown}")
+        names = [by_header[h] for h in header]
+        out = []
+        for values in rows:
+            if all(v is None for v in values):
+                continue
+            out.append({name: "" if v is None else str(v) for name, v in zip(names, values)})
+    finally:
+        wb.close()
     return out
 
 
