@@ -41,23 +41,25 @@ Usage (from the repo root):
     python scripts/eval_downstream.py generate --split validation --overwrite
     python scripts/eval_downstream.py generate --split test
     python scripts/eval_downstream.py generate --split train --articles 1950_11_002,... --conditions C1,C2 --no-passages
-    python scripts/eval_downstream.py sheets --run-dir data/downstream_eval/validation --pilot 8
+    python scripts/eval_downstream.py sheets --run-dir data/downstream_eval/validation --pilot
     python scripts/eval_downstream.py sheets --run-dir data/downstream_eval/test
     python scripts/eval_downstream.py merge --run-dir data/downstream_eval/test
     python scripts/eval_downstream.py report --run-dir data/downstream_eval/test [--run-dir data/downstream_eval/train]
 
 Amendment of 6 Dec 2026 (made before any output was generated; also in docs/QATD.md):
   The design of 5 Dec named the raters "deep" (the developer) and "supervisor", with the
-  supervisor rating a random half. On 27 Nov 2026 the supervisor had said the second rater
-  must be someone else and the developer must not rate his own system (self-rating bias).
+  supervisor rating a random half. On 27 Nov 2026 the supervisor said the second rater should
+  be someone other than himself and suggested Dr Hasnoor. Separately, the developer is removed
+  as a rater to avoid self-rating bias.
   The raters are now two people who are not the developer (--raters): hasnoor (Dr Hasnoor,
-  proposed by the supervisor) and zaba (one staff member of the UM Za'ba library, the same
+  suggested by the supervisor) and zaba (one staff member of the UM Za'ba library, the same
   person for the pilot and every test item; "zaba" names the slot, not the library), and
-  kappa and the pre-registered targets use them. To keep each rater within 2 hours (35 test
-  passages x 2 outputs x 2 passes x 2 minutes = 280 minutes would not fit), both raters rate
-  the same 15 passages (30 items, about 120 minutes each), stratified by article, so kappa
-  rests on all 30 items. The other test passages are not rated by people. Sheets are .xlsx
-  with Malay headers, 1-5 dropdowns and TRUE/FALSE tag cells.
+  kappa and the pre-registered targets use them. 35 test passages x 2 outputs x 2 passes x
+  2 minutes = 280 minutes per rater is too much, so both raters rate the same 15 passages
+  (30 items, about 2 to 2.5 hours each, which can be split across days), stratified by
+  article, so kappa rests on all 30 items. The other test passages are not rated by people.
+  The pilot (--pilot) is 4 validation passages. Sheets are .xlsx with Malay headers, 1-5
+  dropdowns and TRUE/FALSE tag cells.
 """
 
 from __future__ import annotations
@@ -93,13 +95,14 @@ RUBRIC_CONDITIONS = ("C1", "C2")
 ALL_CONDITIONS = ("C1", "C2", "C3")
 SEED = 42
 # The two raters: hasnoor (Dr Hasnoor) and zaba (one staff member of the UM Za'ba library,
-# the same person throughout). Neither is the developer (supervisor instruction of 27 Nov 2026; see the
+# the same person throughout). Neither is the developer (to avoid self-rating bias; see the
 # amendment of 6 Dec 2026 in docs/QATD.md). Override with --raters.
 RATERS = ("zaba", "hasnoor")
 # Passages each rater scores on a non-pilot run: both raters rate both outputs (C1, C2) of
 # the same passages, chosen by article in proportion to its passage count (amendment of
-# 6 Dec 2026). 15 passages = 30 items per rater, about 2 hours at 2 minutes per item per pass.
+# 6 Dec 2026). 15 passages = 30 items per rater, about 2 to 2.5 hours (can be split across days).
 RUBRIC_PASSAGES = 15
+PILOT_PASSAGES = 4  # --pilot with no number: 8 items, about 30 to 40 minutes per rater
 MINUTES_PER_ITEM_PASS = 2  # planning estimate only, reported with the sheets
 LEAD_SENTENCES = 3
 
@@ -818,8 +821,9 @@ def main(argv: list[str] | None = None) -> int:
         p = sub.add_parser(name)
         p.add_argument("--run-dir", action="append", required=True)
         if name == "sheets":
-            p.add_argument("--pilot", type=int, default=None,
-                           help="Rater pilot: N random passages, both raters rate all (validation only)")
+            p.add_argument("--pilot", type=int, nargs="?", const=PILOT_PASSAGES, default=None,
+                           help=f"Rater pilot on the validation split: N random passages (--pilot alone: "
+                                f"{PILOT_PASSAGES}), both raters rate all")
             p.add_argument("--raters", default=",".join(RATERS),
                            help=f"The two raters, comma separated (default: {','.join(RATERS)})")
             p.add_argument("--passages", type=int, default=RUBRIC_PASSAGES,

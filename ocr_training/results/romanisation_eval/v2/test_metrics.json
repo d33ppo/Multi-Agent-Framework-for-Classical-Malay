@@ -1,0 +1,1578 @@
+{
+ "split": "test",
+ "created_at": "2026-12-04T10:45:45+00:00",
+ "rows": 158,
+ "articles": [
+  "1950_11_009",
+  "1950_11_013",
+  "1950_12_003",
+  "1950_12_007",
+  "1950_12_010",
+  "1950_12_014"
+ ],
+ "normalisation": "normalise_rumi_for_comparison (lowercase, punctuation removed, whitespace collapsed)",
+ "bad_row_cer": 0.1,
+ "primary_method": "method_b",
+ "method_a": {
+  "cer": 0.3271,
+  "bleu": 27.23,
+  "chrf": 69.89
+ },
+ "method_b": {
+  "cer": 0.1506,
+  "bleu": 51.1,
+  "chrf": 79.85
+ },
+ "agreement": {
+  "mean": 0.7337,
+  "median": 0.7568,
+  "share_at_or_above_current_threshold": 0.3544,
+  "current_threshold": 0.8
+ },
+ "per_article": {
+  "1950_11_009": {
+   "method_a": {
+    "cer": 0.228,
+    "bleu": 31.24,
+    "chrf": 70.73
+   },
+   "method_b": {
+    "cer": 0.1182,
+    "bleu": 55.04,
+    "chrf": 80.61
+   },
+   "agreement": {
+    "mean": 0.7443,
+    "median": 0.7699,
+    "share_at_or_above_current_threshold": 0.42,
+    "current_threshold": 0.8
+   }
+  },
+  "1950_11_013": {
+   "method_a": {
+    "cer": 0.169,
+    "bleu": 32.77,
+    "chrf": 77.84
+   },
+   "method_b": {
+    "cer": 0.1038,
+    "bleu": 52.16,
+    "chrf": 83.27
+   },
+   "agreement": {
+    "mean": 0.7897,
+    "median": 0.7952,
+    "share_at_or_above_current_threshold": 0.5,
+    "current_threshold": 0.8
+   }
+  },
+  "1950_12_003": {
+   "method_a": {
+    "cer": 0.2525,
+    "bleu": 25.5,
+    "chrf": 71.86
+   },
+   "method_b": {
+    "cer": 0.1198,
+    "bleu": 54.8,
+    "chrf": 81.81
+   },
+   "agreement": {
+    "mean": 0.7156,
+    "median": 0.7241,
+    "share_at_or_above_current_threshold": 0.2381,
+    "current_threshold": 0.8
+   }
+  },
+  "1950_12_007": {
+   "method_a": {
+    "cer": 0.9941,
+    "bleu": 25.33,
+    "chrf": 60.96
+   },
+   "method_b": {
+    "cer": 0.3754,
+    "bleu": 45.43,
+    "chrf": 73.59
+   },
+   "agreement": {
+    "mean": 0.7206,
+    "median": 0.7498,
+    "share_at_or_above_current_threshold": 0.3,
+    "current_threshold": 0.8
+   }
+  },
+  "1950_12_010": {
+   "method_a": {
+    "cer": 0.2364,
+    "bleu": 25.97,
+    "chrf": 71.23
+   },
+   "method_b": {
+    "cer": 0.115,
+    "bleu": 49.32,
+    "chrf": 80.95
+   },
+   "agreement": {
+    "mean": 0.7238,
+    "median": 0.7572,
+    "share_at_or_above_current_threshold": 0.3673,
+    "current_threshold": 0.8
+   }
+  },
+  "1950_12_014": {
+   "method_a": {
+    "cer": 0.2269,
+    "bleu": 21.24,
+    "chrf": 68.17
+   },
+   "method_b": {
+    "cer": 0.1591,
+    "bleu": 42.34,
+    "chrf": 74.53
+   },
+   "agreement": {
+    "mean": 0.7483,
+    "median": 0.7089,
+    "share_at_or_above_current_threshold": 0.2,
+    "current_threshold": 0.8
+   }
+  }
+ },
+ "gate": {
+  "threshold": 0.8,
+  "rows": 158,
+  "flagged": 102,
+  "flagged_share": 0.6456,
+  "cer_primary_flagged": 0.1798,
+  "cer_primary_unflagged": 0.0834,
+  "bad_rows": 83,
+  "bad_recall": 0.8313,
+  "bad_precision": 0.6765,
+  "youden_j": 0.3913
+ },
+ "per_row": [
+  {
+   "id": "1950_11_009_r001",
+   "article_id": "1950_11_009",
+   "ref_chars": 127,
+   "cer_a": 0.1181,
+   "cer_b": 0.1024,
+   "agreement": 0.8203,
+   "method_b_coverage": 0.9333333333333333
+  },
+  {
+   "id": "1950_11_009_r002",
+   "article_id": "1950_11_009",
+   "ref_chars": 159,
+   "cer_a": 0.239,
+   "cer_b": 0.239,
+   "agreement": 0.6497,
+   "method_b_coverage": 0.8
+  },
+  {
+   "id": "1950_11_009_r003",
+   "article_id": "1950_11_009",
+   "ref_chars": 158,
+   "cer_a": 0.1709,
+   "cer_b": 0.0823,
+   "agreement": 0.764,
+   "method_b_coverage": 0.95
+  },
+  {
+   "id": "1950_11_009_r004",
+   "article_id": "1950_11_009",
+   "ref_chars": 346,
+   "cer_a": 0.2023,
+   "cer_b": 0.1185,
+   "agreement": 0.7455,
+   "method_b_coverage": 0.9318181818181819
+  },
+  {
+   "id": "1950_11_009_r005",
+   "article_id": "1950_11_009",
+   "ref_chars": 233,
+   "cer_a": 0.1416,
+   "cer_b": 0.0901,
+   "agreement": 0.8291,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_11_009_r006",
+   "article_id": "1950_11_009",
+   "ref_chars": 8,
+   "cer_a": 0.25,
+   "cer_b": 0.5,
+   "agreement": 0.5556,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_11_009_r007",
+   "article_id": "1950_11_009",
+   "ref_chars": 225,
+   "cer_a": 0.1778,
+   "cer_b": 0.0667,
+   "agreement": 0.8018,
+   "method_b_coverage": 0.9642857142857143
+  },
+  {
+   "id": "1950_11_009_r008",
+   "article_id": "1950_11_009",
+   "ref_chars": 95,
+   "cer_a": 0.1579,
+   "cer_b": 0.1368,
+   "agreement": 0.8269,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_11_009_r009",
+   "article_id": "1950_11_009",
+   "ref_chars": 182,
+   "cer_a": 0.1923,
+   "cer_b": 0.0934,
+   "agreement": 0.7514,
+   "method_b_coverage": 0.9545454545454546
+  },
+  {
+   "id": "1950_11_009_r010",
+   "article_id": "1950_11_009",
+   "ref_chars": 69,
+   "cer_a": 0.2609,
+   "cer_b": 0.0,
+   "agreement": 0.775,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_11_009_r011",
+   "article_id": "1950_11_009",
+   "ref_chars": 330,
+   "cer_a": 0.2485,
+   "cer_b": 0.1091,
+   "agreement": 0.7047,
+   "method_b_coverage": 0.9534883720930233
+  },
+  {
+   "id": "1950_11_009_r012",
+   "article_id": "1950_11_009",
+   "ref_chars": 247,
+   "cer_a": 0.1296,
+   "cer_b": 0.1943,
+   "agreement": 0.8033,
+   "method_b_coverage": 0.9259259259259259
+  },
+  {
+   "id": "1950_11_009_r013",
+   "article_id": "1950_11_009",
+   "ref_chars": 43,
+   "cer_a": 0.1163,
+   "cer_b": 0.0465,
+   "agreement": 0.881,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_11_009_r014",
+   "article_id": "1950_11_009",
+   "ref_chars": 21,
+   "cer_a": 0.4762,
+   "cer_b": 0.0,
+   "agreement": 0.6,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_11_009_r015",
+   "article_id": "1950_11_009",
+   "ref_chars": 63,
+   "cer_a": 0.254,
+   "cer_b": 0.0159,
+   "agreement": 0.7606,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_11_009_r016",
+   "article_id": "1950_11_009",
+   "ref_chars": 35,
+   "cer_a": 0.0857,
+   "cer_b": 0.1143,
+   "agreement": 0.8611,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_11_009_r017",
+   "article_id": "1950_11_009",
+   "ref_chars": 218,
+   "cer_a": 0.4725,
+   "cer_b": 0.1835,
+   "agreement": 0.6,
+   "method_b_coverage": 0.896551724137931
+  },
+  {
+   "id": "1950_11_009_r018",
+   "article_id": "1950_11_009",
+   "ref_chars": 132,
+   "cer_a": 0.2197,
+   "cer_b": 0.0682,
+   "agreement": 0.808,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_11_009_r019",
+   "article_id": "1950_11_009",
+   "ref_chars": 85,
+   "cer_a": 0.8706,
+   "cer_b": 0.1529,
+   "agreement": 0.3814,
+   "method_b_coverage": 0.8888888888888888
+  },
+  {
+   "id": "1950_11_009_r020",
+   "article_id": "1950_11_009",
+   "ref_chars": 20,
+   "cer_a": 0.5,
+   "cer_b": 0.25,
+   "agreement": 0.375,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_11_009_r021",
+   "article_id": "1950_11_009",
+   "ref_chars": 19,
+   "cer_a": 0.5263,
+   "cer_b": 0.0,
+   "agreement": 0.4737,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_11_009_r022",
+   "article_id": "1950_11_009",
+   "ref_chars": 227,
+   "cer_a": 0.1498,
+   "cer_b": 0.0837,
+   "agreement": 0.8733,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_11_009_r023",
+   "article_id": "1950_11_009",
+   "ref_chars": 265,
+   "cer_a": 0.3132,
+   "cer_b": 0.1887,
+   "agreement": 0.698,
+   "method_b_coverage": 0.9375
+  },
+  {
+   "id": "1950_11_009_r024",
+   "article_id": "1950_11_009",
+   "ref_chars": 90,
+   "cer_a": 0.1222,
+   "cer_b": 0.2111,
+   "agreement": 0.814,
+   "method_b_coverage": 0.9166666666666666
+  },
+  {
+   "id": "1950_11_009_r025",
+   "article_id": "1950_11_009",
+   "ref_chars": 148,
+   "cer_a": 0.3108,
+   "cer_b": 0.1486,
+   "agreement": 0.6507,
+   "method_b_coverage": 0.8947368421052632
+  },
+  {
+   "id": "1950_11_009_r026",
+   "article_id": "1950_11_009",
+   "ref_chars": 221,
+   "cer_a": 0.1222,
+   "cer_b": 0.0814,
+   "agreement": 0.8618,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_11_009_r027",
+   "article_id": "1950_11_009",
+   "ref_chars": 192,
+   "cer_a": 0.2031,
+   "cer_b": 0.026,
+   "agreement": 0.7884,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_11_009_r028",
+   "article_id": "1950_11_009",
+   "ref_chars": 435,
+   "cer_a": 0.1908,
+   "cer_b": 0.0874,
+   "agreement": 0.7647,
+   "method_b_coverage": 0.9433962264150944
+  },
+  {
+   "id": "1950_11_009_r029",
+   "article_id": "1950_11_009",
+   "ref_chars": 144,
+   "cer_a": 0.3611,
+   "cer_b": 0.2569,
+   "agreement": 0.6519,
+   "method_b_coverage": 0.8823529411764706
+  },
+  {
+   "id": "1950_11_009_r030",
+   "article_id": "1950_11_009",
+   "ref_chars": 238,
+   "cer_a": 0.1975,
+   "cer_b": 0.1387,
+   "agreement": 0.7982,
+   "method_b_coverage": 0.96875
+  },
+  {
+   "id": "1950_11_009_r031",
+   "article_id": "1950_11_009",
+   "ref_chars": 104,
+   "cer_a": 0.2019,
+   "cer_b": 0.3269,
+   "agreement": 0.7188,
+   "method_b_coverage": 0.8333333333333334
+  },
+  {
+   "id": "1950_11_009_r032",
+   "article_id": "1950_11_009",
+   "ref_chars": 122,
+   "cer_a": 0.2377,
+   "cer_b": 0.3607,
+   "agreement": 0.6161,
+   "method_b_coverage": 0.7692307692307692
+  },
+  {
+   "id": "1950_11_009_r033",
+   "article_id": "1950_11_009",
+   "ref_chars": 209,
+   "cer_a": 0.1627,
+   "cer_b": 0.1579,
+   "agreement": 0.763,
+   "method_b_coverage": 0.9259259259259259
+  },
+  {
+   "id": "1950_11_009_r034",
+   "article_id": "1950_11_009",
+   "ref_chars": 336,
+   "cer_a": 0.0774,
+   "cer_b": 0.0982,
+   "agreement": 0.858,
+   "method_b_coverage": 0.9565217391304348
+  },
+  {
+   "id": "1950_11_009_r035",
+   "article_id": "1950_11_009",
+   "ref_chars": 119,
+   "cer_a": 0.3866,
+   "cer_b": 0.1008,
+   "agreement": 0.641,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_11_009_r036",
+   "article_id": "1950_11_009",
+   "ref_chars": 21,
+   "cer_a": 0.1905,
+   "cer_b": 0.4286,
+   "agreement": 0.5714,
+   "method_b_coverage": 0.6666666666666667
+  },
+  {
+   "id": "1950_11_009_r037",
+   "article_id": "1950_11_009",
+   "ref_chars": 22,
+   "cer_a": 0.0,
+   "cer_b": 0.0,
+   "agreement": 1.0,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_11_009_r038",
+   "article_id": "1950_11_009",
+   "ref_chars": 176,
+   "cer_a": 0.2045,
+   "cer_b": 0.2614,
+   "agreement": 0.657,
+   "method_b_coverage": 0.8571428571428572
+  },
+  {
+   "id": "1950_11_009_r039",
+   "article_id": "1950_11_009",
+   "ref_chars": 100,
+   "cer_a": 0.71,
+   "cer_b": 0.04,
+   "agreement": 0.4586,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_11_009_r040",
+   "article_id": "1950_11_009",
+   "ref_chars": 324,
+   "cer_a": 0.4198,
+   "cer_b": 0.034,
+   "agreement": 0.6683,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_11_009_r041",
+   "article_id": "1950_11_009",
+   "ref_chars": 235,
+   "cer_a": 0.4383,
+   "cer_b": 0.0681,
+   "agreement": 0.6054,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_11_009_r042",
+   "article_id": "1950_11_009",
+   "ref_chars": 270,
+   "cer_a": 0.1259,
+   "cer_b": 0.0741,
+   "agreement": 0.8476,
+   "method_b_coverage": 0.9736842105263158
+  },
+  {
+   "id": "1950_11_009_r043",
+   "article_id": "1950_11_009",
+   "ref_chars": 10,
+   "cer_a": 0.0,
+   "cer_b": 0.0,
+   "agreement": 1.0,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_11_009_r044",
+   "article_id": "1950_11_009",
+   "ref_chars": 189,
+   "cer_a": 0.1217,
+   "cer_b": 0.0635,
+   "agreement": 0.8541,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_11_009_r045",
+   "article_id": "1950_11_009",
+   "ref_chars": 87,
+   "cer_a": 0.1034,
+   "cer_b": 0.1609,
+   "agreement": 0.8588,
+   "method_b_coverage": 0.9166666666666666
+  },
+  {
+   "id": "1950_11_009_r046",
+   "article_id": "1950_11_009",
+   "ref_chars": 16,
+   "cer_a": 0.1875,
+   "cer_b": 0.0,
+   "agreement": 0.8235,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_11_009_r047",
+   "article_id": "1950_11_009",
+   "ref_chars": 7,
+   "cer_a": 0.1429,
+   "cer_b": 0.0,
+   "agreement": 0.8571,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_11_009_r048",
+   "article_id": "1950_11_009",
+   "ref_chars": 27,
+   "cer_a": 0.0,
+   "cer_b": 0.0,
+   "agreement": 1.0,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_11_009_r049",
+   "article_id": "1950_11_009",
+   "ref_chars": 165,
+   "cer_a": 0.0545,
+   "cer_b": 0.0424,
+   "agreement": 0.9636,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_11_009_r050",
+   "article_id": "1950_11_009",
+   "ref_chars": 124,
+   "cer_a": 0.1774,
+   "cer_b": 0.0806,
+   "agreement": 0.7851,
+   "method_b_coverage": 0.9285714285714286
+  },
+  {
+   "id": "1950_11_013_r001",
+   "article_id": "1950_11_013",
+   "ref_chars": 223,
+   "cer_a": 0.1076,
+   "cer_b": 0.0359,
+   "agreement": 0.8796,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_11_013_r002",
+   "article_id": "1950_11_013",
+   "ref_chars": 150,
+   "cer_a": 0.3667,
+   "cer_b": 0.0133,
+   "agreement": 0.6889,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_11_013_r003",
+   "article_id": "1950_11_013",
+   "ref_chars": 163,
+   "cer_a": 0.1963,
+   "cer_b": 0.0859,
+   "agreement": 0.8418,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_11_013_r004",
+   "article_id": "1950_11_013",
+   "ref_chars": 139,
+   "cer_a": 0.1511,
+   "cer_b": 0.2806,
+   "agreement": 0.6641,
+   "method_b_coverage": 0.8666666666666667
+  },
+  {
+   "id": "1950_11_013_r005",
+   "article_id": "1950_11_013",
+   "ref_chars": 185,
+   "cer_a": 0.0919,
+   "cer_b": 0.1351,
+   "agreement": 0.8462,
+   "method_b_coverage": 0.9565217391304348
+  },
+  {
+   "id": "1950_11_013_r006",
+   "article_id": "1950_11_013",
+   "ref_chars": 164,
+   "cer_a": 0.061,
+   "cer_b": 0.0366,
+   "agreement": 0.9387,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_11_013_r007",
+   "article_id": "1950_11_013",
+   "ref_chars": 73,
+   "cer_a": 0.4247,
+   "cer_b": 0.137,
+   "agreement": 0.7097,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_11_013_r008",
+   "article_id": "1950_11_013",
+   "ref_chars": 175,
+   "cer_a": 0.1429,
+   "cer_b": 0.16,
+   "agreement": 0.7485,
+   "method_b_coverage": 0.9047619047619048
+  },
+  {
+   "id": "1950_12_003_r001",
+   "article_id": "1950_12_003",
+   "ref_chars": 827,
+   "cer_a": 0.2467,
+   "cer_b": 0.0871,
+   "agreement": 0.7224,
+   "method_b_coverage": 0.970873786407767
+  },
+  {
+   "id": "1950_12_003_r002",
+   "article_id": "1950_12_003",
+   "ref_chars": 252,
+   "cer_a": 0.1944,
+   "cer_b": 0.0992,
+   "agreement": 0.8306,
+   "method_b_coverage": 0.967741935483871
+  },
+  {
+   "id": "1950_12_003_r003",
+   "article_id": "1950_12_003",
+   "ref_chars": 166,
+   "cer_a": 0.2108,
+   "cer_b": 0.0181,
+   "agreement": 0.8049,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_12_003_r004",
+   "article_id": "1950_12_003",
+   "ref_chars": 213,
+   "cer_a": 0.2347,
+   "cer_b": 0.1596,
+   "agreement": 0.7072,
+   "method_b_coverage": 0.9230769230769231
+  },
+  {
+   "id": "1950_12_003_r005",
+   "article_id": "1950_12_003",
+   "ref_chars": 458,
+   "cer_a": 0.1485,
+   "cer_b": 0.1245,
+   "agreement": 0.7723,
+   "method_b_coverage": 0.9298245614035088
+  },
+  {
+   "id": "1950_12_003_r006",
+   "article_id": "1950_12_003",
+   "ref_chars": 426,
+   "cer_a": 0.3146,
+   "cer_b": 0.0775,
+   "agreement": 0.7006,
+   "method_b_coverage": 0.9807692307692307
+  },
+  {
+   "id": "1950_12_003_r007",
+   "article_id": "1950_12_003",
+   "ref_chars": 424,
+   "cer_a": 0.1722,
+   "cer_b": 0.0495,
+   "agreement": 0.8402,
+   "method_b_coverage": 0.98
+  },
+  {
+   "id": "1950_12_003_r008",
+   "article_id": "1950_12_003",
+   "ref_chars": 490,
+   "cer_a": 0.1816,
+   "cer_b": 0.0796,
+   "agreement": 0.7824,
+   "method_b_coverage": 0.9701492537313433
+  },
+  {
+   "id": "1950_12_003_r009",
+   "article_id": "1950_12_003",
+   "ref_chars": 63,
+   "cer_a": 1.1905,
+   "cer_b": 0.1429,
+   "agreement": 0.379,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_12_003_r010",
+   "article_id": "1950_12_003",
+   "ref_chars": 923,
+   "cer_a": 0.364,
+   "cer_b": 0.1322,
+   "agreement": 0.6114,
+   "method_b_coverage": 0.9238095238095239
+  },
+  {
+   "id": "1950_12_003_r011",
+   "article_id": "1950_12_003",
+   "ref_chars": 444,
+   "cer_a": 0.1667,
+   "cer_b": 0.0878,
+   "agreement": 0.8136,
+   "method_b_coverage": 0.9433962264150944
+  },
+  {
+   "id": "1950_12_003_r012",
+   "article_id": "1950_12_003",
+   "ref_chars": 766,
+   "cer_a": 0.1997,
+   "cer_b": 0.1358,
+   "agreement": 0.7328,
+   "method_b_coverage": 0.9207920792079208
+  },
+  {
+   "id": "1950_12_003_r013",
+   "article_id": "1950_12_003",
+   "ref_chars": 421,
+   "cer_a": 0.1758,
+   "cer_b": 0.133,
+   "agreement": 0.75,
+   "method_b_coverage": 0.9056603773584906
+  },
+  {
+   "id": "1950_12_003_r014",
+   "article_id": "1950_12_003",
+   "ref_chars": 216,
+   "cer_a": 0.4954,
+   "cer_b": 0.1481,
+   "agreement": 0.71,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_12_003_r015",
+   "article_id": "1950_12_003",
+   "ref_chars": 128,
+   "cer_a": 0.4844,
+   "cer_b": 0.2578,
+   "agreement": 0.5371,
+   "method_b_coverage": 0.8235294117647058
+  },
+  {
+   "id": "1950_12_003_r016",
+   "article_id": "1950_12_003",
+   "ref_chars": 83,
+   "cer_a": 0.2169,
+   "cer_b": 0.3012,
+   "agreement": 0.6234,
+   "method_b_coverage": 0.8181818181818181
+  },
+  {
+   "id": "1950_12_003_r017",
+   "article_id": "1950_12_003",
+   "ref_chars": 100,
+   "cer_a": 0.25,
+   "cer_b": 0.05,
+   "agreement": 0.7895,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_12_003_r018",
+   "article_id": "1950_12_003",
+   "ref_chars": 137,
+   "cer_a": 0.3212,
+   "cer_b": 0.2336,
+   "agreement": 0.6765,
+   "method_b_coverage": 0.8888888888888888
+  },
+  {
+   "id": "1950_12_003_r019",
+   "article_id": "1950_12_003",
+   "ref_chars": 119,
+   "cer_a": 0.1429,
+   "cer_b": 0.2269,
+   "agreement": 0.7241,
+   "method_b_coverage": 0.8823529411764706
+  },
+  {
+   "id": "1950_12_003_r020",
+   "article_id": "1950_12_003",
+   "ref_chars": 169,
+   "cer_a": 0.2367,
+   "cer_b": 0.3136,
+   "agreement": 0.6859,
+   "method_b_coverage": 0.8695652173913043
+  },
+  {
+   "id": "1950_12_003_r021",
+   "article_id": "1950_12_003",
+   "ref_chars": 42,
+   "cer_a": 0.1667,
+   "cer_b": 0.0476,
+   "agreement": 0.8333,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_12_007_r001",
+   "article_id": "1950_12_007",
+   "ref_chars": 140,
+   "cer_a": 0.2071,
+   "cer_b": 0.15,
+   "agreement": 0.7432,
+   "method_b_coverage": 0.9411764705882353
+  },
+  {
+   "id": "1950_12_007_r002",
+   "article_id": "1950_12_007",
+   "ref_chars": 262,
+   "cer_a": 0.1374,
+   "cer_b": 0.0573,
+   "agreement": 0.8555,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_12_007_r003",
+   "article_id": "1950_12_007",
+   "ref_chars": 285,
+   "cer_a": 0.1614,
+   "cer_b": 0.1158,
+   "agreement": 0.793,
+   "method_b_coverage": 0.9705882352941176
+  },
+  {
+   "id": "1950_12_007_r004",
+   "article_id": "1950_12_007",
+   "ref_chars": 308,
+   "cer_a": 0.1981,
+   "cer_b": 0.2078,
+   "agreement": 0.7039,
+   "method_b_coverage": 0.8947368421052632
+  },
+  {
+   "id": "1950_12_007_r005",
+   "article_id": "1950_12_007",
+   "ref_chars": 31,
+   "cer_a": 0.5806,
+   "cer_b": 0.3871,
+   "agreement": 0.5556,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_12_007_r006",
+   "article_id": "1950_12_007",
+   "ref_chars": 323,
+   "cer_a": 0.3622,
+   "cer_b": 0.1393,
+   "agreement": 0.6579,
+   "method_b_coverage": 0.9285714285714286
+  },
+  {
+   "id": "1950_12_007_r007",
+   "article_id": "1950_12_007",
+   "ref_chars": 151,
+   "cer_a": 0.2053,
+   "cer_b": 0.1192,
+   "agreement": 0.7564,
+   "method_b_coverage": 0.9473684210526316
+  },
+  {
+   "id": "1950_12_007_r008",
+   "article_id": "1950_12_007",
+   "ref_chars": 91,
+   "cer_a": 0.1648,
+   "cer_b": 0.0769,
+   "agreement": 0.8111,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_12_007_r009",
+   "article_id": "1950_12_007",
+   "ref_chars": 76,
+   "cer_a": 0.1711,
+   "cer_b": 0.1316,
+   "agreement": 0.7067,
+   "method_b_coverage": 0.8888888888888888
+  },
+  {
+   "id": "1950_12_007_r010",
+   "article_id": "1950_12_007",
+   "ref_chars": 305,
+   "cer_a": 0.1672,
+   "cer_b": 0.1311,
+   "agreement": 0.7692,
+   "method_b_coverage": 0.9523809523809523
+  },
+  {
+   "id": "1950_12_007_r011",
+   "article_id": "1950_12_007",
+   "ref_chars": 117,
+   "cer_a": 0.4786,
+   "cer_b": 0.0513,
+   "agreement": 0.6538,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_12_007_r012",
+   "article_id": "1950_12_007",
+   "ref_chars": 209,
+   "cer_a": 0.1531,
+   "cer_b": 0.0574,
+   "agreement": 0.8704,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_12_007_r013",
+   "article_id": "1950_12_007",
+   "ref_chars": 215,
+   "cer_a": 0.3814,
+   "cer_b": 0.1209,
+   "agreement": 0.6562,
+   "method_b_coverage": 0.9230769230769231
+  },
+  {
+   "id": "1950_12_007_r014",
+   "article_id": "1950_12_007",
+   "ref_chars": 233,
+   "cer_a": 0.2275,
+   "cer_b": 0.1159,
+   "agreement": 0.7126,
+   "method_b_coverage": 0.967741935483871
+  },
+  {
+   "id": "1950_12_007_r015",
+   "article_id": "1950_12_007",
+   "ref_chars": 282,
+   "cer_a": 0.2092,
+   "cer_b": 0.1773,
+   "agreement": 0.7582,
+   "method_b_coverage": 0.9512195121951219
+  },
+  {
+   "id": "1950_12_007_r016",
+   "article_id": "1950_12_007",
+   "ref_chars": 113,
+   "cer_a": 0.1947,
+   "cer_b": 0.0619,
+   "agreement": 0.8261,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_12_007_r017",
+   "article_id": "1950_12_007",
+   "ref_chars": 230,
+   "cer_a": 0.4217,
+   "cer_b": 0.2,
+   "agreement": 0.5856,
+   "method_b_coverage": 0.8857142857142857
+  },
+  {
+   "id": "1950_12_007_r018",
+   "article_id": "1950_12_007",
+   "ref_chars": 346,
+   "cer_a": 0.1503,
+   "cer_b": 0.0867,
+   "agreement": 0.826,
+   "method_b_coverage": 0.9591836734693877
+  },
+  {
+   "id": "1950_12_007_r019",
+   "article_id": "1950_12_007",
+   "ref_chars": 117,
+   "cer_a": 0.1624,
+   "cer_b": 0.1538,
+   "agreement": 0.8376,
+   "method_b_coverage": 0.9473684210526316
+  },
+  {
+   "id": "1950_12_007_r020",
+   "article_id": "1950_12_007",
+   "ref_chars": 45,
+   "cer_a": 65.9333,
+   "cer_b": 21.5333,
+   "agreement": 0.3337,
+   "method_b_coverage": 0.0
+  },
+  {
+   "id": "1950_12_010_r001",
+   "article_id": "1950_12_010",
+   "ref_chars": 400,
+   "cer_a": 0.155,
+   "cer_b": 0.1275,
+   "agreement": 0.8142,
+   "method_b_coverage": 0.9615384615384616
+  },
+  {
+   "id": "1950_12_010_r002",
+   "article_id": "1950_12_010",
+   "ref_chars": 150,
+   "cer_a": 0.2267,
+   "cer_b": 0.18,
+   "agreement": 0.6871,
+   "method_b_coverage": 0.8888888888888888
+  },
+  {
+   "id": "1950_12_010_r003",
+   "article_id": "1950_12_010",
+   "ref_chars": 149,
+   "cer_a": 0.3087,
+   "cer_b": 0.3087,
+   "agreement": 0.5581,
+   "method_b_coverage": 0.8
+  },
+  {
+   "id": "1950_12_010_r004",
+   "article_id": "1950_12_010",
+   "ref_chars": 137,
+   "cer_a": 0.2701,
+   "cer_b": 0.1825,
+   "agreement": 0.6791,
+   "method_b_coverage": 0.8823529411764706
+  },
+  {
+   "id": "1950_12_010_r005",
+   "article_id": "1950_12_010",
+   "ref_chars": 308,
+   "cer_a": 0.1721,
+   "cer_b": 0.1169,
+   "agreement": 0.8097,
+   "method_b_coverage": 0.975
+  },
+  {
+   "id": "1950_12_010_r006",
+   "article_id": "1950_12_010",
+   "ref_chars": 393,
+   "cer_a": 0.229,
+   "cer_b": 0.0662,
+   "agreement": 0.7572,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_12_010_r007",
+   "article_id": "1950_12_010",
+   "ref_chars": 118,
+   "cer_a": 0.2203,
+   "cer_b": 0.0339,
+   "agreement": 0.7863,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_12_010_r008",
+   "article_id": "1950_12_010",
+   "ref_chars": 294,
+   "cer_a": 0.6667,
+   "cer_b": 0.0714,
+   "agreement": 0.5574,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_12_010_r009",
+   "article_id": "1950_12_010",
+   "ref_chars": 145,
+   "cer_a": 0.4552,
+   "cer_b": 0.1103,
+   "agreement": 0.6021,
+   "method_b_coverage": 0.9473684210526316
+  },
+  {
+   "id": "1950_12_010_r010",
+   "article_id": "1950_12_010",
+   "ref_chars": 103,
+   "cer_a": 0.3883,
+   "cer_b": 0.2136,
+   "agreement": 0.5243,
+   "method_b_coverage": 0.9090909090909091
+  },
+  {
+   "id": "1950_12_010_r011",
+   "article_id": "1950_12_010",
+   "ref_chars": 1,
+   "cer_a": 2.0,
+   "cer_b": 0.0,
+   "agreement": 0.3333,
+   "method_b_coverage": 0.0
+  },
+  {
+   "id": "1950_12_010_r012",
+   "article_id": "1950_12_010",
+   "ref_chars": 192,
+   "cer_a": 0.375,
+   "cer_b": 0.2604,
+   "agreement": 0.7117,
+   "method_b_coverage": 0.935483870967742
+  },
+  {
+   "id": "1950_12_010_r013",
+   "article_id": "1950_12_010",
+   "ref_chars": 1,
+   "cer_a": 4.0,
+   "cer_b": 0.0,
+   "agreement": 0.2,
+   "method_b_coverage": 0.0
+  },
+  {
+   "id": "1950_12_010_r014",
+   "article_id": "1950_12_010",
+   "ref_chars": 93,
+   "cer_a": 0.172,
+   "cer_b": 0.2151,
+   "agreement": 0.6702,
+   "method_b_coverage": 0.8333333333333334
+  },
+  {
+   "id": "1950_12_010_r015",
+   "article_id": "1950_12_010",
+   "ref_chars": 1,
+   "cer_a": 8.0,
+   "cer_b": 0.0,
+   "agreement": 0.1111,
+   "method_b_coverage": 0.0
+  },
+  {
+   "id": "1950_12_010_r016",
+   "article_id": "1950_12_010",
+   "ref_chars": 148,
+   "cer_a": 0.223,
+   "cer_b": 0.0676,
+   "agreement": 0.8253,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_12_010_r017",
+   "article_id": "1950_12_010",
+   "ref_chars": 140,
+   "cer_a": 0.0571,
+   "cer_b": 0.0429,
+   "agreement": 0.942,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_12_010_r018",
+   "article_id": "1950_12_010",
+   "ref_chars": 350,
+   "cer_a": 0.1714,
+   "cer_b": 0.1543,
+   "agreement": 0.7874,
+   "method_b_coverage": 0.9534883720930233
+  },
+  {
+   "id": "1950_12_010_r019",
+   "article_id": "1950_12_010",
+   "ref_chars": 55,
+   "cer_a": 0.0,
+   "cer_b": 0.0545,
+   "agreement": 0.9455,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_12_010_r020",
+   "article_id": "1950_12_010",
+   "ref_chars": 203,
+   "cer_a": 0.1675,
+   "cer_b": 0.0394,
+   "agreement": 0.8384,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_12_010_r021",
+   "article_id": "1950_12_010",
+   "ref_chars": 305,
+   "cer_a": 0.141,
+   "cer_b": 0.0951,
+   "agreement": 0.7967,
+   "method_b_coverage": 0.9444444444444444
+  },
+  {
+   "id": "1950_12_010_r022",
+   "article_id": "1950_12_010",
+   "ref_chars": 176,
+   "cer_a": 0.142,
+   "cer_b": 0.0682,
+   "agreement": 0.8232,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_12_010_r023",
+   "article_id": "1950_12_010",
+   "ref_chars": 181,
+   "cer_a": 0.1878,
+   "cer_b": 0.0884,
+   "agreement": 0.7926,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_12_010_r024",
+   "article_id": "1950_12_010",
+   "ref_chars": 378,
+   "cer_a": 0.2143,
+   "cer_b": 0.1402,
+   "agreement": 0.7349,
+   "method_b_coverage": 0.9333333333333333
+  },
+  {
+   "id": "1950_12_010_r025",
+   "article_id": "1950_12_010",
+   "ref_chars": 149,
+   "cer_a": 0.1409,
+   "cer_b": 0.1208,
+   "agreement": 0.8633,
+   "method_b_coverage": 0.9411764705882353
+  },
+  {
+   "id": "1950_12_010_r026",
+   "article_id": "1950_12_010",
+   "ref_chars": 279,
+   "cer_a": 0.4552,
+   "cer_b": 0.0394,
+   "agreement": 0.6071,
+   "method_b_coverage": 0.9696969696969697
+  },
+  {
+   "id": "1950_12_010_r027",
+   "article_id": "1950_12_010",
+   "ref_chars": 158,
+   "cer_a": 0.2658,
+   "cer_b": 0.1456,
+   "agreement": 0.723,
+   "method_b_coverage": 0.9411764705882353
+  },
+  {
+   "id": "1950_12_010_r028",
+   "article_id": "1950_12_010",
+   "ref_chars": 83,
+   "cer_a": 0.0843,
+   "cer_b": 0.0843,
+   "agreement": 0.907,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_12_010_r029",
+   "article_id": "1950_12_010",
+   "ref_chars": 82,
+   "cer_a": 0.2195,
+   "cer_b": 0.0732,
+   "agreement": 0.825,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_12_010_r030",
+   "article_id": "1950_12_010",
+   "ref_chars": 182,
+   "cer_a": 0.2692,
+   "cer_b": 0.1099,
+   "agreement": 0.7222,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_12_010_r031",
+   "article_id": "1950_12_010",
+   "ref_chars": 242,
+   "cer_a": 0.1446,
+   "cer_b": 0.1074,
+   "agreement": 0.8093,
+   "method_b_coverage": 0.9655172413793104
+  },
+  {
+   "id": "1950_12_010_r032",
+   "article_id": "1950_12_010",
+   "ref_chars": 254,
+   "cer_a": 0.1575,
+   "cer_b": 0.0669,
+   "agreement": 0.8207,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_12_010_r033",
+   "article_id": "1950_12_010",
+   "ref_chars": 379,
+   "cer_a": 0.285,
+   "cer_b": 0.19,
+   "agreement": 0.6939,
+   "method_b_coverage": 0.9215686274509804
+  },
+  {
+   "id": "1950_12_010_r034",
+   "article_id": "1950_12_010",
+   "ref_chars": 185,
+   "cer_a": 0.2378,
+   "cer_b": 0.2216,
+   "agreement": 0.7282,
+   "method_b_coverage": 0.9130434782608696
+  },
+  {
+   "id": "1950_12_010_r035",
+   "article_id": "1950_12_010",
+   "ref_chars": 391,
+   "cer_a": 0.1995,
+   "cer_b": 0.0895,
+   "agreement": 0.7717,
+   "method_b_coverage": 0.9807692307692307
+  },
+  {
+   "id": "1950_12_010_r036",
+   "article_id": "1950_12_010",
+   "ref_chars": 265,
+   "cer_a": 0.3396,
+   "cer_b": 0.1585,
+   "agreement": 0.5779,
+   "method_b_coverage": 0.9032258064516129
+  },
+  {
+   "id": "1950_12_010_r037",
+   "article_id": "1950_12_010",
+   "ref_chars": 337,
+   "cer_a": 0.365,
+   "cer_b": 0.1335,
+   "agreement": 0.5971,
+   "method_b_coverage": 0.9459459459459459
+  },
+  {
+   "id": "1950_12_010_r038",
+   "article_id": "1950_12_010",
+   "ref_chars": 157,
+   "cer_a": 0.1592,
+   "cer_b": 0.0955,
+   "agreement": 0.8133,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_12_010_r039",
+   "article_id": "1950_12_010",
+   "ref_chars": 163,
+   "cer_a": 0.1472,
+   "cer_b": 0.1288,
+   "agreement": 0.8861,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_12_010_r040",
+   "article_id": "1950_12_010",
+   "ref_chars": 396,
+   "cer_a": 0.3056,
+   "cer_b": 0.048,
+   "agreement": 0.7153,
+   "method_b_coverage": 0.9807692307692307
+  },
+  {
+   "id": "1950_12_010_r041",
+   "article_id": "1950_12_010",
+   "ref_chars": 534,
+   "cer_a": 0.2378,
+   "cer_b": 0.1311,
+   "agreement": 0.7342,
+   "method_b_coverage": 0.9444444444444444
+  },
+  {
+   "id": "1950_12_010_r042",
+   "article_id": "1950_12_010",
+   "ref_chars": 100,
+   "cer_a": 0.15,
+   "cer_b": 0.04,
+   "agreement": 0.8529,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_12_010_r043",
+   "article_id": "1950_12_010",
+   "ref_chars": 221,
+   "cer_a": 0.2443,
+   "cer_b": 0.0814,
+   "agreement": 0.7353,
+   "method_b_coverage": 0.9666666666666667
+  },
+  {
+   "id": "1950_12_010_r044",
+   "article_id": "1950_12_010",
+   "ref_chars": 89,
+   "cer_a": 0.1348,
+   "cer_b": 0.0,
+   "agreement": 0.8652,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_12_010_r045",
+   "article_id": "1950_12_010",
+   "ref_chars": 512,
+   "cer_a": 0.1113,
+   "cer_b": 0.0742,
+   "agreement": 0.8797,
+   "method_b_coverage": 0.9857142857142858
+  },
+  {
+   "id": "1950_12_010_r046",
+   "article_id": "1950_12_010",
+   "ref_chars": 344,
+   "cer_a": 0.2093,
+   "cer_b": 0.1802,
+   "agreement": 0.7321,
+   "method_b_coverage": 0.9230769230769231
+  },
+  {
+   "id": "1950_12_010_r047",
+   "article_id": "1950_12_010",
+   "ref_chars": 253,
+   "cer_a": 0.1304,
+   "cer_b": 0.1383,
+   "agreement": 0.7819,
+   "method_b_coverage": 0.9375
+  },
+  {
+   "id": "1950_12_010_r048",
+   "article_id": "1950_12_010",
+   "ref_chars": 105,
+   "cer_a": 0.2476,
+   "cer_b": 0.1524,
+   "agreement": 0.8455,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_12_010_r049",
+   "article_id": "1950_12_010",
+   "ref_chars": 225,
+   "cer_a": 0.2933,
+   "cer_b": 0.0533,
+   "agreement": 0.6889,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_12_014_r001",
+   "article_id": "1950_12_014",
+   "ref_chars": 167,
+   "cer_a": 0.1557,
+   "cer_b": 0.0778,
+   "agreement": 0.784,
+   "method_b_coverage": 0.9473684210526316
+  },
+  {
+   "id": "1950_12_014_r002",
+   "article_id": "1950_12_014",
+   "ref_chars": 194,
+   "cer_a": 0.1186,
+   "cer_b": 0.0361,
+   "agreement": 0.9048,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_12_014_r003",
+   "article_id": "1950_12_014",
+   "ref_chars": 165,
+   "cer_a": 0.2303,
+   "cer_b": 0.1758,
+   "agreement": 0.7143,
+   "method_b_coverage": 0.95
+  },
+  {
+   "id": "1950_12_014_r004",
+   "article_id": "1950_12_014",
+   "ref_chars": 248,
+   "cer_a": 0.3427,
+   "cer_b": 0.0968,
+   "agreement": 0.6255,
+   "method_b_coverage": 0.9333333333333333
+  },
+  {
+   "id": "1950_12_014_r005",
+   "article_id": "1950_12_014",
+   "ref_chars": 150,
+   "cer_a": 0.2533,
+   "cer_b": 0.1133,
+   "agreement": 0.6828,
+   "method_b_coverage": 0.8666666666666667
+  },
+  {
+   "id": "1950_12_014_r006",
+   "article_id": "1950_12_014",
+   "ref_chars": 353,
+   "cer_a": 0.2776,
+   "cer_b": 0.3229,
+   "agreement": 0.6861,
+   "method_b_coverage": 0.8333333333333334
+  },
+  {
+   "id": "1950_12_014_r007",
+   "article_id": "1950_12_014",
+   "ref_chars": 208,
+   "cer_a": 0.1442,
+   "cer_b": 0.1731,
+   "agreement": 0.7718,
+   "method_b_coverage": 0.9
+  },
+  {
+   "id": "1950_12_014_r008",
+   "article_id": "1950_12_014",
+   "ref_chars": 61,
+   "cer_a": 0.082,
+   "cer_b": 0.0492,
+   "agreement": 0.9322,
+   "method_b_coverage": 1.0
+  },
+  {
+   "id": "1950_12_014_r009",
+   "article_id": "1950_12_014",
+   "ref_chars": 225,
+   "cer_a": 0.2533,
+   "cer_b": 0.1733,
+   "agreement": 0.7036,
+   "method_b_coverage": 0.8709677419354839
+  },
+  {
+   "id": "1950_12_014_r010",
+   "article_id": "1950_12_014",
+   "ref_chars": 58,
+   "cer_a": 0.2586,
+   "cer_b": 0.1552,
+   "agreement": 0.678,
+   "method_b_coverage": 1.0
+  }
+ ]
+}
