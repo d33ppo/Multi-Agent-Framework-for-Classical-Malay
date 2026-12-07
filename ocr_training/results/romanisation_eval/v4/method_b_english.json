@@ -1,0 +1,86 @@
+{
+ "created_at": "2026-12-07T08:35:29+00:00",
+ "splits": [
+  "train",
+  "validation"
+ ],
+ "note": "train and validation only; the test split is never run here",
+ "train": {
+  "rows": 1126,
+  "before": {
+   "cer": 0.1194,
+   "bleu": 53.7,
+   "chrf": 81.19,
+   "words": 33404,
+   "english_words": 435,
+   "unknown_words": 1533
+  },
+  "after": {
+   "cer": 0.1168,
+   "bleu": 55.97,
+   "chrf": 82.07,
+   "words": 33404,
+   "english_words": 2,
+   "unknown_words": 1682,
+   "malay_rescue_words": 627
+  },
+  "word_changes": {
+   "changed": 790,
+   "changed_by_other": 163,
+   "now_unknown": 149,
+   "changed_by_malay_rescue": 627
+  }
+ },
+ "validation": {
+  "rows": 175,
+  "before": {
+   "cer": 0.1053,
+   "bleu": 59.23,
+   "chrf": 83.18,
+   "words": 3530,
+   "english_words": 44,
+   "unknown_words": 138
+  },
+  "after": {
+   "cer": 0.1034,
+   "bleu": 61.65,
+   "chrf": 84.0,
+   "words": 3530,
+   "english_words": 3,
+   "unknown_words": 156,
+   "malay_rescue_words": 68
+  },
+  "word_changes": {
+   "changed": 86,
+   "changed_by_malay_rescue": 68,
+   "now_unknown": 18,
+   "changed_by_other": 18
+  }
+ },
+ "train_and_validation": {
+  "rows": 1301,
+  "before": {
+   "cer": 0.118,
+   "bleu": 54.22,
+   "chrf": 81.38,
+   "words": 36934,
+   "english_words": 479,
+   "unknown_words": 1671
+  },
+  "after": {
+   "cer": 0.1155,
+   "bleu": 56.5,
+   "chrf": 82.25,
+   "words": 36934,
+   "english_words": 5,
+   "unknown_words": 1838,
+   "malay_rescue_words": 695
+  },
+  "word_changes": {
+   "changed": 876,
+   "changed_by_other": 181,
+   "now_unknown": 167,
+   "changed_by_malay_rescue": 695
+  }
+ }
+}

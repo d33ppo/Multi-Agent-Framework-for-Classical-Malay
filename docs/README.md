@@ -83,9 +83,10 @@ cd frontend
 npm install
 npm run dev
 
-# Method B dictionary (one-off, after downloading source files)
-python jawi_dictionary.py build
+# Method B dictionary (one-off, after downloading source files and building the Za'ba gold set)
+python jawi_dictionary.py build                    # needs wordfreq; reads data/gold/romanisation/train.jsonl
 python jawi_dictionary.py coverage data/ground_truth/*.txt
+python scripts/compare_method_b_english.py         # before/after of the English-word filter, train + validation only
 
 # Offline stage evaluation metrics
 python stage_metrics.py romanisation eval/romanisation.jsonl

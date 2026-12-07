@@ -122,8 +122,33 @@ The QA plan verifies the FYP prototype from upload to OCR, agent processing, sto
 | ROM-07b | Method B fails | Mock lookup table missing. | Method A text is passed through; gate is skipped; stage marked incomplete. |  |
 | ROM-08 | Compare to gold standard | Run `scripts/build_romanisation_gold.py` on the article sheet CSVs, then `scripts/eval_romanisation.py --split calibration`, `--split validation` and, once, `--split test`. | CER, BLEU and chrF per method are recorded; the gate threshold comes from the calibration split; the test split refuses a second run; separator rows (no letters, dash run in the Jawi) are not in the gold set. |  |
 | ROM-09 | TrOCR spelling into Method B | Romanise TrOCR-style Jawi that uses ف for /p/ and no ڤ. | Method B finds the modern ڤ entries through the `fa_to_pa` old-spelling retry and no word is unknown. |  |
+| ROM-10 | Method B does not answer Malay Jawi with English | `tests/test_method_b_english.py` on a small table shaped like the 7 Dec 2026 errors (no lookup file, no `wordfreq`, no network). | سوات gives suatu (not suit), سفرت seperti (not sparte), انديا india (not and), all as `malay_rescue` and ambiguous. An English skeleton guess with no Malay word one letter away (سبوتل, subtly) is unknown. Exact proper nouns (truman, riyadh) are kept. Without word classes the old answers come back. The Malay vocabulary is read from `train.jsonl` only; `validation.jsonl` and `test.jsonl` are refused. |  |
 
 Recorded test result (ROM-08, run once on 4 Dec 2026, 158 rows of the 6 locked test articles, threshold 0.80 from calibration): `ocr_training/results/romanisation_eval/v2/test_metrics.json` (numbers and row ids only). Method B CER 15.1%, BLEU 51.1, chrF 79.9; Method A CER 32.7%, BLEU 27.2, chrF 69.9; gate flags 64.6% of rows, recall 0.83, precision 0.68, Youden J 0.39. This run predates the separator-row filter, so it still includes row 1950_12_007_r020; without it Method B is 12.0% (sensitivity note only, the official figure stays 15.1%).
+
+### Amendment of 7 Dec 2026: Method B English-word filter
+
+Dated 7 Dec 2026. Made before any downstream test output was generated (`data/downstream_eval/` holds only the validation and mock-validation runs). It changes Method B, which produces condition C2 (Method B of gold Jawi) and the romanised text inside C3 (deployed pipeline on saved OCR) of the pre-registered downstream design of 5 Dec 2026. Every downstream run records `method_b_lookup_sha256` in `provenance.json`; runs made with the new lookup carry `02684df784b619ac7763929ef1a315440bc59be845d8a5ba740e3047213405dd`.
+
+What changed. The Wikipedia-derived lookup returned English words for common Malay Jawi in Qalam spelling (found on the validation C2 inputs on 7 Dec 2026): سوات suit for suatu, تيف type for tiap, سفرت sparte for seperti, انديا and for India, سبوتل subtly for sebotol, and boatner for benar. The build now stores Malay and English word classes (`jawi_dictionary.classify_candidates`; Za'ba train-split Rumi vocabulary, 5,716 words, plus `wordfreq` 3.1.1). At lookup a guess that is not a Malay word gives way to a Malay word one Jawi letter away (`malay_rescue`, flagged ambiguous), and an English guess reached only through an old-spelling rewrite or the consonant skeleton with no such alternative becomes unknown. Exact matches that are not English, such as most proper nouns, are kept. The table entries are unchanged.
+
+Not fixed. "boatner" stays: the Jawi there shares no consonant skeleton with benar, and boatner is a rare surname, not an English word. Five English-class words remain on train + validation: "no" twice, correct (the reference has it too); riyadh and andes, exact matches of place names that are kept by design but are wrong in those rows; and cast, from an exact match after the joined ke- prefix.
+
+Result on train + validation only (`scripts/compare_method_b_english.py`, `ocr_training/results/romanisation_eval/v4/method_b_english.json`):
+
+| Split | Method B CER before, after | BLEU before, after | chrF before, after | English-word outputs | Unknown words |
+|---|---|---|---|---|---|
+| Train (1,126 rows) | 11.94%, 11.68% | 53.70, 55.97 | 81.19, 82.07 | 435, 2 | 1,533, 1,682 |
+| Validation (175 rows) | 10.53%, 10.34% | 59.23, 61.65 | 83.18, 84.00 | 44, 3 | 138, 156 |
+| Both (1,301 rows) | 11.80%, 11.55% | 54.22, 56.50 | 81.38, 82.25 | 479, 5 | 1,671, 1,838 |
+
+876 of 36,934 words changed: 695 by the Malay rescue, 167 now unknown, 14 other. The English count uses the lookup's own English class, the list the filter acts on, so it shows the filter doing what it was built to do, not that no English is left. Gate recalibration (`eval_romanisation.py --split calibration`, v4): Method A unchanged at 25.37%; threshold 0.80 unchanged; it flags 65.3% of rows, recall 0.81, precision 0.62, Youden J 0.32 (v3: 0.30). Method B still wins 41 of 43 articles; 1951_01_021 got worse (B 21.6% to 22.6%).
+
+Limits of this result. (1) Selection bias: the errors were found on validation, and validation outputs were looked at while the rule was built (one revision followed a validation regression, modern to madrone), so the validation gain is not a clean held-out estimate. (2) The train vocabulary is the Malay allow list, so the train gain is partly in-sample. Built with `wordfreq` only (no train vocabulary), the change gives train 11.77% and validation 10.52%: on validation the CER effect is then nil, though BLEU still rises (59.23 to 61.31) and English outputs still fall. (3) CER moves little because a wrong English word often shares letters with the right Malay word, and the 167 new unknowns keep their Jawi letters in the output. (4) The locked test articles are the only clean check and are not rerun.
+
+Test split. The romanisation test split was run once on 4 Dec 2026 with the lookup before this change (`v2/test_metrics.json`: Method B 15.1%, Method A 32.7%). It is not rerun. The thesis reports 15.1% as the locked result and this filter as a documented later change whose effect is measured on train + validation only.
+
+Downstream. The validation downstream run and any pilot sheets made from it before this change used the old lookup; regenerate them (`generate --split validation --overwrite`, then the pilot sheets) before the rater pilot so the raters see C2 as it will be on test. The test run must be generated with the new lookup.
 
 ## Translation Test Cases
 
