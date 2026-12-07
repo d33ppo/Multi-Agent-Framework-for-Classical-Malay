@@ -33,6 +33,7 @@ ENV_FILE = Path(__file__).resolve().parent / ".env"
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 OPENROUTER_TIMEOUT_SECONDS = 120
+PREFLIGHT_MAX_TOKENS = 64
 DEMO_MOCK_MODE = "demo_mock"
 _TRUE_VALUES = {"1", "true", "yes", "on"}
 
@@ -201,6 +202,34 @@ class LLMTextRuntime:
         data = _as_openai_response(reply)
         self.response_models.add(data["model"])
         return _extract_text(data)
+
+    def check_model(self) -> str:
+        """
+        Preflight: one tiny live request with no manuscript text, before an evaluation run.
+        Returns the model id OpenRouter reports in its response. The reply text is not
+        checked (a reasoning model may spend the few tokens allowed on reasoning), and the
+        id is not added to response_models, which records the generation calls only.
+        """
+        if self.is_mock:
+            raise RuntimeError("The mock runtime calls no model, so there is nothing to check.")
+        problem = live_config_problem()
+        if problem:
+            raise LLMNotConfiguredError(problem)
+
+        from langchain_core.messages import HumanMessage
+        from openai import APIStatusError
+
+        try:
+            reply = self._chat_model().invoke(
+                [HumanMessage(content="Reply with the word OK.")],
+                temperature=0.0,
+                extra_body={"max_tokens": PREFLIGHT_MAX_TOKENS},
+            )
+        except APIStatusError as exc:
+            raise RuntimeError(
+                f"OpenRouter API error {exc.status_code}: {exc.response.text[:500]}"
+            ) from exc
+        return _as_openai_response(reply)["model"]
 
     def _chat_model(self):
         if self._chat is None:

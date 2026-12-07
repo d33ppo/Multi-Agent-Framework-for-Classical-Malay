@@ -492,9 +492,230 @@ class ResponseModelTests(TempDirTestCase):
         import os
         os.environ.update(LIVE)  # restored by EnvTestCase
         runtime = LLMTextRuntime(provider="auto")
-        reply = SimpleNamespace(content="Teks.", response_metadata={"model_name": "google/gemini-2.5-flash-001",
+        reply = SimpleNamespace(content="Teks.", response_metadata={"model_name": "google/gemini-3.8-flash-preview",
                                                                    "finish_reason": "stop"})
         chat = SimpleNamespace(invoke=lambda *a, **k: reply)
         with mock.patch.object(runtime, "_chat_model", return_value=chat):
             self.assertEqual(runtime.generate_text(system_prompt="s", user_prompt="u"), "Teks.")
-        self.assertEqual(runtime.response_models, {"google/gemini-2.5-flash-001"})
+        self.assertEqual(runtime.response_models, {"google/gemini-3.8-flash-preview"})
+
+
+# ── Fail loud (7 Dec 2026): preflight model check and no saved fallbacks ──────────
+
+from llm_config import DEFAULT_MODEL  # noqa: E402
+from tests.support import FakeNeural, FakeResponse, fake_openrouter  # noqa: E402
+
+
+class ModelResponse(FakeResponse):
+    """An OpenRouter response that names the model that answered."""
+
+    def __init__(self, text, model, status_code=200):
+        super().__init__(text, status_code)
+        self.model = model
+
+    def json(self):
+        return {**super().json(), "model": self.model}
+
+
+def agent_of(request_json):
+    """Which call this is, told apart the way fake_openrouter does it."""
+    first = request_json["messages"][0]
+    if first["role"] != "system":
+        return "preflight"
+    if "translator" in first["content"]:
+        return "translation"
+    return "summary" if "summarise" in first["content"] else "knowledge"
+
+
+def answering_as(model, fail=None):
+    """fake_openrouter, answering as `model`; `fail` maps an agent name to the response it gets instead."""
+    def responder(url, **kwargs):
+        agent = agent_of(kwargs["json"])
+        if agent in (fail or {}):
+            return fail[agent]
+        if agent == "preflight":
+            return ModelResponse("OK", model)
+        return ModelResponse(fake_openrouter(url, **kwargs).text, model)
+    return responder
+
+
+class FailLoudTests(HarnessCase):
+    def setUp(self):
+        super().setUp()
+        self.patch("fault_handler._sleep", lambda _seconds: None)  # retries without the backoff wait
+        # A live test run needs a clean checkout; the working tree under test is not one.
+        self.patch("llm_config.git_commit", lambda: {"git_commit": "0" * 40, "git_dirty": False})
+
+    def live_runtime(self):
+        import os
+        os.environ.update(LIVE)
+        return LLMTextRuntime(provider="auto")
+
+    def generate_live(self, runtime, split="validation", **kwargs):
+        kwargs.setdefault("out_dir", self.tmp / "runs" / split)
+        return ev.generate(split, runtime, gold_dir=self.gold, ocr_predictions=self.ocr,
+                           dictionary=make_dictionary(), neural=FakeNeural(),
+                           conditions=kwargs.pop("conditions", ("C1", "C2")), **kwargs)
+
+    def abort_log(self):
+        path = self.tmp / "runs" / ev.ABORT_LOG
+        return ev.read_jsonl(path) if path.exists() else []
+
+    def test_live_run_checks_the_model_first_and_records_it(self):
+        self.answer_with(answering_as(DEFAULT_MODEL))
+        result = self.generate_live(self.live_runtime())
+        out = self.tmp / "runs" / "validation"
+        provenance = json.loads((out / "provenance.json").read_text(encoding="utf-8"))
+        self.assertEqual(provenance["preflight_response_model"], DEFAULT_MODEL)
+        self.assertEqual(provenance["response_models"], [DEFAULT_MODEL])
+        self.assertEqual(result["preflight_response_model"], DEFAULT_MODEL)
+        preflight = self.post.call_args_list[0].kwargs["json"]
+        self.assertEqual(preflight["messages"], [{"role": "user", "content": "Reply with the word OK."}])
+        self.assertEqual(preflight["model"], DEFAULT_MODEL)
+        ev.verify_manifest(out)
+
+    def test_preflight_mismatch_stops_before_anything_is_generated(self):
+        self.answer_with(answering_as("google/gemini-3.8-flash-preview"))
+        with self.assertRaises(ev.ModelCheckError) as caught:
+            self.generate_live(self.live_runtime(), split="test", conditions=("C1",))
+        self.assertIn("google/gemini-3.8-flash-preview", str(caught.exception.code))
+        self.assertEqual(self.post.call_count, 1)  # the preflight request only
+        self.assertFalse((self.tmp / "runs" / "test").exists())
+
+    def test_preflight_error_stops_the_run(self):
+        self.answer_with(lambda url, **kw: ModelResponse("gone", DEFAULT_MODEL, status_code=404))
+        with self.assertRaises(ev.ModelCheckError) as caught:
+            self.generate_live(self.live_runtime())
+        self.assertIn("404", str(caught.exception.code))
+        self.assertFalse((self.tmp / "runs" / "validation").exists())
+
+    def test_only_the_pinned_model_may_run_an_evaluation(self):
+        import os
+        os.environ["OPENROUTER_MODEL"] = "anthropic/claude-sonnet-4.6"
+        runtime = self.live_runtime()
+        with self.assertRaises(ev.ModelCheckError):
+            self.generate_live(runtime)
+        self.assertEqual(self.post.call_count, 0)  # refused before any request
+
+    def test_a_failed_passage_translation_stops_and_leaves_no_run_folder(self):
+        self.answer_with(answering_as(DEFAULT_MODEL, fail={"translation": ModelResponse("", DEFAULT_MODEL)}))
+        with self.assertRaises(ev.IncompleteStageError) as caught:
+            self.generate_live(self.live_runtime(), split="test", conditions=("C1", "C2"))
+        error = caught.exception
+        self.assertEqual(error.stage, "translation")
+        self.assertEqual(error.where, "passage T1_p01, condition C1")
+        self.assertIn("passage T1_p01", str(error.code))
+        self.assertFalse((self.tmp / "runs" / "test").exists())
+        log = self.abort_log()
+        self.assertEqual([(e["split"], e["stage"], e["where"]) for e in log],
+                         [("test", "translation", "passage T1_p01, condition C1")])
+        # Stopped at the first failure: the preflight plus three translation attempts (two retries).
+        self.assertEqual(self.post.call_count, 1 + 3)
+
+    def test_a_failed_summary_stops_the_article_run(self):
+        self.answer_with(answering_as(DEFAULT_MODEL, fail={"summary": ModelResponse("down", DEFAULT_MODEL, 500)}))
+        with self.assertRaises(ev.IncompleteStageError) as caught:
+            self.generate_live(self.live_runtime(), split="test", conditions=("C1",), passages=False)
+        self.assertEqual((caught.exception.stage, caught.exception.where), ("summary", "article T1, condition C1"))
+        self.assertFalse((self.tmp / "runs" / "test").exists())
+
+    def test_a_failed_knowledge_stage_stops_the_jawi_pipeline(self):
+        self.answer_with(answering_as(DEFAULT_MODEL, fail={"knowledge": ModelResponse("not json", DEFAULT_MODEL)}))
+        with self.assertRaises(ev.IncompleteStageError) as caught:
+            self.generate_live(self.live_runtime(), split="test", conditions=("C2",), passages=False)
+        self.assertEqual((caught.exception.stage, caught.exception.where), ("knowledge", "article T1, condition C2"))
+        self.assertFalse((self.tmp / "runs" / "test").exists())
+
+    def test_a_failed_method_b_never_passes_jawi_to_translation(self):
+        class Broken:
+            def romanise(self, _text):
+                raise FileNotFoundError("lookup table missing")
+
+        with self.assertRaises(ev.IncompleteStageError) as caught:
+            ev.generate("test", self.runtime, out_dir=self.tmp / "runs" / "test", gold_dir=self.gold,
+                        ocr_predictions=self.ocr, dictionary=Broken(), conditions=("C1", "C2"))
+        self.assertEqual(caught.exception.stage, "romanisation_method_b")
+        self.assertEqual(caught.exception.where, "passage T1_p01, condition C2")
+        self.assertFalse((self.tmp / "runs" / "test").exists())
+
+    def test_a_failed_method_a_stops_the_jawi_pipeline(self):
+        class BrokenNeural:
+            def romanise(self, _text):
+                raise RuntimeError("model not loaded")
+
+        with self.assertRaises(ev.IncompleteStageError) as caught:
+            ev.generate("test", self.runtime, out_dir=self.tmp / "runs" / "test", gold_dir=self.gold,
+                        ocr_predictions=self.ocr, dictionary=make_dictionary(), neural=BrokenNeural(),
+                        conditions=("C2",), passages=False)
+        self.assertEqual(caught.exception.stage, "romanisation_method_a")
+        self.assertFalse((self.tmp / "runs" / "test").exists())
+
+    def test_a_crash_while_writing_deletes_the_partial_folder(self):
+        real = ev.write_jsonl
+        calls = []
+
+        def write_then_fail(path, rows):
+            calls.append(path.name)
+            if len(calls) == 2:
+                raise OSError("disk full")
+            real(path, rows)
+
+        with mock.patch.object(ev, "write_jsonl", write_then_fail):
+            with self.assertRaises(OSError):
+                self.generate()
+        self.assertEqual(calls, ["passages.jsonl", "translations.jsonl"])  # one file was written, then the crash
+        self.assertFalse((self.tmp / "runs" / "test").exists())
+        self.assertEqual(self.abort_log(), [])  # only stopped stages are logged
+
+    def test_a_stopped_overwrite_keeps_the_earlier_validation_run(self):
+        self.generate("validation", conditions=("C1", "C2"))
+        out = self.tmp / "runs" / "validation"
+        before = (out / "manifest.sha256").read_text(encoding="utf-8")
+        with mock.patch("translation_agent._mock_translation", return_value=""):
+            with self.assertRaises(ev.IncompleteStageError):
+                self.generate("validation", conditions=("C1", "C2"), overwrite=True)
+        self.assertEqual((out / "manifest.sha256").read_text(encoding="utf-8"), before)
+        ev.verify_manifest(out)
+
+    def test_a_call_answered_by_another_model_is_not_saved(self):
+        self.answer_with(answering_as(DEFAULT_MODEL))
+        runtime = self.live_runtime()
+        real = ev.run_article_c1
+
+        def drifting(rumi, rt, where):
+            result = real(rumi, rt, where)
+            rt.response_models.add("google/gemini-3.8-flash-preview")
+            return result
+
+        with mock.patch.object(ev, "run_article_c1", drifting):
+            with self.assertRaises(ev.ModelCheckError):
+                self.generate_live(runtime, conditions=("C1",), passages=False)
+        self.assertFalse((self.tmp / "runs" / "validation").exists())
+
+    def test_cli_exits_with_the_stage_and_passage(self):
+        with mock.patch.object(ev, "generate", side_effect=ev.IncompleteStageError(
+                "translation", "passage T1_p01, condition C1", "failed_exception (boom)")):
+            with self.assertRaises(SystemExit) as caught:
+                ev.main(["generate", "--split", "test", "--provider", "mock"])
+        self.assertIn("Stage 'translation' did not complete for passage T1_p01, condition C1", caught.exception.code)
+
+
+class CheckModelTests(TempDirTestCase):
+    def test_check_model_reads_the_answering_model_and_ignores_the_text(self):
+        import os
+        os.environ.update(LIVE)
+        runtime = LLMTextRuntime(provider="auto")
+        reply = SimpleNamespace(content="", response_metadata={"model_name": DEFAULT_MODEL, "finish_reason": "length"})
+        chat = SimpleNamespace(invoke=lambda *a, **k: reply)
+        with mock.patch.object(runtime, "_chat_model", return_value=chat):
+            self.assertEqual(runtime.check_model(), DEFAULT_MODEL)
+        self.assertEqual(runtime.response_models, set())  # generation calls only
+
+    def test_mock_runtime_has_no_model_to_check(self):
+        with self.assertRaises(RuntimeError):
+            LLMTextRuntime(provider="mock").check_model()
+
+    def test_default_model_is_versioned_not_an_alias(self):
+        self.assertEqual(DEFAULT_MODEL, "google/gemini-3.8-flash")
+        self.assertNotIn("latest", DEFAULT_MODEL)
+        self.assertFalse(DEFAULT_MODEL.startswith("~"))

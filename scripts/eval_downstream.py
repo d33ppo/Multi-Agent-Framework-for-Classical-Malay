@@ -19,6 +19,15 @@ Steps:
             translations.jsonl, articles.jsonl, provenance.json and manifest.sha256 under
             data/downstream_eval/<split>/ (gitignored: the files hold Qalam text). It never
             overwrites a test run. A live test run needs a clean git checkout.
+            Fail loud (7 Dec 2026): a live run must use llm_config.DEFAULT_MODEL, and before
+            anything is generated one tiny request (no manuscript text) checks that OpenRouter
+            answers with exactly that model id; the id is printed and kept in provenance.json.
+            If any stage does not complete (exception, timeout, empty output, or a fallback
+            passed through, romanisation included), the run stops at once, the partial run
+            folder is deleted, the stop is logged (no text) in aborted_runs.jsonl next to the
+            run folder, and the command exits with an error naming the stage and the passage
+            or article. A generation call answered by another model id also stops the run.
+            An evaluation run never saves a fallback.
   sheets    Blind rating sheets (.xlsx, Malay headers, 1-5 dropdowns, TRUE/FALSE tag cells)
             from translations.jsonl: random item ids, a fixed-seed shuffle, the condition
             hidden, the C1 and C2 outputs of a passage in different halves. Pass 1 (fluency)
@@ -70,6 +79,7 @@ import hashlib
 import json
 import random
 import re
+import shutil
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -81,7 +91,7 @@ if str(PROJECT_DIR) not in sys.path:
 
 import stage_metrics as sm  # noqa: E402
 from fault_handler import run_stage  # noqa: E402
-from llm_config import run_provenance  # noqa: E402
+from llm_config import DEFAULT_MODEL, run_provenance  # noqa: E402
 from output_checks import check_translation, safe_output_checks, split_sentences, summary_names, summary_numbers  # noqa: E402
 
 GOLD_DIR = PROJECT_DIR / "data" / "gold" / "romanisation"
@@ -119,6 +129,27 @@ TARGETS = {
     "entities_c1_strict_micro_f1": 0.70,
     "summary_beats_lead3_min_articles": 4,
 }
+
+
+LLM_STAGES = ("translation", "summary", "knowledge")
+ABORT_LOG = "aborted_runs.jsonl"  # next to the run folders: one line per stopped run, no text
+
+
+class EvalAbort(SystemExit):
+    """An evaluation run stopped before saving anything. Exits with the message (status 1)."""
+
+
+class IncompleteStageError(EvalAbort):
+    """A stage failed or passed a fallback through. An evaluation run never saves a fallback."""
+
+    def __init__(self, stage: str, where: str, error: str):
+        self.stage, self.where, self.error = stage, where, error
+        super().__init__(f"Stage '{stage}' did not complete for {where}: {error}. "
+                         "The run was stopped and nothing was saved.")
+
+
+class ModelCheckError(EvalAbort):
+    """The preflight request failed, or OpenRouter answered with another model than the one configured."""
 
 
 # ── Inputs ────────────────────────────────────────────────────────────
@@ -226,21 +257,39 @@ def method_b(dictionary, jawi: str) -> tuple[str, str | None]:
         return jawi, f"{type(exc).__name__}: {exc}"
 
 
-def translate_passage(text: str, runtime) -> dict:
-    """One Translation call under the Runtime Fault Handler, with the pipeline's retries."""
+def require_complete(outcome, where: str) -> None:
+    """Stop the run when a stage did not complete; its output would be the fallback."""
+    if outcome.incomplete:
+        raise IncompleteStageError(outcome.stage, where, f"{outcome.status} ({outcome.error})")
+
+
+def translate_passage(text: str, runtime, where: str = "passage") -> dict:
+    """One Translation call under the Runtime Fault Handler, with the pipeline's retries. Stops the run on failure."""
     from pipeline_runner import LLM_STAGE_RETRY
     from translation_agent import run_translation_agent
 
     outcome = run_stage("translation", run_translation_agent, text, runtime, fallback=text, **LLM_STAGE_RETRY)
+    require_complete(outcome, where)
     return {"output": outcome.output.strip(), "status": outcome.to_dict()}
 
 
-def run_article_c1(rumi: str, runtime) -> dict:
-    """The deployed chain on gold Rumi: Translation, then Summary and Knowledge Extraction, then the output checks."""
+def run_article_c1(rumi: str, runtime, where: str = "article") -> dict:
+    """
+    The deployed chain on gold Rumi: Translation, then Summary and Knowledge Extraction, then
+    the output checks. The chain is streamed so a failed stage stops the run as soon as it
+    finishes: a failed translation stops it before Summary and Knowledge Extraction start.
+    """
     from pipeline_runner import build_llm_chain
 
-    state = build_llm_chain(runtime).invoke({"romanised": rumi})
-    stages = {name: state[name] for name in ("translation", "summary", "knowledge")}
+    stages = {}
+    for chunk in build_llm_chain(runtime).stream({"romanised": rumi}):
+        for name, outcome in chunk.items():
+            if name in LLM_STAGES:
+                require_complete(outcome, where)
+                stages[name] = outcome
+    missing = [name for name in LLM_STAGES if name not in stages]
+    if missing:
+        raise IncompleteStageError(missing[0], where, "the stage returned no result")
     translation = stages["translation"].output.strip()
     summary = stages["summary"].output.strip()
     return {
@@ -254,14 +303,30 @@ def run_article_c1(rumi: str, runtime) -> dict:
     }
 
 
-def run_article_pipeline(jawi: str, runtime, neural=None, dictionary=None) -> dict:
-    """The deployed pipeline from Jawi (C2 on gold Jawi, C3 on OCR text)."""
+def run_article_pipeline(jawi: str, runtime, neural=None, dictionary=None, where: str = "article") -> dict:
+    """
+    The deployed pipeline from Jawi (C2 on gold Jawi, C3 on OCR text). Stops the run at the
+    first stage that does not complete: a failed Method B would pass Method A's text or the
+    Jawi itself to Translation, and a failed Method A leaves the gate unscored.
+    """
     from pipeline_runner import iter_agent_pipeline
 
     final = {}
     for event in iter_agent_pipeline(jawi, runtime, neural=neural, dictionary=dictionary):
-        if event["type"] == "pipeline_result":
+        if event["type"] == "agent_done" and event["agent"] == "romanisation":
+            if event["incomplete"]:
+                raise IncompleteStageError("romanisation_method_b", where,
+                                           "Method B failed (the fault handler log has the error)")
+            if event["method_a_text"] is None:
+                raise IncompleteStageError("romanisation_method_a", where,
+                                           "Method A failed (the fault handler log has the error)")
+        elif event["type"] == "agent_done" and event["incomplete"]:
+            raise IncompleteStageError(event["agent"], where, event.get("error") or "incomplete")
+        elif event["type"] == "pipeline_result":
             final = event
+    if not final or final["incomplete_stages"]:
+        stage = final["incomplete_stages"][0] if final else "pipeline"
+        raise IncompleteStageError(stage, where, "the stage did not complete")
     return {
         "input": jawi,
         "romanised": final["romanisation"]["text"],
@@ -309,7 +374,80 @@ def generate(
     if split == "test" and not runtime.is_mock and provenance.get("git_dirty") is not False:
         raise SystemExit("A live test run must come from a clean git checkout (git_dirty is "
                          f"{provenance.get('git_dirty')!r}). Commit or stash first.")
+    preflight_model = None if runtime.is_mock else preflight(runtime)
 
+    created = not out_dir.exists()
+    writing = False
+    try:
+        record = _generate(split, runtime, conditions=conditions, passages=passages,
+                           articles=articles, gold_dir=gold_dir, ocr_predictions=ocr_predictions,
+                           dictionary=dictionary, neural=neural, provenance=provenance,
+                           preflight_model=preflight_model)
+        writing = True
+        _write_run(out_dir, record)
+    except BaseException as exc:
+        _discard_partial_run(out_dir, created, writing)
+        if isinstance(exc, EvalAbort):
+            _log_abort(out_dir, split, runtime, exc)
+        raise
+    return {"out_dir": str(out_dir), "passages": len(record["passage_rows"]),
+            "translations": len(record["translations"]), "articles": len(record["article_rows"]),
+            "preflight_response_model": preflight_model,
+            "response_models": record["provenance"]["response_models"]}
+
+
+def preflight(runtime) -> str:
+    """
+    Before anything live is generated: the model must be the pinned DEFAULT_MODEL, and one
+    tiny request (no manuscript text) must come back from exactly that model id.
+    """
+    if runtime.model != DEFAULT_MODEL:
+        raise ModelCheckError(f"An evaluation run uses the pinned model {DEFAULT_MODEL!r} (llm_config.py), "
+                              f"not {runtime.model!r}. Unset OPENROUTER_MODEL or drop --model. Nothing was generated.")
+    try:
+        answered = runtime.check_model()
+    except Exception as exc:  # noqa: BLE001 - any failure stops the run before it starts
+        raise ModelCheckError(f"Preflight request for {runtime.model!r} failed: {type(exc).__name__}: {exc}. "
+                              "Nothing was generated.") from exc
+    print(f"Preflight: configured model {runtime.model}, OpenRouter answered with {answered}.",
+          file=sys.stderr, flush=True)
+    if answered != runtime.model:
+        raise ModelCheckError(f"Preflight: configured model {runtime.model!r} but OpenRouter answered with "
+                              f"{answered!r}. Nothing was generated.")
+    return answered
+
+
+def _discard_partial_run(out_dir: Path, created: bool, writing: bool) -> None:
+    """Delete what a stopped run left: the whole folder if this run made it, else the files it began writing."""
+    if created:
+        shutil.rmtree(out_dir, ignore_errors=True)
+    elif writing:
+        for name in (*OUTPUT_FILES, "manifest.sha256"):
+            (out_dir / name).unlink(missing_ok=True)
+
+
+def _log_abort(out_dir: Path, split: str, runtime, exc: EvalAbort) -> None:
+    """One line per stopped run, next to the run folder: when, where and why, never any text."""
+    entry = {
+        "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "split": split,
+        "run_dir": out_dir.name,
+        "model": getattr(runtime, "model", None),
+        "stage": getattr(exc, "stage", None),
+        "where": getattr(exc, "where", None),
+        "error": str(getattr(exc, "error", exc.code))[:300],
+    }
+    try:
+        out_dir.parent.mkdir(parents=True, exist_ok=True)
+        with open(out_dir.parent / ABORT_LOG, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    except OSError:
+        pass  # the error message still reaches the user; the log is a record, not a guard
+
+
+def _generate(split, runtime, *, conditions, passages, articles, gold_dir, ocr_predictions,
+              dictionary, neural, provenance, preflight_model) -> dict:
+    """Runs every stage in memory. Raises IncompleteStageError at the first stage that does not complete."""
     lookup_path = None
     if dictionary is None:
         from jawi_dictionary import DEFAULT_LOOKUP_PATH, JawiRumiDictionary
@@ -327,29 +465,34 @@ def generate(
     translations = []
     for passage in passage_rows:
         for condition in [c for c in RUBRIC_CONDITIONS if c in conditions]:
+            where = f"passage {passage['passage_id']}, condition {condition}"
             if condition == "C1":
                 source, b_error = passage["rumi"], None
             else:
                 source, b_error = method_b(dictionary, passage["jawi"])
-            result = translate_passage(source, runtime)
+                if b_error:
+                    raise IncompleteStageError("romanisation_method_b", where, b_error)
+            result = translate_passage(source, runtime, where)
             translations.append({"passage_id": passage["passage_id"], "article_id": passage["article_id"],
                                  "condition": condition, "input": source, "method_b_error": b_error, **result})
 
     article_rows = []
     for article in sorted(texts):
         for condition in conditions:
+            where = f"article {article}, condition {condition}"
             if condition == "C1":
-                result = run_article_c1(texts[article]["rumi"], runtime)
+                result = run_article_c1(texts[article]["rumi"], runtime, where)
             elif condition == "C2":
-                result = run_article_pipeline(texts[article]["jawi"], runtime, neural, dictionary)
+                result = run_article_pipeline(texts[article]["jawi"], runtime, neural, dictionary, where)
             else:
-                result = run_article_pipeline(ocr[article], runtime, neural, dictionary)
+                result = run_article_pipeline(ocr[article], runtime, neural, dictionary, where)
             article_rows.append({"article_id": article, "condition": condition, **result})
 
-    out_dir.mkdir(parents=True, exist_ok=True)
-    write_jsonl(out_dir / "passages.jsonl", passage_rows)
-    write_jsonl(out_dir / "translations.jsonl", translations)
-    write_jsonl(out_dir / "articles.jsonl", article_rows)
+    response_models = sorted(getattr(runtime, "response_models", set()))
+    others = sorted(set(response_models) - {runtime.model})
+    if not runtime.is_mock and others:
+        raise ModelCheckError(f"Some generation calls were answered by {others}, not by {runtime.model!r}. "
+                              "Nothing was saved.")
     record = {
         "split": split,
         "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -358,17 +501,26 @@ def generate(
         "passages": len(passage_rows),
         "passage_words": [PASSAGE_MIN_WORDS, PASSAGE_MAX_WORDS],
         **provenance,
-        "response_models": sorted(getattr(runtime, "response_models", set())),
+        "preflight_response_model": preflight_model,
+        "response_models": response_models,
         "gold_file_sha256": sha256_file(Path(gold_dir) / SPLIT_FILES[split]),
         "ocr_predictions_sha256": sha256_file(ocr_predictions) if "C3" in conditions else None,
         "method_b_lookup_sha256": sha256_file(lookup_path) if lookup_path else None,
         "python": sys.version.split()[0],
     }
-    (out_dir / "provenance.json").write_text(json.dumps(record, indent=1, ensure_ascii=False), encoding="utf-8")
+    return {"passage_rows": passage_rows, "translations": translations, "article_rows": article_rows,
+            "provenance": record}
+
+
+def _write_run(out_dir: Path, record: dict) -> None:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    write_jsonl(out_dir / "passages.jsonl", record["passage_rows"])
+    write_jsonl(out_dir / "translations.jsonl", record["translations"])
+    write_jsonl(out_dir / "articles.jsonl", record["article_rows"])
+    (out_dir / "provenance.json").write_text(json.dumps(record["provenance"], indent=1, ensure_ascii=False),
+                                             encoding="utf-8")
     manifest = "".join(f"{sha256_file(out_dir / name)}  {name}\n" for name in OUTPUT_FILES)
     (out_dir / "manifest.sha256").write_text(manifest, encoding="utf-8")
-    return {"out_dir": str(out_dir), "passages": len(passage_rows), "translations": len(translations),
-            "articles": len(article_rows), "response_models": record["response_models"]}
 
 
 def verify_manifest(run_dir: Path) -> None:

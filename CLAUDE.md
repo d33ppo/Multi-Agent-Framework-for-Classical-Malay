@@ -18,7 +18,7 @@ Keep this file consistent with `docs/AGENTS.md`.
 - **Backend:** Python / FastAPI
 - **OCR Model:** TrOCR (fine-tuned on Jawi ground-truth data, PyTorch / Google Colab)
 - **Agent Framework:** LangChain
-- **LLM for agents:** OpenRouter (configurable model, default: Gemini 2.5 Flash)
+- **LLM for agents:** OpenRouter (configurable model, default: Gemini 3.8 Flash, `google/gemini-3.8-flash`, pinned in `llm_config.py`; Gemini 2.5 Flash was retired on 16 Oct 2026)
 - **Storage:** Supabase
 - **Image processing:** OpenCV, PyMuPDF
 
