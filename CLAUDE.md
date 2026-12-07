@@ -43,16 +43,16 @@ Runtime Fault Handler wraps every stage: on exception/timeout/empty output it lo
 - **Human-corrected ground truth:** issues 1950_11 and 1950_12 only. Issues 1950_07, 1950_09 and 1950_10 are uncorrected and are excluded unless corrected text arrives
 - **Split:** by article into train, validation and test (not by issue)
 - **Line count (dataset v1.0):** 4,180 lines from 77 annotated pages: 3,173 train, 366 validation, 641 test. Locked test articles are in `ocr_training/splits/test_articles.json`
-- **Gold standard for romanisation evaluation:** existing Majalah Qalam romanised PDFs
+- **Gold standard for romanisation evaluation:** the Za'ba Rumi transcription sheets (one sheet per article, pairing the Rumi edition's text with corrected Jawi), built into `data/gold/romanisation/` by `scripts/build_romanisation_gold.py`
 
 ### Evaluation Plan
 
 | Stage | Gold Standard | Metric |
 |---|---|---|
 | OCR | `jawi_corrected` annotations | CER ≤10%, character accuracy ≥90% (RO2 target) |
-| Romanisation | Majalah Qalam romanised PDFs | BLEU / chrF |
-| Translation | Small-sample human rubric (student + supervisor) | Adequacy + fluency, 1–5 |
-| Summarisation | ~20–30 human-written reference summaries | ROUGE |
+| Romanisation | Za'ba Rumi transcription sheets (article CSVs) | CER, BLEU / chrF |
+| Translation | Blind human rubric by two raters who are not the developer (Dr Hasnoor, proposed by the supervisor, and one staff member of the UM Za'ba library, the collaborator; supervisor instruction of 27 Nov 2026) | Adequacy + fluency, 1–5, error tags, quadratic kappa |
+| Summarisation | 20 human-written reference summaries (6 test articles + 14 train articles drawn with seed 42), locked by SHA-256 | ROUGE, chrF, lead-3 baseline |
 | Knowledge extraction | Manually tagged gold entities | F1 |
 
 Do not use LLM-as-a-judge anywhere in evaluation (rejected by panel and supervisor). Offline metrics live in `stage_metrics.py`.

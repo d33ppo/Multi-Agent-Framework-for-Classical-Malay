@@ -159,69 +159,166 @@ class SheetTests(HarnessCase):
         self.run_dir = self.tmp / "runs" / "test"
         self.result = ev.make_sheets(self.run_dir)
         self.sheets = self.run_dir / "sheets"
-        self.key = json.loads((self.run_dir / "rating_key.json").read_text(encoding="utf-8"))
+        record = json.loads((self.run_dir / "rating_key.json").read_text(encoding="utf-8"))
+        self.raters, self.key = record["raters"], record["items"]
 
     def read(self, name):
-        with open(self.sheets / name, encoding="utf-8-sig", newline="") as handle:
-            return list(csv.DictReader(handle))
+        return ev._read_xlsx(self.sheets / name)
+
+    def test_default_raters_are_not_the_developer(self):
+        self.assertEqual(self.raters, ["zaba", "hasnoor"])
+        self.assertEqual(sorted(p.name for p in self.sheets.iterdir()), [
+            "hasnoor_pass1_fluency.xlsx", "hasnoor_pass2_adequacy.xlsx",
+            "zaba_pass1_fluency.xlsx", "zaba_pass2_adequacy.xlsx"])
+
+    def test_raters_must_be_two_different_people(self):
+        run_dir = self.tmp / "runs" / "other"
+        for bad in (("zaba",), ("zaba", "zaba"), ("a", "b", "c")):
+            with self.assertRaises(SystemExit):
+                ev.make_sheets(run_dir, raters=bad)
 
     def test_sheets_are_blind_and_split_into_halves(self):
         passages = {v["passage_id"] for v in self.key.values()}
-        deep = self.read("deep_pass1_fluency.csv")
-        self.assertEqual(len(deep), 2 * len(passages))
-        self.assertNotIn("source_rumi", deep[0])  # fluency is judged without the source
-        self.assertNotIn("condition", deep[0])
-        self.assertIn("source_rumi", self.read("deep_pass2_adequacy.csv")[0])
-        half = len(deep) // 2
+        first = self.read("zaba_pass1_fluency.xlsx")
+        self.assertEqual(len(first), 2 * len(passages))
+        self.assertNotIn("source_rumi", first[0])  # fluency is judged without the source
+        self.assertNotIn("condition", first[0])
+        self.assertIn("source_rumi", self.read("zaba_pass2_adequacy.xlsx")[0])
+        half = len(first) // 2
         for passage in passages:
-            positions = [i for i, row in enumerate(deep) if self.key[row["item_id"]]["passage_id"] == passage]
+            positions = [i for i, row in enumerate(first) if self.key[row["item_id"]]["passage_id"] == passage]
             self.assertEqual(len(positions), 2)
             self.assertTrue(positions[0] < half <= positions[1])  # different halves
 
-    def test_supervisor_rates_both_outputs_of_half_the_passages(self):
-        supervisor = self.read("supervisor_pass2_adequacy.csv")
-        passages = {self.key[r["item_id"]]["passage_id"] for r in supervisor}
-        total = {v["passage_id"] for v in self.key.values()}
-        self.assertEqual(len(passages), (len(total) + 1) // 2)
-        self.assertEqual(len(supervisor), 2 * len(passages))
+    def test_both_raters_get_the_same_items_in_the_same_order(self):
+        zaba = [r["item_id"] for r in self.read("zaba_pass2_adequacy.xlsx")]
+        hasnoor = [r["item_id"] for r in self.read("hasnoor_pass2_adequacy.xlsx")]
+        self.assertEqual(zaba, hasnoor)
+        self.assertEqual(sorted(zaba), sorted(self.key))
+        self.assertEqual(self.result["items_per_rater"], {"zaba": len(self.key), "hasnoor": len(self.key)})
+        self.assertEqual(self.result["minutes_per_rater"], len(self.key) * 2 * ev.MINUTES_PER_ITEM_PASS)
+
+    def test_xlsx_has_malay_headers_dropdowns_and_tag_cells(self):
+        from openpyxl import load_workbook
+        ws = load_workbook(self.sheets / "zaba_pass2_adequacy.xlsx").active
+        headers = [c.value for c in ws[1]]
+        self.assertEqual(headers[:4], ["ID Item", "Teks Sumber (Rumi Za'ba)", "Terjemahan", "Ketepatan Makna (1-5)"])
+        self.assertIn("Nama/Nombor/Tarikh Berubah (NAME)", headers)
+        lists = {dv.formula1: str(dv.sqref) for dv in ws.data_validations.dataValidation}
+        self.assertTrue(lists['"1,2,3,4,5"'].startswith("D2:D"))
+        self.assertIn('"TRUE,FALSE"', lists)
+        self.assertIs(ws.cell(row=2, column=headers.index("Tertinggal (OMIT)") + 1).value, False)
+
+    def test_reading_a_sheet_closes_the_file(self):
+        # Windows cannot delete or move a file that is still open (WinError 32).
+        import openpyxl
+        opened = []
+        real = openpyxl.load_workbook
+
+        def spy(*args, **kwargs):
+            opened.append(real(*args, **kwargs))
+            return opened[-1]
+
+        with mock.patch.object(openpyxl, "load_workbook", spy):
+            self.read("zaba_pass1_fluency.xlsx")
+        self.assertEqual(len(opened), 1)
+        self.assertIsNone(opened[0]._archive.fp)  # closed
 
     def test_sheets_are_made_once(self):
         with self.assertRaises(SystemExit):
             ev.make_sheets(self.run_dir)
 
     def fill(self, name, column, value, tags=None):
-        rows = self.read(name)
-        for row in rows:
-            row[column] = value
+        from openpyxl import load_workbook
+        path = self.sheets / name
+        wb = load_workbook(path)
+        ws = wb.active
+        headers = [c.value for c in ws[1]]
+        for row in range(2, ws.max_row + 1):
+            ws.cell(row=row, column=headers.index(ev.HEADERS_MS[column]) + 1, value=value)
             for tag, tag_value in (tags or {}).items():
-                row[tag] = tag_value
-        with open(self.sheets / name, "w", encoding="utf-8-sig", newline="") as handle:
-            writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
-            writer.writeheader()
-            writer.writerows(rows)
+                ws.cell(row=row, column=headers.index(ev.HEADERS_MS[tag]) + 1, value=tag_value)
+        wb.save(path)
 
     def test_merge_refuses_blank_ratings_then_writes_the_rubric(self):
         with self.assertRaises(SystemExit):
             ev.merge_ratings(self.run_dir)
-        for rater in ("deep", "supervisor"):
-            self.fill(f"{rater}_pass1_fluency.csv", "fluency", "4")
-            self.fill(f"{rater}_pass2_adequacy.csv", "adequacy", "5", {"NAME": "x"})
+        for rater in self.raters:
+            self.fill(f"{rater}_pass1_fluency.xlsx", "fluency", 4)
+            self.fill(f"{rater}_pass2_adequacy.xlsx", "adequacy", 5.0, {"NAME": True})  # Excel may store 5.0
         result = ev.merge_ratings(self.run_dir)
         with open(self.run_dir / "rubric.csv", encoding="utf-8", newline="") as handle:
             rows = list(csv.DictReader(handle))
         self.assertEqual(result["ratings"], len(rows))
+        self.assertEqual({r["rater"] for r in rows}, {"zaba", "hasnoor"})
         self.assertEqual({r["condition"] for r in rows}, {"C1", "C2"})
         self.assertEqual({r["NAME"] for r in rows}, {"1"})
+        self.assertEqual({r["OMIT"] for r in rows}, {"0"})  # left FALSE
         report = sm.rubric_report(rows)
         self.assertEqual(report["conditions"]["C1"]["adequacy"]["mean"], 5)
         self.assertEqual(report["conditions"]["C1"]["tag_rates"]["NAME"], 1)
+        self.assertEqual(report["agreement"]["raters"], ["hasnoor", "zaba"])
 
     def test_merge_refuses_out_of_range(self):
-        for rater in ("deep", "supervisor"):
-            self.fill(f"{rater}_pass1_fluency.csv", "fluency", "6")
-            self.fill(f"{rater}_pass2_adequacy.csv", "adequacy", "3")
+        for rater in self.raters:
+            self.fill(f"{rater}_pass1_fluency.xlsx", "fluency", 6)
+            self.fill(f"{rater}_pass2_adequacy.xlsx", "adequacy", 3)
         with self.assertRaises(SystemExit):
             ev.merge_ratings(self.run_dir)
+
+
+class PilotSheetTests(HarnessCase):
+    def test_pilot_gives_both_raters_the_same_passages_and_refuses_test(self):
+        self.generate()
+        with self.assertRaises(SystemExit):
+            ev.make_sheets(self.tmp / "runs" / "test", pilot=1)
+        self.gold.joinpath("validation.jsonl").write_text("".join(
+            json.dumps(gold_row(a, i, words(90))) + "\n" for a in ("V1", "V2") for i in (1, 2, 3)), encoding="utf-8")
+        self.generate("validation", conditions=("C1", "C2"))
+        run_dir = self.tmp / "runs" / "validation"
+        result = ev.make_sheets(run_dir, raters=("ana", "ben"), pilot=2)
+        self.assertEqual(result["items_per_rater"], {"ana": 4, "ben": 4})
+        record = json.loads((run_dir / "rating_key.json").read_text(encoding="utf-8"))
+        self.assertEqual((record["raters"], record["pilot"]), (["ana", "ben"], True))
+        self.assertEqual(len({v["passage_id"] for v in record["items"].values()}), 2)
+
+
+class PassageSelectionTests(TempDirTestCase):
+    # The 35 test passages by article (mock run of 6 Dec 2026).
+    COUNTS = {"1950_11_009": 8, "1950_11_013": 2, "1950_12_003": 7, "1950_12_007": 4, "1950_12_010": 12,
+              "1950_12_014": 2}
+
+    def passages(self):
+        return {f"{a}_p{i:02d}": a for a, n in self.COUNTS.items() for i in range(1, n + 1)}
+
+    def test_fifteen_of_thirty_five_by_largest_remainder(self):
+        chosen = ev.select_rubric_passages(self.passages(), 15)
+        self.assertEqual(len(chosen), 15)
+        per_article = {a: sum(p.startswith(a) for p in chosen) for a in self.COUNTS}
+        # exact shares 3.43, 0.86, 3.0, 1.71, 5.14, 0.86: floors 3,0,3,1,5,0, then +1 for 013, 014, 007
+        self.assertEqual(per_article, {"1950_11_009": 3, "1950_11_013": 1, "1950_12_003": 3, "1950_12_007": 2,
+                                       "1950_12_010": 5, "1950_12_014": 1})
+        self.assertEqual(chosen, ev.select_rubric_passages(self.passages(), 15))  # fixed seed
+        self.assertNotEqual(chosen, ev.select_rubric_passages(self.passages(), 15, seed=7))
+
+    def test_all_passages_when_n_covers_them_and_n_must_be_positive(self):
+        self.assertEqual(ev.select_rubric_passages(self.passages(), 40), sorted(self.passages()))
+        with self.assertRaises(SystemExit):
+            ev.select_rubric_passages(self.passages(), 0)
+
+
+class ChosenPassageSheetTests(HarnessCase):
+    def test_make_sheets_rates_only_the_chosen_passages(self):
+        self.gold.joinpath("validation.jsonl").write_text("".join(
+            json.dumps(gold_row(a, i, words(90))) + "\n" for a in ("V1", "V2") for i in (1, 2, 3, 4)),
+            encoding="utf-8")
+        self.generate("validation", conditions=("C1", "C2"))
+        run_dir = self.tmp / "runs" / "validation"
+        result = ev.make_sheets(run_dir, n_passages=4)
+        self.assertEqual((result["passages"], result["items"]), (4, 8))
+        self.assertEqual(result["passages_per_article"], {"V1": 2, "V2": 2})
+        record = json.loads((run_dir / "rating_key.json").read_text(encoding="utf-8"))
+        self.assertEqual(sorted({v["passage_id"] for v in record["items"].values()}), record["passages"])
 
 
 class RubricReportTests(TempDirTestCase):
@@ -231,10 +328,10 @@ class RubricReportTests(TempDirTestCase):
                     "adequacy": str(adequacy), "fluency": str(fluency), "OMIT": "", "ADD": "0",
                     "NAME": name, "MEAN": "", "OLD": ""}
         return [
-            row("T1", "p1", "C1", "deep", 5, 5), row("T1", "p1", "C1", "sup", 4, 5, "1"),
-            row("T2", "p1", "C2", "deep", 3, 4), row("T2", "p1", "C2", "sup", 3, 2),
-            row("T3", "p2", "C1", "deep", 4, 4),
-            row("T4", "p2", "C2", "deep", 2, 3, "y"),
+            row("T1", "p1", "C1", "zaba", 5, 5), row("T1", "p1", "C1", "hasnoor", 4, 5, "1"),
+            row("T2", "p1", "C2", "zaba", 3, 4), row("T2", "p1", "C2", "hasnoor", 3, 2),
+            row("T3", "p2", "C1", "zaba", 4, 4),
+            row("T4", "p2", "C2", "zaba", 2, 3, "y"),
         ]
 
     def test_item_means_tags_agreement_and_paired_difference(self):

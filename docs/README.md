@@ -97,7 +97,8 @@ python stage_metrics.py rubric eval/translation_rubric.csv
 python scripts/eval_downstream.py generate --split validation --overwrite   # dry run / rater pilot
 python scripts/eval_downstream.py generate --split test                     # once, from a clean checkout
 python scripts/eval_downstream.py generate --split train --articles <ids> --conditions C1,C2 --no-passages
-python scripts/eval_downstream.py sheets --run-dir data/downstream_eval/test   # blind rating sheets
+python scripts/eval_downstream.py sheets --run-dir data/downstream_eval/validation --pilot 8   # rater pilot, both raters
+python scripts/eval_downstream.py sheets --run-dir data/downstream_eval/test   # blind .xlsx sheets: 15 passages, both raters (zaba, hasnoor)
 python scripts/eval_downstream.py merge --run-dir data/downstream_eval/test    # after both raters finish
 python scripts/eval_downstream.py report --run-dir data/downstream_eval/test --run-dir data/downstream_eval/train
 
