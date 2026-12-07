@@ -14,6 +14,8 @@ langchain-openai>=0.3.35,<0.4
 
 # Benchmarking + Inter-Method Agreement Gate
 python-Levenshtein>=0.25.0
+# Method B build only: English/Malay word classes (frozen 2021 frequency data, offline)
+wordfreq==3.1.1
 tabulate>=0.9.0
 
 # Romanisation Method A (mesolitica/jawi-nanot5-small-malaysian-cased) and the fine-tuned TrOCR model, run locally
