@@ -321,6 +321,19 @@ class ChosenPassageSheetTests(HarnessCase):
         self.assertEqual(sorted({v["passage_id"] for v in record["items"].values()}), record["passages"])
 
 
+class PilotOptionTests(TempDirTestCase):
+    def run_sheets(self, *extra):
+        with mock.patch.object(ev, "make_sheets", return_value={}) as made, \
+                mock.patch("builtins.print"):
+            ev.main(["sheets", "--run-dir", str(self.tmp), *extra])
+        return made.call_args.kwargs
+
+    def test_pilot_alone_means_four_passages(self):
+        self.assertEqual(self.run_sheets("--pilot")["pilot"], 4)
+        self.assertEqual(self.run_sheets("--pilot", "6")["pilot"], 6)
+        self.assertIsNone(self.run_sheets()["pilot"])
+
+
 class RubricReportTests(TempDirTestCase):
     def rows(self):
         def row(item, passage, condition, rater, adequacy, fluency, name=""):
