@@ -258,7 +258,7 @@ def main() -> None:
     parser.add_argument(
         "--model",
         default=None,
-        help="OpenRouter model ID, e.g. google/gemini-2.5-flash. Overrides OPENROUTER_MODEL env var.",
+        help="OpenRouter model ID, e.g. google/gemini-3.8-flash. Overrides OPENROUTER_MODEL env var.",
     )
     parser.add_argument(
         "--provider",

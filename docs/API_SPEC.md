@@ -37,7 +37,7 @@ The routes implemented today (all under `/api/`) use the FastAPI default error b
 
 ```json
 {
-  "detail": "Model 'openai/gpt-4o' is not allowed. Allowed models: google/gemini-2.5-flash"
+  "detail": "Model 'openai/gpt-4o' is not allowed. Allowed models: google/gemini-3.8-flash"
 }
 ```
 
@@ -227,7 +227,7 @@ year=1955
 ```json
 {
   "jawi_text": "ايبو ڤد ماس دهولو",
-  "model": "google/gemini-2.5-flash"
+  "model": "google/gemini-3.8-flash"
 }
 ```
 
@@ -235,7 +235,7 @@ year=1955
 
 - `jawi_text` is required, must not be blank, and may hold at most `MAX_TEXT_CHARS` characters (default 50000).
 - `model` is optional. When it is omitted or empty the server uses `OPENROUTER_MODEL` if that model is on the allowlist, otherwise the first allowlist entry.
-- `model` must be listed in `OPENROUTER_ALLOWED_MODELS` (default: `google/gemini-2.5-flash` only). The client cannot choose any other model.
+- `model` must be listed in `OPENROUTER_ALLOWED_MODELS` (default: `google/gemini-3.8-flash` only). The client cannot choose any other model.
 - `"model": "mock"` (mock LLM and mock Method A) is accepted only when the server runs with `APP_MODE=demo_mock`.
 - A live run needs `OPENROUTER_API_KEY` and `ALLOW_EXTERNAL_MANUSCRIPT_API=true` on the server, because the translation, summary and knowledge agents send manuscript text to OpenRouter.
 
@@ -317,8 +317,8 @@ A failure inside a stage after the stream has started does not change the HTTP s
 
 ```json
 {
-  "allowed_models": ["google/gemini-2.5-flash"],
-  "default_model": "google/gemini-2.5-flash",
+  "allowed_models": ["google/gemini-3.8-flash"],
+  "default_model": "google/gemini-3.8-flash",
   "demo_mock": false,
   "max_text_chars": 50000
 }
@@ -347,7 +347,7 @@ POST /api/documents
 Content-Type: multipart/form-data
 
 file=1950_07_002.pdf
-model=google/gemini-2.5-flash
+model=google/gemini-3.8-flash
 ```
 
 **Response example**
@@ -407,7 +407,7 @@ Nothing is stored when the request is rejected.
   "created_at": "2026-10-12T03:15:02+00:00",
   "started_at": "2026-10-12T03:15:02+00:00",
   "finished_at": "2026-10-12T03:15:41+00:00",
-  "model": "google/gemini-2.5-flash",
+  "model": "google/gemini-3.8-flash",
   "mode": "live",
   "ocr_provider": "tesseract",
   "stages": {
@@ -422,7 +422,7 @@ Nothing is stored when the request is rejected.
   "incomplete_stages": [],
   "needs_human_review": true,
   "output_checks": {"translation": {"status": "passed", "flags": [], "metrics": {}}, "summary": {"status": "passed", "flags": [], "metrics": {}}, "grounding": {"status": "passed", "flags": [], "metrics": {}}, "flag_count": 0, "needs_review": false},
-  "provenance": {"model": "google/gemini-2.5-flash", "mode": "live", "temperature": {"translation": 0.0, "summary": 0.0, "knowledge": 0.0, "knowledge_repair": 0.0}, "git_commit": "4667120...", "git_dirty": false, "prompt_sha256": {"translation": "05d2...", "summary": "ca18...", "knowledge": "0127...", "knowledge_repair": "5498..."}},
+  "provenance": {"model": "google/gemini-3.8-flash", "mode": "live", "temperature": {"translation": 0.0, "summary": 0.0, "knowledge": 0.0, "knowledge_repair": 0.0}, "git_commit": "4667120...", "git_dirty": false, "prompt_sha256": {"translation": "05d2...", "summary": "ca18...", "knowledge": "0127...", "knowledge_repair": "5498..."}},
   "error": null,
   "outputs": {
     "ocr_text": "...",

@@ -102,6 +102,9 @@ python scripts/eval_downstream.py sheets --run-dir data/downstream_eval/validati
 python scripts/eval_downstream.py sheets --run-dir data/downstream_eval/test   # blind .xlsx sheets: 15 passages, both raters (zaba, hasnoor)
 python scripts/eval_downstream.py merge --run-dir data/downstream_eval/test    # after both raters finish
 python scripts/eval_downstream.py report --run-dir data/downstream_eval/test --run-dir data/downstream_eval/train
+# A live generate run uses only the pinned model (llm_config.DEFAULT_MODEL, so leave OPENROUTER_MODEL unset or equal
+# to it), first checks that OpenRouter answers with that model id, and stops without saving anything at the first
+# stage that does not complete (stops are listed in data/downstream_eval/aborted_runs.jsonl).
 
 # Page-level OCR evaluation of the TrOCR provider on the locked test articles
 python scripts/eval_page_cer.py --export exports/<label_studio_export>.json --pages-base <dataset folder>

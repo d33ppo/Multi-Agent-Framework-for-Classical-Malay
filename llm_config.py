@@ -3,7 +3,9 @@ One place for the LLM settings that decide what the agents produce, and the
 provenance record written into every pipeline run.
 
 - DEFAULT_MODEL is the OpenRouter model id used when OPENROUTER_MODEL is unset
-  (llm_text_runtime.default_model reads the override).
+  (llm_text_runtime.default_model reads the override). It is a versioned id, never
+  a "~...-latest" alias, and scripts/eval_downstream.py refuses a live evaluation
+  run with any other model.
 - AGENT_TEMPERATURES holds the sampling temperature of every LLM call. All are 0
   so a rerun with the same model and input gives the same output as far as the
   provider allows.
@@ -22,7 +24,10 @@ from typing import Any
 
 PROJECT_DIR = Path(__file__).resolve().parent
 
-DEFAULT_MODEL = "google/gemini-2.5-flash"
+# google/gemini-2.5-flash was retired by Google (shutdown 16 Oct 2026) and returns 404 on
+# OpenRouter. On 7 Dec 2026 OpenRouter's model list gave this id the canonical slug
+# google/gemini-3.8-flash-20260902 (released 2 Sep 2026, no expiration date).
+DEFAULT_MODEL = "google/gemini-3.8-flash"
 
 AGENT_TEMPERATURES: dict[str, float] = {
     "translation": 0.0,

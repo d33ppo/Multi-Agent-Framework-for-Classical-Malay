@@ -17,7 +17,7 @@ off by default. It only runs when ALLOW_EXTERNAL_MANUSCRIPT_API=true.
 Configure via .env:
     ALLOW_EXTERNAL_MANUSCRIPT_API: must be true, otherwise nothing is sent
     OPENROUTER_API_KEY: required
-    OPENROUTER_VISION_MODEL: model ID (default: google/gemini-2.5-flash)
+    OPENROUTER_VISION_MODEL: model ID (default: google/gemini-3.8-flash)
 """
 
 import os
@@ -56,7 +56,7 @@ Begin transcription:
 """
 
 OPENROUTER_API_URL = "https://openrouter.ai/api/v1/chat/completions"
-DEFAULT_VISION_MODEL = "google/gemini-2.5-flash"
+DEFAULT_VISION_MODEL = "google/gemini-3.8-flash"  # gemini-2.5-flash was retired on 16 Oct 2026
 
 
 def vision_model() -> str:
@@ -91,13 +91,13 @@ def _encode_image(image_path: str) -> tuple[str, str]:
 
 
 def _estimate_cost(model: str, b64_data: str, output_text: str) -> float | None:
-    """Rough cost estimate in USD for Gemini 2.5 Flash pricing."""
-    if "gemini-2.5-flash" in model:
+    """Rough cost estimate in USD at OpenRouter's Gemini 3.8 Flash prices (read 7 Dec 2026)."""
+    if "gemini-3.8-flash" in model:
         image_tokens = len(b64_data) / 750
         prompt_tokens = len(JAWI_EXTRACTION_PROMPT) / 4
         input_tokens = image_tokens + prompt_tokens
         output_tokens = len(output_text) / 4
-        cost = (input_tokens / 1_000_000) * 0.15 + (output_tokens / 1_000_000) * 0.60
+        cost = (input_tokens / 1_000_000) * 0.825 + (output_tokens / 1_000_000) * 4.125
         return round(cost, 6)
     return None
 

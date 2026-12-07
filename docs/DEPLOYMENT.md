@@ -28,7 +28,7 @@ SUPABASE_STORAGE_BUCKET=manuscripts
 
 OPENROUTER_API_KEY=
 OPENROUTER_MODEL=
-OPENROUTER_ALLOWED_MODELS=google/gemini-2.5-flash
+OPENROUTER_ALLOWED_MODELS=google/gemini-3.8-flash
 OPENROUTER_VISION_MODEL=
 LLM_PROVIDER=openrouter
 ALLOW_EXTERNAL_MANUSCRIPT_API=false
@@ -65,9 +65,9 @@ These variables are read by the code today. A variable that is set but empty cou
 | `OPENROUTER_API_KEY` | empty | Required for live LLM calls. Without it the API returns `503`. It never returns mock text in its place. |
 | `ALLOW_EXTERNAL_MANUSCRIPT_API` | `false` | Must be `true` before any manuscript data is sent to OpenRouter. This covers the translation, summary and knowledge agents (manuscript text) and `ocr_llm.py` (page images). With `false`, the API returns `503` and `ocr_llm.py` refuses to run, even when the key is set. |
 | `APP_MODE` | empty | Set to `demo_mock` to let the API serve mock output when live calls are not available, and to accept `"model": "mock"`. Mock runs report `mode: mock`. |
-| `OPENROUTER_ALLOWED_MODELS` | `google/gemini-2.5-flash` | Comma-separated model IDs an API client may request. Any other model is rejected with `400`. The frontend model list is built from this value. |
-| `OPENROUTER_MODEL` | `google/gemini-2.5-flash` | Model used by the CLI, and by the API when the request names no model. For the API it must also be on the allowlist. |
-| `OPENROUTER_VISION_MODEL` | `google/gemini-2.5-flash` | Vision model used only by the `ocr_llm.py` OCR baseline. |
+| `OPENROUTER_ALLOWED_MODELS` | `google/gemini-3.8-flash` | Comma-separated model IDs an API client may request. Any other model is rejected with `400`. The frontend model list is built from this value. |
+| `OPENROUTER_MODEL` | `google/gemini-3.8-flash` | Model used by the CLI, and by the API when the request names no model. For the API it must also be on the allowlist. |
+| `OPENROUTER_VISION_MODEL` | `google/gemini-3.8-flash` | Vision model used only by the `ocr_llm.py` OCR baseline. |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:5173,http://localhost:8000` | Comma-separated browser origins allowed to call the API. |
 | `MAX_TEXT_CHARS` | `50000` | Longest `jawi_text` accepted by `POST /api/pipeline/run`. Longer text is rejected with `413`. |
 | `TESSERACT_CMD` | empty | Full path to the Tesseract executable. When empty, `tesseract` is looked up on PATH. |
