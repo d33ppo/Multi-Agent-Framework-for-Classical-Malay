@@ -369,5 +369,30 @@ class RunLookupTests(UploadTestCase):
         self.assertEqual(self.client.get(f"/api/runs/{second['run_id']}").json()["status"], second["status"])
 
 
+class FrontendUploadTests(UploadTestCase):
+    """The static page can upload a scan and show every stage an upload run reports."""
+
+    def test_page_has_an_upload_control_that_uses_the_upload_route(self):
+        page = self.client.get("/")
+        self.assertEqual(page.status_code, 200)
+        html = page.text
+        self.assertIn('id="fileInput" type="file"', html)
+        self.assertIn("fetch('/api/documents'", html)
+        self.assertIn("fetch(job.events_url)", html)  # follows the run through its event stream
+
+    def test_page_has_a_row_for_every_stage_an_upload_run_reports(self):
+        self.write_fixture("article_1.txt", PAGE_1)
+        self.write_fixture("article_2.txt", PAGE_2)
+        run = self.finished_run(self.upload(make_pdf(2)))
+        events = self.stream(f"/api/runs/{run['run_id']}/events")
+        agents = {event["agent"] for event in events if event["type"] in ("agent_start", "agent_done", "agent_skipped")}
+        self.assertIn("ocr", agents)
+
+        html = self.client.get("/").text
+        for agent in agents:
+            self.assertIn(f'id="step-{agent}"', html, f"no pipeline log row for stage {agent!r}")
+        self.assertIn('id="card-ocr"', html)  # the OCR text has its own result card
+
+
 if __name__ == "__main__":
     unittest.main()

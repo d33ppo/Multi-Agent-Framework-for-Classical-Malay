@@ -73,8 +73,32 @@
     <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 mb-2">
       <h2 class="text-sm font-semibold text-slate-600 uppercase tracking-wide mb-4 flex items-center gap-2">
         <span class="w-6 h-6 rounded-full bg-slate-600 text-white flex items-center justify-center text-xs font-bold">1</span>
-        Input — OCR Jawi Text
+        Input
       </h2>
+
+      <!-- Input mode: a scanned page (full pipeline with OCR) or Jawi text (agents only) -->
+      <div class="flex gap-2 mb-4" role="tablist">
+        <button id="tab-upload" type="button" role="tab" onclick="setMode('upload')"
+          class="mode-tab text-sm font-medium px-4 py-1.5 rounded-lg border">Upload scan (PDF / image)</button>
+        <button id="tab-text" type="button" role="tab" onclick="setMode('text')"
+          class="mode-tab text-sm font-medium px-4 py-1.5 rounded-lg border">Paste Jawi text</button>
+      </div>
+
+      <div id="panel-upload">
+        <label id="dropZone" for="fileInput"
+          class="block border-2 border-dashed border-slate-300 rounded-xl p-8 text-center cursor-pointer bg-slate-50 hover:bg-blue-50 hover:border-blue-400 transition-colors">
+          <input id="fileInput" type="file" class="sr-only"
+            accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" />
+          <svg class="w-8 h-8 mx-auto text-slate-400 mb-2" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
+          </svg>
+          <p class="text-sm font-medium text-slate-700">Choose or drop a scanned Majalah Qalam article</p>
+          <p class="text-xs text-slate-500 mt-1">PDF, PNG or JPEG. Pages are read in order as one article.</p>
+          <p id="fileName" class="hidden text-sm font-semibold text-blue-700 mt-3"></p>
+        </label>
+      </div>
+
+      <div id="panel-text" class="hidden">
       <textarea id="jawiInput" rows="7"
         class="jawi w-full border border-slate-200 rounded-xl p-4 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-y"
         placeholder="Tampalkan teks Jawi di sini…"
@@ -85,6 +109,7 @@
 دالم باندر تاءيڤيڠ ڤادا ١
 هاريبولن جولاي تاهون مسيحي
 ١٨٩٦</textarea>
+      </div>
 
       <div class="flex flex-wrap items-center gap-4 mt-5">
         <div class="flex items-center gap-2 flex-wrap">
@@ -123,6 +148,27 @@
       </h2>
 
       <div class="space-y-1.5">
+
+        <!-- Upload runs only: page rendering and OCR come before the agents -->
+        <div id="step-render" class="upload-only hidden agent-row flex items-center gap-3 py-2 px-3 rounded-lg bg-slate-50">
+          <div class="agent-icon w-5 h-5 flex-shrink-0 flex items-center justify-center">
+            <div class="w-4 h-4 rounded-full border-2 border-slate-300"></div>
+          </div>
+          <span class="text-xs text-slate-400 w-4 flex-shrink-0">·</span>
+          <span class="text-sm font-medium text-slate-700 flex-1">Page Rendering</span>
+          <span class="text-xs text-slate-400 hidden sm:block" id="render-tag">PDF → page images</span>
+          <span class="agent-duration text-xs font-mono text-slate-400 w-12 text-right"></span>
+        </div>
+
+        <div id="step-ocr" class="upload-only hidden agent-row flex items-center gap-3 py-2 px-3 rounded-lg bg-slate-50">
+          <div class="agent-icon w-5 h-5 flex-shrink-0 flex items-center justify-center">
+            <div class="w-4 h-4 rounded-full border-2 border-slate-300"></div>
+          </div>
+          <span class="text-xs text-slate-400 w-4 flex-shrink-0">·</span>
+          <span class="text-sm font-medium text-slate-700 flex-1">OCR</span>
+          <span class="text-xs text-slate-400 hidden sm:block" id="ocr-tag">Line detection + TrOCR</span>
+          <span class="agent-duration text-xs font-mono text-slate-400 w-12 text-right"></span>
+        </div>
 
         <!-- Orchestrator row -->
         <div id="step-orchestrator"
@@ -205,6 +251,20 @@
 
       <div class="stage-line"></div>
 
+      <!-- OCR output (upload runs only). The saved OCR text is never changed by later stages. -->
+      <div id="card-ocr" class="hidden fade-in bg-white rounded-2xl shadow-sm border border-slate-200 p-6 mb-0" style="border-left: 4px solid #475569;">
+        <h3 class="text-sm font-semibold text-slate-600 uppercase tracking-wide mb-3 flex items-center gap-2">
+          <span class="w-6 h-6 rounded-full bg-slate-600 text-white flex items-center justify-center text-xs font-bold flex-shrink-0">1</span>
+          OCR Output
+          <span class="text-xs text-slate-400 font-normal normal-case ml-1">Scanned page → Jawi text</span>
+        </h3>
+        <p id="ocrMeta" class="text-xs text-slate-500 mb-3"></p>
+        <pre id="ocrText" class="jawi text-slate-700 whitespace-pre-wrap bg-slate-50 rounded-xl p-4 max-h-96 overflow-y-auto" style="font-size: 1.15rem; line-height: 2.1;"></pre>
+        <p class="text-xs text-slate-400 mt-2">TrOCR confidence is not calibrated yet. Treat it as a hint for the reviewer, not as accuracy.</p>
+      </div>
+
+      <div id="line-ocr" class="hidden stage-line"></div>
+
       <!-- Romanisation -->
       <div id="card-romanisation" class="hidden fade-in bg-white rounded-2xl shadow-sm border border-slate-200 p-6 mb-0" style="border-left: 4px solid #3b82f6;">
         <h3 class="text-sm font-semibold text-slate-600 uppercase tracking-wide mb-3 flex items-center gap-2">
@@ -263,6 +323,7 @@
 
       <!-- Metadata bar -->
       <div id="metaBar" class="hidden bg-slate-100 border border-slate-200 rounded-xl px-5 py-3 text-xs text-slate-500 flex flex-wrap gap-x-6 gap-y-1 mb-10">
+        <span id="metaRunWrap" class="hidden">Run: <strong id="metaRun" class="text-slate-700"></strong></span>
         <span>Model: <strong id="metaModel" class="text-slate-700"></strong></span>
         <span>Mode: <strong id="metaMode" class="text-slate-700"></strong></span>
         <span>Processing time: <strong id="metaTime" class="text-slate-700"></strong></span>
@@ -385,10 +446,16 @@
             row.title = `Incomplete — passed through last valid output. ${event.error || ''}`;
           }
         }
-        revealResult(event.agent, event.result);
+        if (event.agent === 'ocr') renderOcr(event);
+        else if (event.agent === 'render') setRenderTag(event);
+        else revealResult(event.agent, event.result);
 
       } else if (event.type === 'agent_skipped') {
         setAgentStatus(event.agent, 'skipped');
+        if (event.reason) {
+          const row = document.getElementById(`step-${event.agent}`);
+          if (row) row.title = event.reason;
+        }
 
       } else if (event.type === 'agreement_gate_done') {
         handleAgreementGate(event);
@@ -397,13 +464,26 @@
         renderOutputChecks(event);
 
       } else if (event.type === 'pipeline_done') {
-        document.getElementById('totalTime').textContent = event.total_duration + 's';
+        pipelineDone = true;
+        // Upload runs carry the run status (completed / needs_review / failed) and any error.
+        if (event.status) {
+          const label = RUN_STATUS_LABELS[event.status] || event.status;
+          document.getElementById('metaRun').textContent = `${label} · ${event.run_id}`;
+          document.getElementById('metaRunWrap').classList.remove('hidden');
+        }
+        if (event.error) {
+          showError(`The run failed: ${event.error}`);
+          markRunningAsError();
+        }
+        document.getElementById('totalTime').textContent =
+          event.total_duration != null ? event.total_duration + 's' : '—';
         document.getElementById('logModel').textContent  = event.model;
         document.getElementById('logMode').textContent   = event.mode === 'live' ? '🟢 live' : '🟡 mock';
         document.getElementById('pipelineSummary').classList.remove('hidden');
         document.getElementById('metaModel').textContent = event.model;
         document.getElementById('metaMode').textContent  = event.mode === 'live' ? '🟢 live' : '🟡 mock';
-        document.getElementById('metaTime').textContent  = event.total_duration + 's';
+        document.getElementById('metaTime').textContent  =
+          event.total_duration != null ? event.total_duration + 's' : '—';
         const prov = event.provenance || {};
         const temps = Object.values(prov.temperature || {});
         document.getElementById('metaTemperature').textContent =
@@ -414,11 +494,45 @@
 
       } else if (event.type === 'error') {
         showError(event.message);
-        ['romanisation', 'translation', 'summary', 'knowledge'].forEach(id => {
-          const row = document.getElementById(`step-${id}`);
-          if (row && row.classList.contains('bg-blue-50')) setAgentStatus(id, 'error');
-        });
+        markRunningAsError();
       }
+    }
+
+    function markRunningAsError() {
+      ['render', 'ocr', 'romanisation', 'translation', 'summary', 'knowledge'].forEach(id => {
+        const row = document.getElementById(`step-${id}`);
+        if (row && row.classList.contains('bg-blue-50')) setAgentStatus(id, 'error');
+      });
+    }
+
+    // ── Upload runs: rendering and OCR ────────────────────────────
+    const RUN_STATUS_LABELS = {
+      completed:    '✅ completed',
+      needs_review: '⚠️ needs human review',
+      failed:       '❌ failed',
+    };
+
+    function setRenderTag(event) {
+      const result = event.result || {};
+      const pages = result.pages != null ? `${result.pages} page(s)` : '';
+      const dpi = result.dpi ? ` at ${result.dpi} DPI` : '';
+      document.getElementById('render-tag').textContent = pages ? pages + dpi : 'PDF → page images';
+    }
+
+    function renderOcr(event) {
+      document.getElementById('results').classList.remove('hidden');
+      document.getElementById('card-ocr').classList.remove('hidden');
+      document.getElementById('line-ocr').classList.remove('hidden');
+      document.getElementById('ocrText').textContent = event.result || '(no text was recognised)';
+      const pages = event.pages || [];
+      const lines = pages.reduce((sum, page) => sum + (page.lines || 0), 0);
+      const parts = [`${pages.length} page(s)`, `${lines} line(s)`];
+      if (event.provider) parts.push(`provider ${event.provider}`);
+      if (event.mean_confidence != null) parts.push(`mean confidence ${(event.mean_confidence * 100).toFixed(1)}%`);
+      const failed = pages.filter(page => page.status !== 'completed').map(page => page.page);
+      if (failed.length) parts.push(`failed page(s): ${failed.join(', ')}`);
+      document.getElementById('ocrMeta').textContent = parts.join(' · ');
+      document.getElementById('ocr-tag').textContent = `${lines} line(s)`;
     }
 
     // ── Reveal result card ────────────────────────────────────────
@@ -434,11 +548,18 @@
 
     // ── Reset UI ──────────────────────────────────────────────────
     function resetUI() {
-      ['romanisation', 'translation', 'summary', 'knowledge'].forEach(id => {
+      pipelineDone = false;
+      ['render', 'ocr', 'romanisation', 'translation', 'summary', 'knowledge'].forEach(id => {
         setAgentStatus(id, 'waiting');
+        document.getElementById(`step-${id}`).removeAttribute('title');
         const card = document.getElementById(`card-${id}`);
         if (card) card.classList.add('hidden');
       });
+      document.querySelectorAll('.upload-only').forEach(el => el.classList.toggle('hidden', inputMode !== 'upload'));
+      document.getElementById('line-ocr').classList.add('hidden');
+      document.getElementById('render-tag').textContent = 'PDF → page images';
+      document.getElementById('ocr-tag').textContent = 'Line detection + TrOCR';
+      document.getElementById('metaRunWrap').classList.add('hidden');
 
       // Reset orchestrator row
       const orchRow = document.getElementById('step-orchestrator');
@@ -470,8 +591,119 @@
       document.getElementById('metaBar').classList.add('hidden');
     }
 
-    // ── Run pipeline (SSE streaming) ──────────────────────────────
+    // ── Input mode ────────────────────────────────────────────────
+    let inputMode = 'upload';
+    let pipelineDone = false;
+    let running = false;
+
+    function setMode(mode) {
+      if (running) return;
+      inputMode = mode;
+      document.getElementById('panel-upload').classList.toggle('hidden', mode !== 'upload');
+      document.getElementById('panel-text').classList.toggle('hidden', mode !== 'text');
+      ['upload', 'text'].forEach(name => {
+        const tab = document.getElementById(`tab-${name}`);
+        const active = name === mode;
+        tab.setAttribute('aria-selected', active ? 'true' : 'false');
+        tab.className = 'mode-tab text-sm font-medium px-4 py-1.5 rounded-lg border ' +
+          (active ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50');
+      });
+      hideError();
+    }
+
+    function selectedFile() {
+      return document.getElementById('fileInput').files[0] || null;
+    }
+
+    function showFileName() {
+      const file = selectedFile();
+      const label = document.getElementById('fileName');
+      label.textContent = file ? `${file.name} (${(file.size / 1024 / 1024).toFixed(1)} MB)` : '';
+      label.classList.toggle('hidden', !file);
+    }
+
+    // ── Shared SSE reader for both routes ─────────────────────────
+    async function readEventStream(res) {
+      const reader  = res.body.getReader();
+      const decoder = new TextDecoder();
+      let   buffer  = '';
+      const handle = part => {
+        const line = part.trim();
+        if (!line.startsWith('data: ')) return;  // keep-alive comments start with ':'
+        try { handleSSEEvent(JSON.parse(line.slice(6))); } catch (_) {}
+      };
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const parts = buffer.split('\n\n');
+        buffer = parts.pop();
+        parts.forEach(handle);
+      }
+      handle(buffer);
+    }
+
+    async function errorDetail(res) {
+      const data = await res.json().catch(() => ({}));
+      return data.detail || `HTTP ${res.status}`;
+    }
+
+    function startRun() {
+      running = true;
+      setLoading(true);
+      hideError();
+      resetUI();
+      document.getElementById('pipelineLog').classList.remove('hidden');
+    }
+
+    function endRun() {
+      running = false;
+      setLoading(false);
+    }
+
     async function runPipeline() {
+      if (running) return;
+      if (inputMode === 'upload') return runUpload();
+      return runText();
+    }
+
+    // ── Upload a scan: POST /api/documents, then follow /api/runs/{id}/events ──
+    async function runUpload() {
+      const file  = selectedFile();
+      const model = document.getElementById('modelSelect').value;
+      if (!file) { showError('Choose a PDF, PNG or JPEG file first.'); return; }
+
+      startRun();
+      document.getElementById('orchestrator-label').textContent = 'Waiting for OCR…';
+      let runId = null;
+      try {
+        const form = new FormData();
+        form.append('file', file);
+        if (model) form.append('model', model);
+        const res = await fetch('/api/documents', { method: 'POST', body: form });
+        if (!res.ok) throw new Error(await errorDetail(res));
+        const job = await res.json();
+        runId = job.run_id;
+
+        const events = await fetch(job.events_url);
+        if (!events.ok) throw new Error(await errorDetail(events));
+        await readEventStream(events);
+        if (!pipelineDone) {
+          throw new Error(`The connection closed before the run finished. Run ID ${runId}: ` +
+                          `its status is at /api/runs/${runId}.`);
+        }
+      } catch (err) {
+        showError(err.message);
+        markRunningAsError();
+        // The server refused the upload (wrong type, too large, model not allowed): no run started.
+        if (!runId) document.getElementById('pipelineLog').classList.add('hidden');
+      } finally {
+        endRun();
+      }
+    }
+
+    // ── Paste Jawi text: POST /api/pipeline/run (SSE streaming) ───
+    async function runText() {
       const jawi  = document.getElementById('jawiInput').value.trim();
       const model = document.getElementById('modelSelect').value;
       if (!jawi) { showError('Please enter Jawi text first.'); return; }
@@ -480,47 +712,19 @@
         return;
       }
 
-      setLoading(true);
-      hideError();
-      resetUI();
-      document.getElementById('pipelineLog').classList.remove('hidden');
-
+      startRun();
       try {
         const res = await fetch('/api/pipeline/run', {
           method:  'POST',
           headers: { 'Content-Type': 'application/json' },
           body:    JSON.stringify({ jawi_text: jawi, model }),
         });
-
-        if (!res.ok) {
-          const data = await res.json().catch(() => ({}));
-          throw new Error(data.detail || `HTTP ${res.status}`);
-        }
-
-        const reader  = res.body.getReader();
-        const decoder = new TextDecoder();
-        let   buffer  = '';
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const parts = buffer.split('\n\n');
-          buffer = parts.pop();
-          for (const part of parts) {
-            const line = part.trim();
-            if (!line.startsWith('data: ')) continue;
-            try { handleSSEEvent(JSON.parse(line.slice(6))); } catch (_) {}
-          }
-        }
-        if (buffer.trim().startsWith('data: ')) {
-          try { handleSSEEvent(JSON.parse(buffer.trim().slice(6))); } catch (_) {}
-        }
-
+        if (!res.ok) throw new Error(await errorDetail(res));
+        await readEventStream(res);
       } catch (err) {
         showError(err.message);
       } finally {
-        setLoading(false);
+        endRun();
       }
     }
 
@@ -649,6 +853,25 @@
       } catch (_) { /* keep the "Server default" option */ }
     }
     loadConfig();
+    setMode('upload');
+
+    document.getElementById('fileInput').addEventListener('change', showFileName);
+    const dropZone = document.getElementById('dropZone');
+    ['dragenter', 'dragover'].forEach(name => dropZone.addEventListener(name, e => {
+      e.preventDefault();
+      dropZone.classList.add('bg-blue-50', 'border-blue-400');
+    }));
+    ['dragleave', 'drop'].forEach(name => dropZone.addEventListener(name, e => {
+      e.preventDefault();
+      dropZone.classList.remove('bg-blue-50', 'border-blue-400');
+    }));
+    // A file dropped outside the drop zone must not make the browser open it and leave the page.
+    ['dragover', 'drop'].forEach(name => window.addEventListener(name, e => e.preventDefault()));
+    dropZone.addEventListener('drop', e => {
+      if (running || !e.dataTransfer.files.length) return;
+      document.getElementById('fileInput').files = e.dataTransfer.files;
+      showFileName();
+    });
 
     document.addEventListener('keydown', e => {
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') runPipeline();
