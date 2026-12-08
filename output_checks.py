@@ -17,6 +17,9 @@ Checks:
     - length_ratio:   summary length is at most 40% of the translation
   Grounding (summary)
     - every number and every capitalised name in the summary appears in the translation
+  Entity sources (advisory, never counted)
+    - people, places and organisations whose names are not close to any word of the
+      romanised source are listed for the reviewer
 
 Lengths are characters after collapsing whitespace.
 """
@@ -55,6 +58,19 @@ keseluruhannya akhirnya kesimpulannya oleh sebab justeru selepas sebelum semasa 
 """.split())
 
 NAME_CONNECTORS = frozenset({"bin", "binti", "bte", "al", "van", "de"})
+
+# A capitalised first word that is this common in Malay (wordfreq Zipf scale) is taken as an
+# ordinary word in sentence position ("Walaupun", "Pertemuan"), unless the summary also
+# capitalises it in the middle of a sentence, which marks it as a name.
+COMMON_WORD_MIN_ZIPF = 4.0
+
+
+def _is_common_malay_word(word: str) -> bool:
+    try:
+        from wordfreq import zipf_frequency
+    except ImportError:  # pragma: no cover - wordfreq is in requirements.txt
+        return False
+    return zipf_frequency(word.lower(), "ms") >= COMMON_WORD_MIN_ZIPF
 
 _WORD = re.compile(r"[^\W\d_](?:[\w'’-]*\w)?")
 _NUMBER = re.compile(r"\d+(?:[.,:/]\d+)*")
@@ -186,11 +202,26 @@ def summary_numbers(summary: str) -> list[str]:
 def summary_names(summary: str) -> list[str]:
     """
     Capitalised names in the summary: runs of capitalised words, joined by connectors
-    such as "bin". A sentence-initial word is dropped from its run when it is a common
-    word (for example "Artikel" or "Menurut"), since only its position capitalises it.
+    such as "bin". A sentence-initial word is dropped from its run when only its position
+    capitalises it: a listed starter ("Artikel", "Menurut"), or a common Malay word
+    ("Walaupun") that the summary never capitalises in the middle of a sentence.
     """
+    sentences = split_sentences(summary)
+    mid_sentence_capitals = {
+        match.group().lower()
+        for sentence in sentences
+        for index, match in enumerate(_WORD.finditer(sentence))
+        if index and match.group()[0].isupper()
+    }
+
+    def positional(token: str) -> bool:
+        word = token.lower()
+        if word in SENTENCE_STARTERS:
+            return True
+        return word not in mid_sentence_capitals and _is_common_malay_word(word)
+
     names = []
-    for sentence in split_sentences(summary):
+    for sentence in sentences:
         matches = list(_WORD.finditer(sentence))
         run: list[str] = []
         previous_abbreviation = False
@@ -211,7 +242,7 @@ def summary_names(summary: str) -> list[str]:
             following = matches[index + 1].group() if index + 1 < len(matches) else ""
             if token[0].isupper():
                 starts_clause = index == 0 or gap.endswith(":")  # a capital after a colon is positional too
-                if not (starts_clause and token.lower() in SENTENCE_STARTERS):
+                if not (starts_clause and positional(token)):
                     run.append(token)
             elif run and token.lower() in NAME_CONNECTORS and following[:1].isupper():
                 run.append(token)
@@ -249,6 +280,73 @@ def check_grounding(summary: str, translation: str) -> dict[str, Any]:
     }
 
 
+# ── Entity sources (advisory) ────────────────────────────────────────
+
+ENTITY_KINDS = ("people", "places", "organizations")
+ENTITY_MATCH_MIN_RATIO = 0.70  # difflib similarity of a name word to its closest source word
+
+
+def _source_words(texts: list[str]) -> set[str]:
+    words = set()
+    for text in texts:
+        for token in _WORD.findall(text or ""):
+            token = token.lower()
+            words.add(token)
+            words.update(part for part in re.split(r"[-'’]", token) if part)
+    return words
+
+
+def _closest(word: str, candidates: set[str]) -> float:
+    from difflib import SequenceMatcher
+
+    return max((SequenceMatcher(None, word, other).ratio() for other in candidates), default=0.0)
+
+
+def check_entity_sources(knowledge: Any, sources: list[str]) -> dict[str, Any]:
+    """
+    Advisory: people, places and organisations whose name words are not close to any word of the
+    romanised source (Method B and Method A together). The translation and knowledge agents can
+    fill in a name the OCR garbled, which the summary grounding check cannot see.
+
+    Common Malay words ("Pulau", "Presiden") are skipped, since the agents modernise them.
+    On the 5 validation articles (C2, 8 Dec 2026) this listed 4 of 95 entities, all correct
+    foreign names that neither romanisation renders, so it is shown to the reviewer and never
+    counted as a flag or used for needs_review.
+    """
+    if not isinstance(knowledge, dict) or not any(_collapse(text) for text in sources):
+        return _skipped("No knowledge output or no romanised source.")
+    candidates = _source_words(sources)
+    checked, unverified = 0, []
+    for kind in ENTITY_KINDS:
+        for entity in knowledge.get(kind) or []:
+            if not isinstance(entity, str):
+                continue
+            parts = (part for token in _WORD.findall(entity.lower()) for part in re.split(r"[-'’]", token))
+            words = [
+                word for word in parts
+                if len(word) > 2 and word not in NAME_CONNECTORS and not _is_common_malay_word(word)
+            ]
+            if not words:
+                continue
+            checked += 1
+            if any(_closest(word, candidates) < ENTITY_MATCH_MIN_RATIO for word in words):
+                unverified.append(entity)
+    unverified = list(dict.fromkeys(unverified))
+    advisories = []
+    if unverified:
+        advisories.append(_flag(
+            "unverified_entities",
+            "Names not found in the romanised source. Check them against the scan.",
+            items=unverified,
+        ))
+    return {
+        "status": "advisory" if advisories else "passed",
+        "flags": [],  # never counted: see the docstring
+        "advisories": advisories,
+        "metrics": {"entities_checked": checked, "unverified": len(unverified)},
+    }
+
+
 # ── All checks ───────────────────────────────────────────────────────
 
 
@@ -256,10 +354,21 @@ def _skipped(reason: str) -> dict[str, Any]:
     return {"status": "skipped", "flags": [], "reason": reason}
 
 
-def run_output_checks(*, source: str, translation: str, summary: str, summary_skipped: bool = False) -> dict[str, Any]:
+def run_output_checks(
+    *,
+    source: str,
+    translation: str,
+    summary: str,
+    summary_skipped: bool = False,
+    knowledge: Any = None,
+    other_sources: tuple[str, ...] = (),
+) -> dict[str, Any]:
     """
-    Run every check. `source` is the text the translation agent received (the romanised text).
-    Returns {"translation": ..., "summary": ..., "grounding": ..., "flag_count", "needs_review"}.
+    Run every check. `source` is the text the translation agent received (the romanised text);
+    `other_sources` are further romanisations of the same Jawi (Method A) for the advisory
+    entity check, which runs only when `knowledge` is given.
+    Returns {"translation", "summary", "grounding", ["entity_sources"], "flag_count", "needs_review"}.
+    flag_count and needs_review count the first three only.
     """
     checks = {"translation": check_translation(translation, source)}
     if summary_skipped:
@@ -269,6 +378,8 @@ def run_output_checks(*, source: str, translation: str, summary: str, summary_sk
         checks["summary"] = check_summary(summary, translation)
         checks["grounding"] = check_grounding(summary, translation) if _collapse(summary) else _skipped("No summary.")
     flag_count = sum(len(stage["flags"]) for stage in checks.values())
+    if knowledge is not None:
+        checks["entity_sources"] = check_entity_sources(knowledge, [source, *other_sources])
     return {**checks, "flag_count": flag_count, "needs_review": flag_count > 0}
 
 
