@@ -55,6 +55,46 @@ DEFAULT_CONFIDENCE_THRESHOLD = 0.60  # UNCALIBRATED placeholder until task 3.6
 DEFAULT_BOX_PAD = 0.0  # detector boxes are cropped as detected unless OCR_BOX_PAD_X / OCR_BOX_PAD_Y are set
 
 
+EVALUATED_MODELS_FILE = OCR_TRAINING_DIR / "evaluated_models.json"
+TROCR_WEIGHTS_FILE = "model.safetensors"
+_hash_cache: dict[tuple, str] = {}
+_hash_lock = threading.Lock()
+
+
+def file_sha256(path: Path) -> str | None:
+    """SHA-256 of a file, cached by path, size and modification time (TrOCR weights are 1.5 GB)."""
+    import hashlib
+
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    key = (str(path.resolve()), stat.st_size, stat.st_mtime_ns)
+    with _hash_lock:
+        if key not in _hash_cache:
+            digest = hashlib.sha256()
+            with open(path, "rb") as handle:
+                for block in iter(lambda: handle.read(1 << 22), b""):
+                    digest.update(block)
+            _hash_cache[key] = digest.hexdigest()
+        return _hash_cache[key]
+
+
+def evaluated_models(path: Path = EVALUATED_MODELS_FILE) -> dict:
+    import json
+
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _relative(path: Path | None) -> str | None:
+    if path is None:
+        return None
+    try:
+        return path.resolve().relative_to(PROJECT_DIR.resolve()).as_posix()
+    except ValueError:
+        return str(path)
+
+
 def normalise_output(text: str) -> str:
     """NFC and collapsed whitespace, the same normalisation the reported CER used."""
     return " ".join(unicodedata.normalize("NFC", text).split())
@@ -268,6 +308,36 @@ class TrOCROCRProvider:
         self._detector = detector
         self._recogniser = recogniser
         self._lock = threading.Lock()
+
+    def model_info(self, reference: dict | None = None) -> dict:
+        """
+        Which OCR models this provider runs, with the SHA-256 of their weight files, compared with
+        the evaluated models in ocr_training/evaluated_models.json. `evaluated` is True only when
+        both hashes and the detector image size match; None when models were passed in (tests).
+        """
+        weights = self.model_path / TROCR_WEIGHTS_FILE if self.model_path else None
+        info = {
+            "trocr_path": _relative(self.model_path),
+            "trocr_sha256": file_sha256(weights) if weights else None,
+            "detector_path": _relative(self.detector_path),
+            "detector_sha256": file_sha256(self.detector_path),
+            "detector_imgsz": self.imgsz,
+            "num_beams": self.num_beams,
+        }
+        if info["trocr_sha256"] is None or info["detector_sha256"] is None:
+            return {**info, "evaluated": None, "mismatches": []}
+        reference = reference if reference is not None else evaluated_models()
+        mismatches = []
+        if info["trocr_sha256"] != reference["trocr"]["sha256"]:
+            mismatches.append(f"TrOCR weights at '{info['trocr_path']}' are not the evaluated "
+                              f"'{reference['trocr']['path']}'")
+        if info["detector_sha256"] != reference["detector"]["sha256"]:
+            mismatches.append(f"line detector '{info['detector_path']}' is not the evaluated "
+                              f"'{reference['detector']['path']}'")
+        if self.imgsz != reference["detector"]["imgsz"]:
+            mismatches.append(f"LINE_DETECTOR_IMGSZ is {self.imgsz}, the evaluated size is "
+                              f"{reference['detector']['imgsz']}")
+        return {**info, "evaluated": not mismatches, "mismatches": mismatches}
 
     def load(self, detector: bool = True) -> None:
         """Load the models now instead of on the first page. detector=False loads only TrOCR."""

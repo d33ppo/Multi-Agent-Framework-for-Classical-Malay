@@ -1,0 +1,14 @@
+{
+  "recorded": "2026-12-08",
+  "note": "SHA-256 of the local weight files configured as the evaluated OCR models (CLAUDE.md, ocr_training/README.md). Hashed on the laptop on 8 Dec 2026; no hash was recorded at evaluation time. models/trocr_v2/model.safetensors is dated 18 Nov 2026, after the line-level test result (16 Nov) and before the page-level evaluation with the 200-epoch detector (19 Nov). The weights stay local; only their hashes are here.",
+  "trocr": {
+    "path": "models/trocr_v2",
+    "weights_file": "model.safetensors",
+    "sha256": "fb131a65f71600705072dfc434217c8b82f10f1827621be66c5de79ae4faf56c"
+  },
+  "detector": {
+    "path": "models/yolo/qalam_lines_v2_e200.pt",
+    "sha256": "e54eb8a493aa0f99ec2797f0f389d2116fd2a72b05938feac00360a94b69d4b8",
+    "imgsz": 1280
+  }
+}
