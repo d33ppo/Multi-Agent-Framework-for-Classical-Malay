@@ -104,6 +104,8 @@ Run the backend as a single process (the default for `python run_server.py` and 
 
 **Fixture provider file names.** For an upload named `1950_07_002.pdf`, page 1 is read from `1950_07_002_1.txt` (or `1950_07_002_p1.txt`), page 2 from `1950_07_002_2.txt`, and so on. A one-page upload such as `1950_07_002_1.png` may also use `1950_07_002_1.txt`. Each non-empty line of the file becomes one OCR line.
 
+**Trying an upload from the browser.** Start the backend, open http://localhost:8000, keep the "Upload scan (PDF / image)" tab, choose or drop a file and press Run Pipeline. The page follows the run's event stream and shows page rendering, the OCR text with its mean confidence, the agents, the output checks and the run status (`completed`, `needs_review` or `failed`) with the run ID. A one-page article takes about 2 to 3 minutes on the laptop GPU. The "Paste Jawi text" tab runs only the agents on pasted text.
+
 **Trying an upload from the command line.**
 
 ```bash
