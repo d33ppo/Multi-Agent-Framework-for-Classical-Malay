@@ -70,9 +70,9 @@ def plan_agents(jawi_text: str) -> dict[str, Any]:
     word_count = len(jawi_text.split())
     skip_summary = word_count < SHORT_TEXT_THRESHOLD
     if skip_summary:
-        label = f"Short snippet ({word_count} words) — skipping summary agent"
+        label = f"Short snippet ({word_count} words): skipping summary agent"
     else:
-        label = f"Full article ({word_count} words) — running all 4 agents"
+        label = f"Full article ({word_count} words): running all 4 agents"
     return {"label": label, "skip_summary": skip_summary, "word_count": word_count}
 
 

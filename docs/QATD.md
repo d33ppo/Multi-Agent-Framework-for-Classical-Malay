@@ -259,6 +259,7 @@ Effect on reporting: `ungrounded_rate` in the thesis is computed with the amende
 | UX-03 | Compare original and processed text | User can view OCR, romanisation, translation, summary, and knowledge output. |  |
 | UX-04 | Submit review | User can approve or correct output. |  |
 | UX-05 | Demo flow | Supervisor/evaluator can follow the system from upload to final output. |  |
+| UX-06 | Reader view and technical details | The page opens in the reader view: Malay labels, a "Status semakan" card with one Malay sentence per gate result, incomplete stage and output-check flag, names to verify, and highlighted unknown words; no flag codes, ratios or confidence values. "Butiran teknikal" shows them, and the choice is kept after a reload. A clean run shows "Selesai", a flagged one "Perlu disemak", a failed one "Gagal". |  |
 
 ## Acceptance Criteria
 

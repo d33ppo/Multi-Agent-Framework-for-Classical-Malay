@@ -347,6 +347,8 @@ A name is a run of capitalised words, joined by `bin`, `binti` and similar conne
 
 The result is stored per stage as `{status, flags, metrics}` (`status` is `passed`, `flagged` or `skipped`, and `advisory` for `entity_sources`; the summary checks are skipped when the orchestrator skips the summary), with `flag_count` and `needs_review`, which count `translation`, `summary` and `grounding` only. It is sent as an `output_checks_done` event, stored as `output_checks` on the run result, and shown in the frontend result view. `needs_review` makes `needs_human_review` true and, for upload runs, the run status `needs_review`.
 
+**How the frontend shows the checks (since 9 Dec 2026).** `frontend/index.html` has two views. The reader view, the default, is for librarians and other non-technical users: Malay labels, a "Status semakan" card that turns each gate result, incomplete stage and output-check flag into one plain Malay sentence, the `entity_sources` advisories as "Nama untuk disemak dengan imej asal", unknown Method B words (`⟦…⟧`) highlighted in the Romanisation text, and an "AI-assisted, check before quoting" note on the translation and summary. It shows no flag codes, ratios, thresholds or confidence values. The "Butiran teknikal" toggle (remembered in `localStorage`) adds them back: model choice, OCR confidence, agreement and coverage, the output-check card, per-stage timings and provenance. Both views read the same events; nothing is computed differently. The reader view does not hide that a run needs review: the badge and reasons come from the same gate, check and run-status values.
+
 ## Knowledge Extraction Output Validation
 
 Implemented in `knowledge_agent.py`. The model output is not trusted as is.

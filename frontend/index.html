@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Classical Malay Pipeline — Majalah Qalam</title>
+  <title>Classical Malay Pipeline: Majalah Qalam</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link
@@ -32,10 +32,15 @@
       margin-left: 19px;
     }
     .agent-row { transition: background-color 0.25s ease; }
+    /* Two views: the reader view (default) hides .tech-only; Butiran teknikal hides .reader-only. */
+    body.view-reader .tech-only { display: none !important; }
+    body.view-tech .reader-only { display: none !important; }
+    .unknown-word { background: #fef3c7; border-bottom: 2px solid #f59e0b; border-radius: 3px; padding: 0 2px; cursor: help; }
+    .unknown-word .jawi-inline { font-family: 'Scheherazade New', 'Amiri', serif; font-size: 1.15em; }
   </style>
 </head>
 
-<body class="bg-slate-50 min-h-screen">
+<body class="bg-slate-50 min-h-screen view-reader">
 
   <!-- Header -->
   <header class="text-white shadow-xl" style="background: linear-gradient(135deg,#0b2545 0%,#1a4a8a 60%,#2563eb 100%)">
@@ -50,18 +55,22 @@
         <div>
           <p class="text-blue-300 text-xs font-semibold tracking-widest uppercase mb-1">Final Year Project · NLP / AI</p>
           <h1 class="text-2xl font-bold leading-tight mb-2">Multi-Agent Framework for Classical Malay</h1>
-          <p class="text-blue-100 text-sm mb-4">Majalah Qalam (1950–1969) · Jawi Script Understanding &amp; Knowledge Extraction</p>
+          <p class="text-blue-100 text-sm mb-4">Majalah Qalam (1950–1969) · Membaca tulisan Jawi, romanisasi, terjemahan dan pengekstrakan maklumat</p>
           <div class="flex flex-wrap items-center gap-1.5 text-xs">
-            <span class="bg-white/15 rounded-full px-3 py-1">OCR Jawi</span>
+            <span class="bg-white/15 rounded-full px-3 py-1">Teks Jawi</span>
             <span class="text-blue-300">→</span>
-            <span class="bg-white/15 rounded-full px-3 py-1">Romanisation</span>
+            <span class="bg-white/15 rounded-full px-3 py-1">Rumi</span>
             <span class="text-blue-300">→</span>
-            <span class="bg-white/15 rounded-full px-3 py-1">Translation</span>
+            <span class="bg-white/15 rounded-full px-3 py-1">Terjemahan</span>
             <span class="text-blue-300">→</span>
-            <span class="bg-white/15 rounded-full px-3 py-1">Summary</span>
+            <span class="bg-white/15 rounded-full px-3 py-1">Ringkasan</span>
             <span class="text-blue-300">→</span>
-            <span class="bg-white/15 rounded-full px-3 py-1">Knowledge Extraction</span>
+            <span class="bg-white/15 rounded-full px-3 py-1">Maklumat penting</span>
           </div>
+          <label class="mt-4 inline-flex items-center gap-2 text-xs bg-white/10 hover:bg-white/20 rounded-full px-3 py-1.5 cursor-pointer select-none">
+            <input id="techToggle" type="checkbox" class="accent-blue-300" onchange="setView(this.checked)" />
+            Butiran teknikal (untuk penyemak dan pembangun)
+          </label>
         </div>
       </div>
     </div>
@@ -79,9 +88,9 @@
       <!-- Input mode: a scanned page (full pipeline with OCR) or Jawi text (agents only) -->
       <div class="flex gap-2 mb-4" role="tablist">
         <button id="tab-upload" type="button" role="tab" onclick="setMode('upload')"
-          class="mode-tab text-sm font-medium px-4 py-1.5 rounded-lg border">Upload scan (PDF / image)</button>
+          class="mode-tab text-sm font-medium px-4 py-1.5 rounded-lg border">Muat naik imbasan (PDF / imej)</button>
         <button id="tab-text" type="button" role="tab" onclick="setMode('text')"
-          class="mode-tab text-sm font-medium px-4 py-1.5 rounded-lg border">Paste Jawi text</button>
+          class="mode-tab text-sm font-medium px-4 py-1.5 rounded-lg border">Tampal teks Jawi</button>
       </div>
 
       <div id="panel-upload">
@@ -92,8 +101,8 @@
           <svg class="w-8 h-8 mx-auto text-slate-400 mb-2" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
           </svg>
-          <p class="text-sm font-medium text-slate-700">Choose or drop a scanned Majalah Qalam article</p>
-          <p class="text-xs text-slate-500 mt-1">PDF, PNG or JPEG. Pages are read in order as one article.</p>
+          <p class="text-sm font-medium text-slate-700">Pilih atau seret imbasan artikel Majalah Qalam ke sini</p>
+          <p class="text-xs text-slate-500 mt-1">PDF, PNG atau JPEG. Halaman dibaca mengikut urutan sebagai satu artikel.</p>
           <p id="fileName" class="hidden text-sm font-semibold text-blue-700 mt-3"></p>
         </label>
       </div>
@@ -112,7 +121,7 @@
       </div>
 
       <div class="flex flex-wrap items-center gap-4 mt-5">
-        <div class="flex items-center gap-2 flex-wrap">
+        <div class="tech-only flex items-center gap-2 flex-wrap">
           <label for="modelSelect" class="text-sm text-slate-600 font-medium">Model:</label>
           <select id="modelSelect"
             class="border border-slate-200 rounded-lg px-3 py-1.5 text-sm text-slate-700 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
@@ -128,14 +137,14 @@
           <svg id="iconSpin" class="w-4 h-4 spin hidden" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
           </svg>
-          <span id="btnLabel">Run Pipeline</span>
+          <span id="btnLabel">Jalankan</span>
         </button>
       </div>
     </div>
 
     <!-- Error box -->
     <div id="errorBox" class="hidden bg-red-50 border border-red-200 text-red-700 rounded-xl px-5 py-3 text-sm mb-4">
-      <strong>Error:</strong> <span id="errorMsg"></span>
+      <strong>Ralat:</strong> <span id="errorMsg"></span>
     </div>
 
     <!-- ── Pipeline Execution Log ─────────────────────────────── -->
@@ -144,7 +153,7 @@
         <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/>
         </svg>
-        Pipeline Execution
+        Kemajuan proses
       </h2>
 
       <div class="space-y-1.5">
@@ -155,9 +164,9 @@
             <div class="w-4 h-4 rounded-full border-2 border-slate-300"></div>
           </div>
           <span class="text-xs text-slate-400 w-4 flex-shrink-0">·</span>
-          <span class="text-sm font-medium text-slate-700 flex-1">Page Rendering</span>
-          <span class="text-xs text-slate-400 hidden sm:block" id="render-tag">PDF → page images</span>
-          <span class="agent-duration text-xs font-mono text-slate-400 w-12 text-right"></span>
+          <span class="text-sm font-medium text-slate-700 flex-1">Menyediakan imej halaman</span>
+          <span class="tech-only text-xs text-slate-400 hidden sm:block" id="render-tag">PDF → page images</span>
+          <span class="tech-only agent-duration text-xs font-mono text-slate-400 w-12 text-right"></span>
         </div>
 
         <div id="step-ocr" class="upload-only hidden agent-row flex items-center gap-3 py-2 px-3 rounded-lg bg-slate-50">
@@ -165,14 +174,14 @@
             <div class="w-4 h-4 rounded-full border-2 border-slate-300"></div>
           </div>
           <span class="text-xs text-slate-400 w-4 flex-shrink-0">·</span>
-          <span class="text-sm font-medium text-slate-700 flex-1">OCR</span>
-          <span class="text-xs text-slate-400 hidden sm:block" id="ocr-tag">Line detection + TrOCR</span>
-          <span class="agent-duration text-xs font-mono text-slate-400 w-12 text-right"></span>
+          <span class="text-sm font-medium text-slate-700 flex-1">Membaca tulisan Jawi (OCR)</span>
+          <span class="tech-only text-xs text-slate-400 hidden sm:block" id="ocr-tag">Line detection + TrOCR</span>
+          <span class="tech-only agent-duration text-xs font-mono text-slate-400 w-12 text-right"></span>
         </div>
 
         <!-- Orchestrator row -->
         <div id="step-orchestrator"
-          class="agent-row flex items-center gap-3 py-2 px-3 rounded-lg bg-slate-50 border border-slate-100">
+          class="tech-only agent-row flex items-center gap-3 py-2 px-3 rounded-lg bg-slate-50 border border-slate-100">
           <div class="agent-icon w-5 h-5 flex-shrink-0 flex items-center justify-center">
             <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M8 9l4-4 4 4m0 6l-4 4-4-4"/>
@@ -189,9 +198,9 @@
             <div class="w-4 h-4 rounded-full border-2 border-slate-300"></div>
           </div>
           <span class="text-xs text-slate-400 w-4 flex-shrink-0">①</span>
-          <span class="text-sm font-medium text-slate-700 flex-1">Romanisation Agent</span>
-          <span class="text-xs text-slate-400 hidden sm:block">Jawi → Classical Rumi</span>
-          <span class="agent-duration text-xs font-mono text-slate-400 w-12 text-right"></span>
+          <span class="text-sm font-medium text-slate-700 flex-1">Menukar Jawi kepada Rumi</span>
+          <span class="tech-only text-xs text-slate-400 hidden sm:block">Romanisation Agent: Jawi → Classical Rumi</span>
+          <span class="tech-only agent-duration text-xs font-mono text-slate-400 w-12 text-right"></span>
         </div>
 
         <!-- Inter-Method Agreement Gate sub-row (hidden until agreement_gate_done fires) -->
@@ -199,8 +208,9 @@
           <div class="agent-icon w-4 h-4 flex-shrink-0 flex items-center justify-center">
             <div class="w-3 h-3 rounded-full border-2 border-slate-300"></div>
           </div>
-          <span class="text-xs text-slate-500 flex-1" id="quality-gate-label">Inter-Method Agreement Gate…</span>
-          <span id="quality-gate-duration" class="text-xs font-mono text-slate-400 w-12 text-right"></span>
+          <span class="reader-only text-xs text-slate-500 flex-1" id="quality-gate-plain">Membandingkan dua kaedah romanisasi…</span>
+          <span class="tech-only text-xs text-slate-500 flex-1" id="quality-gate-label">Inter-Method Agreement Gate…</span>
+          <span id="quality-gate-duration" class="tech-only text-xs font-mono text-slate-400 w-12 text-right"></span>
         </div>
 
         <!-- Translation row -->
@@ -209,9 +219,9 @@
             <div class="w-4 h-4 rounded-full border-2 border-slate-300"></div>
           </div>
           <span class="text-xs text-slate-400 w-4 flex-shrink-0">②</span>
-          <span class="text-sm font-medium text-slate-700 flex-1">Translation Agent</span>
-          <span class="text-xs text-slate-400 hidden sm:block">Classical → Modern Malay</span>
-          <span class="agent-duration text-xs font-mono text-slate-400 w-12 text-right"></span>
+          <span class="text-sm font-medium text-slate-700 flex-1">Menterjemah ke Bahasa Melayu moden</span>
+          <span class="tech-only text-xs text-slate-400 hidden sm:block">Translation Agent: Classical → Modern Malay</span>
+          <span class="tech-only agent-duration text-xs font-mono text-slate-400 w-12 text-right"></span>
         </div>
 
         <!-- Summary row -->
@@ -220,9 +230,9 @@
             <div class="w-4 h-4 rounded-full border-2 border-slate-300"></div>
           </div>
           <span class="text-xs text-slate-400 w-4 flex-shrink-0">③</span>
-          <span class="text-sm font-medium text-slate-700 flex-1">Summary Agent</span>
-          <span class="text-xs text-slate-400 hidden sm:block" id="summary-tag">Automatic summarisation</span>
-          <span class="agent-duration text-xs font-mono text-slate-400 w-12 text-right"></span>
+          <span class="text-sm font-medium text-slate-700 flex-1">Meringkaskan</span>
+          <span class="tech-only text-xs text-slate-400 hidden sm:block" id="summary-tag">Automatic summarisation</span>
+          <span class="tech-only agent-duration text-xs font-mono text-slate-400 w-12 text-right"></span>
         </div>
 
         <!-- Knowledge row -->
@@ -231,15 +241,15 @@
             <div class="w-4 h-4 rounded-full border-2 border-slate-300"></div>
           </div>
           <span class="text-xs text-slate-400 w-4 flex-shrink-0">④</span>
-          <span class="text-sm font-medium text-slate-700 flex-1">Knowledge Extraction</span>
-          <span class="text-xs text-slate-400 hidden sm:block" id="knowledge-tag">Structured entities &amp; facts</span>
-          <span class="agent-duration text-xs font-mono text-slate-400 w-12 text-right"></span>
+          <span class="text-sm font-medium text-slate-700 flex-1">Mengenal pasti nama, tempat dan tarikh</span>
+          <span class="tech-only text-xs text-slate-400 hidden sm:block" id="knowledge-tag">Structured entities &amp; facts</span>
+          <span class="tech-only agent-duration text-xs font-mono text-slate-400 w-12 text-right"></span>
         </div>
 
       </div>
 
       <!-- Pipeline summary -->
-      <div id="pipelineSummary" class="hidden mt-4 pt-4 border-t border-slate-100 text-xs text-slate-500 flex flex-wrap gap-x-6 gap-y-1">
+      <div id="pipelineSummary" class="tech-only hidden mt-4 pt-4 border-t border-slate-100 text-xs text-slate-500 flex flex-wrap gap-x-6 gap-y-1">
         <span>Total: <strong id="totalTime" class="text-slate-700"></strong></span>
         <span>Model: <strong id="logModel" class="text-slate-700"></strong></span>
         <span>Mode: <strong id="logMode" class="text-slate-700"></strong></span>
@@ -249,18 +259,33 @@
     <!-- ── Pipeline results ────────────────────────────────────── -->
     <div id="results" class="hidden">
 
+      <!-- Review status in plain Malay, for librarians. Built from the gate, the output checks and the run status. -->
+      <div id="card-review" class="hidden fade-in bg-white rounded-2xl shadow-sm border border-slate-200 p-6 mt-2">
+        <h3 class="text-sm font-semibold text-slate-600 uppercase tracking-wide mb-3 flex items-center gap-2">
+          Status semakan
+          <span id="reviewBadge" class="ml-auto text-xs font-semibold normal-case px-2 py-0.5 rounded-full"></span>
+        </h3>
+        <ul id="reviewReasons" class="space-y-1.5 text-sm text-slate-700"></ul>
+        <div id="reviewNames" class="hidden mt-4 bg-sky-50 rounded-xl p-3">
+          <p class="text-sm font-medium text-sky-900">Nama untuk disemak dengan imej asal</p>
+          <p class="text-xs text-sky-800 mb-2">Nama ini tidak dijumpai dalam teks Rumi. Mungkin betul, tetapi AI mungkin telah melengkapkan atau mengubahnya.</p>
+          <div id="reviewNameList" class="flex flex-wrap gap-1"></div>
+        </div>
+      </div>
+
       <div class="stage-line"></div>
 
       <!-- OCR output (upload runs only). The saved OCR text is never changed by later stages. -->
       <div id="card-ocr" class="hidden fade-in bg-white rounded-2xl shadow-sm border border-slate-200 p-6 mb-0" style="border-left: 4px solid #475569;">
         <h3 class="text-sm font-semibold text-slate-600 uppercase tracking-wide mb-3 flex items-center gap-2">
           <span class="w-6 h-6 rounded-full bg-slate-600 text-white flex items-center justify-center text-xs font-bold flex-shrink-0">1</span>
-          OCR Output
-          <span class="text-xs text-slate-400 font-normal normal-case ml-1">Scanned page → Jawi text</span>
+          Teks Jawi daripada imbasan
+          <span class="tech-only text-xs text-slate-400 font-normal normal-case ml-1">OCR output: scanned page → Jawi text</span>
         </h3>
-        <p id="ocrMeta" class="text-xs text-slate-500 mb-3"></p>
+        <p class="reader-only text-xs text-slate-500 mb-3">Teks asal yang dibaca oleh sistem. Peringkat seterusnya tidak mengubah teks ini. Nama orang dan tempat paling kerap tersilap baca, jadi bandingkan dengan imej asal.</p>
+        <p id="ocrMeta" class="tech-only text-xs text-slate-500 mb-3"></p>
         <pre id="ocrText" class="jawi text-slate-700 whitespace-pre-wrap bg-slate-50 rounded-xl p-4 max-h-96 overflow-y-auto" style="font-size: 1.15rem; line-height: 2.1;"></pre>
-        <p class="text-xs text-slate-400 mt-2">TrOCR confidence is not calibrated yet. Treat it as a hint for the reviewer, not as accuracy.</p>
+        <p class="tech-only text-xs text-slate-400 mt-2">TrOCR confidence is the model's own certainty, not accuracy, and the threshold is not calibrated yet. Measured accuracy: 8.68% matched-line CER on the 641 locked test lines.</p>
       </div>
 
       <div id="line-ocr" class="hidden stage-line"></div>
@@ -269,9 +294,10 @@
       <div id="card-romanisation" class="hidden fade-in bg-white rounded-2xl shadow-sm border border-slate-200 p-6 mb-0" style="border-left: 4px solid #3b82f6;">
         <h3 class="text-sm font-semibold text-slate-600 uppercase tracking-wide mb-3 flex items-center gap-2">
           <span class="w-6 h-6 rounded-full bg-blue-500 text-white flex items-center justify-center text-xs font-bold flex-shrink-0">2</span>
-          Romanisation
-          <span class="text-xs text-slate-400 font-normal normal-case ml-1">Jawi → Rumi (Classical Malay)</span>
+          Teks Rumi (ejaan asal)
+          <span class="tech-only text-xs text-slate-400 font-normal normal-case ml-1">Romanisation, Method B: Jawi → Rumi (Classical Malay)</span>
         </h3>
+        <p class="text-xs text-slate-500 mb-3">Huruf Jawi ditukar kepada huruf Rumi tanpa AI bahasa. Perkataan dan ejaan tahun 1950-an dikekalkan. Perkataan <span class="unknown-word">berwarna</span> tidak dijumpai dalam kamus dan dibiarkan dalam tulisan Jawi supaya tuan/puan boleh membacanya sendiri.</p>
         <pre id="romanizedText" class="text-slate-700 text-sm leading-relaxed whitespace-pre-wrap bg-blue-50 rounded-xl p-4 font-sans"></pre>
       </div>
 
@@ -281,9 +307,10 @@
       <div id="card-translation" class="hidden fade-in bg-white rounded-2xl shadow-sm border border-slate-200 p-6 mb-0" style="border-left: 4px solid #10b981; animation-delay: 0.05s;">
         <h3 class="text-sm font-semibold text-slate-600 uppercase tracking-wide mb-3 flex items-center gap-2">
           <span class="w-6 h-6 rounded-full bg-emerald-500 text-white flex items-center justify-center text-xs font-bold flex-shrink-0">3</span>
-          Modern Malay Translation
-          <span class="text-xs text-slate-400 font-normal normal-case ml-1">Classical → Modern Malay</span>
+          Terjemahan Bahasa Melayu moden
+          <span class="tech-only text-xs text-slate-400 font-normal normal-case ml-1">Translation Agent: Classical → Modern Malay (LLM)</span>
         </h3>
+        <p class="text-xs text-amber-800 bg-amber-50 rounded-lg px-3 py-2 mb-3">Terjemahan bantuan AI. Semak dengan teks Rumi dan imej asal sebelum dipetik: AI kadangkala mengubah nama atau mengisi perkataan yang tidak jelas.</p>
         <pre id="translationText" class="text-slate-700 text-sm leading-relaxed whitespace-pre-wrap bg-emerald-50 rounded-xl p-4 font-sans"></pre>
       </div>
 
@@ -293,9 +320,10 @@
       <div id="card-summary" class="hidden fade-in bg-white rounded-2xl shadow-sm border border-slate-200 p-6 mb-0" style="border-left: 4px solid #8b5cf6; animation-delay: 0.10s;">
         <h3 class="text-sm font-semibold text-slate-600 uppercase tracking-wide mb-3 flex items-center gap-2">
           <span class="w-6 h-6 rounded-full bg-violet-500 text-white flex items-center justify-center text-xs font-bold flex-shrink-0">4</span>
-          Summary
-          <span class="text-xs text-slate-400 font-normal normal-case ml-1">Automatic summarisation</span>
+          Ringkasan
+          <span class="tech-only text-xs text-slate-400 font-normal normal-case ml-1">Summary Agent (LLM)</span>
         </h3>
+        <p class="text-xs text-amber-800 bg-amber-50 rounded-lg px-3 py-2 mb-3">Ringkasan bantuan AI, dibuat daripada terjemahan di atas.</p>
         <p id="summaryText" class="text-slate-700 text-sm leading-relaxed bg-violet-50 rounded-xl p-4"></p>
       </div>
 
@@ -305,14 +333,14 @@
       <div id="card-knowledge" class="hidden fade-in bg-white rounded-2xl shadow-sm border border-slate-200 p-6 mb-6" style="border-left: 4px solid #f59e0b; animation-delay: 0.15s;">
         <h3 class="text-sm font-semibold text-slate-600 uppercase tracking-wide mb-4 flex items-center gap-2">
           <span class="w-6 h-6 rounded-full bg-amber-500 text-white flex items-center justify-center text-xs font-bold flex-shrink-0">5</span>
-          Knowledge Extraction
-          <span class="text-xs text-slate-400 font-normal normal-case ml-1">Structured entities &amp; facts</span>
+          Maklumat penting
+          <span class="tech-only text-xs text-slate-400 font-normal normal-case ml-1">Knowledge Extraction (LLM): structured entities &amp; facts</span>
         </h3>
         <div id="knowledgeGrid" class="grid grid-cols-2 md:grid-cols-3 gap-3"></div>
       </div>
 
       <!-- Output checks (flags only; they never stop the pipeline) -->
-      <div id="card-checks" class="hidden fade-in bg-white rounded-2xl shadow-sm border border-slate-200 p-6 mb-6" style="border-left: 4px solid #64748b;">
+      <div id="card-checks" class="tech-only hidden fade-in bg-white rounded-2xl shadow-sm border border-slate-200 p-6 mb-6" style="border-left: 4px solid #64748b;">
         <h3 class="text-sm font-semibold text-slate-600 uppercase tracking-wide mb-4 flex items-center gap-2">
           Output Checks
           <span class="text-xs text-slate-400 font-normal normal-case ml-1">FR06 translation · FR07 summary · grounding</span>
@@ -322,7 +350,7 @@
       </div>
 
       <!-- Metadata bar -->
-      <div id="metaBar" class="hidden bg-slate-100 border border-slate-200 rounded-xl px-5 py-3 text-xs text-slate-500 flex flex-wrap gap-x-6 gap-y-1 mb-10">
+      <div id="metaBar" class="tech-only hidden bg-slate-100 border border-slate-200 rounded-xl px-5 py-3 text-xs text-slate-500 flex flex-wrap gap-x-6 gap-y-1 mb-10">
         <span id="metaRunWrap" class="hidden">Run: <strong id="metaRun" class="text-slate-700"></strong></span>
         <span>Model: <strong id="metaModel" class="text-slate-700"></strong></span>
         <span>Mode: <strong id="metaMode" class="text-slate-700"></strong></span>
@@ -342,12 +370,12 @@
   <script>
     // ── Knowledge card config ─────────────────────────────────────
     const KW = {
-      people:        { label: 'People',        icon: '👤', bg: 'bg-blue-50',    badge: 'bg-blue-100 text-blue-800' },
-      places:        { label: 'Places',        icon: '📍', bg: 'bg-emerald-50', badge: 'bg-emerald-100 text-emerald-800' },
-      dates:         { label: 'Dates',         icon: '📅', bg: 'bg-yellow-50',  badge: 'bg-yellow-100 text-yellow-800' },
-      organizations: { label: 'Organizations', icon: '🏛️', bg: 'bg-purple-50',  badge: 'bg-purple-100 text-purple-800' },
-      themes:        { label: 'Themes',        icon: '🏷️', bg: 'bg-pink-50',    badge: 'bg-pink-100 text-pink-800' },
-      key_claims:    { label: 'Key Claims',    icon: '💡', bg: 'bg-orange-50',  badge: 'bg-orange-100 text-orange-800' },
+      people:        { label: 'Tokoh',         icon: '👤', bg: 'bg-blue-50',    badge: 'bg-blue-100 text-blue-800' },
+      places:        { label: 'Tempat',        icon: '📍', bg: 'bg-emerald-50', badge: 'bg-emerald-100 text-emerald-800' },
+      dates:         { label: 'Tarikh',        icon: '📅', bg: 'bg-yellow-50',  badge: 'bg-yellow-100 text-yellow-800' },
+      organizations: { label: 'Organisasi',    icon: '🏛️', bg: 'bg-purple-50',  badge: 'bg-purple-100 text-purple-800' },
+      themes:        { label: 'Tema',          icon: '🏷️', bg: 'bg-pink-50',    badge: 'bg-pink-100 text-pink-800' },
+      key_claims:    { label: 'Perkara utama', icon: '💡', bg: 'bg-orange-50',  badge: 'bg-orange-100 text-orange-800' },
     };
 
     // SVG snippets
@@ -377,7 +405,7 @@
       } else if (status === 'error') {
         iconEl.innerHTML = ICON_ERROR; durationEl.textContent = ''; row.classList.add('bg-red-50');
       } else if (status === 'skipped') {
-        iconEl.innerHTML = ICON_SKIPPED; durationEl.textContent = '—'; row.classList.add('bg-slate-50', 'opacity-40');
+        iconEl.innerHTML = ICON_SKIPPED; durationEl.textContent = '-'; row.classList.add('bg-slate-50', 'opacity-40');
       }
     }
 
@@ -418,13 +446,18 @@
       row.querySelector('.agent-icon').innerHTML = passed ? ICON_DONE : ICON_WARN;
       let label;
       if (event.status === 'skipped') {
-        label = 'Agreement gate skipped — a romanisation method failed; needs human review';
+        label = 'Agreement gate skipped: a romanisation method failed; needs human review';
       } else {
         const pct = (event.agreement * 100).toFixed(1);
         const cov = event.method_b_coverage != null ? `, dictionary coverage ${(event.method_b_coverage * 100).toFixed(1)}%` : '';
-        label = `Method A/B agreement ${pct}% (≥${Math.round(event.threshold * 100)}% required${cov}) — ${passed ? 'passed' : 'flagged for human review'}`;
+        label = `Method A/B agreement ${pct}% (at least ${Math.round(event.threshold * 100)}% required${cov}): ${passed ? 'passed' : 'flagged for human review'}`;
       }
       document.getElementById('quality-gate-label').textContent = label;
+      document.getElementById('quality-gate-plain').textContent = passed
+        ? 'Dua kaedah romanisasi sepadan'
+        : 'Dua kaedah romanisasi tidak sepadan sepenuhnya: perlu disemak';
+      review.gate = event.status;
+      renderReview();
     }
 
     // ── SSE dispatcher ────────────────────────────────────────────
@@ -443,8 +476,10 @@
             row.classList.remove('bg-green-50');
             row.classList.add('bg-amber-50');
             row.querySelector('.agent-icon').innerHTML = ICON_WARN;
-            row.title = `Incomplete — passed through last valid output. ${event.error || ''}`;
+            row.title = `Incomplete: passed through last valid output. ${event.error || ''}`;
           }
+          if (!review.incomplete.includes(event.agent)) review.incomplete.push(event.agent);
+          renderReview();
         }
         if (event.agent === 'ocr') renderOcr(event);
         else if (event.agent === 'render') setRenderTag(event);
@@ -467,29 +502,32 @@
         pipelineDone = true;
         // Upload runs carry the run status (completed / needs_review / failed) and any error.
         if (event.status) {
+          review.status = event.status;
           const label = RUN_STATUS_LABELS[event.status] || event.status;
           document.getElementById('metaRun').textContent = `${label} · ${event.run_id}`;
           document.getElementById('metaRunWrap').classList.remove('hidden');
         }
         if (event.error) {
-          showError(`The run failed: ${event.error}`);
+          showError(`Proses gagal: ${event.error}`);
           markRunningAsError();
         }
+        review.done = true;
+        renderReview();
         document.getElementById('totalTime').textContent =
-          event.total_duration != null ? event.total_duration + 's' : '—';
+          event.total_duration != null ? event.total_duration + 's' : '-';
         document.getElementById('logModel').textContent  = event.model;
         document.getElementById('logMode').textContent   = event.mode === 'live' ? '🟢 live' : '🟡 mock';
         document.getElementById('pipelineSummary').classList.remove('hidden');
         document.getElementById('metaModel').textContent = event.model;
         document.getElementById('metaMode').textContent  = event.mode === 'live' ? '🟢 live' : '🟡 mock';
         document.getElementById('metaTime').textContent  =
-          event.total_duration != null ? event.total_duration + 's' : '—';
+          event.total_duration != null ? event.total_duration + 's' : '-';
         const prov = event.provenance || {};
         const temps = Object.values(prov.temperature || {});
         document.getElementById('metaTemperature').textContent =
-          temps.length ? [...new Set(temps)].join(' / ') : '—';
+          temps.length ? [...new Set(temps)].join(' / ') : '-';
         document.getElementById('metaCommit').textContent =
-          prov.git_commit ? prov.git_commit.slice(0, 7) + (prov.git_dirty ? ' (modified)' : '') : '—';
+          prov.git_commit ? prov.git_commit.slice(0, 7) + (prov.git_dirty ? ' (modified)' : '') : '-';
         document.getElementById('metaBar').classList.remove('hidden');
 
       } else if (event.type === 'error') {
@@ -540,7 +578,7 @@
       document.getElementById('results').classList.remove('hidden');
       const card = document.getElementById(`card-${agent}`);
       if (card) card.classList.remove('hidden');
-      if (agent === 'romanisation')  document.getElementById('romanizedText').textContent   = result;
+      if (agent === 'romanisation')  renderRomanisation(result);
       if (agent === 'translation')   document.getElementById('translationText').textContent  = result;
       if (agent === 'summary')       document.getElementById('summaryText').textContent      = result;
       if (agent === 'knowledge')     renderKnowledge(result);
@@ -549,6 +587,9 @@
     // ── Reset UI ──────────────────────────────────────────────────
     function resetUI() {
       pipelineDone = false;
+      review = newReview();
+      document.getElementById('card-review').classList.add('hidden');
+      document.getElementById('quality-gate-plain').textContent = 'Membandingkan dua kaedah romanisasi…';
       ['render', 'ocr', 'romanisation', 'translation', 'summary', 'knowledge'].forEach(id => {
         setAgentStatus(id, 'waiting');
         document.getElementById(`step-${id}`).removeAttribute('title');
@@ -671,7 +712,7 @@
     async function runUpload() {
       const file  = selectedFile();
       const model = document.getElementById('modelSelect').value;
-      if (!file) { showError('Choose a PDF, PNG or JPEG file first.'); return; }
+      if (!file) { showError('Pilih fail PDF, PNG atau JPEG dahulu.'); return; }
 
       startRun();
       document.getElementById('orchestrator-label').textContent = 'Waiting for OCR…';
@@ -706,9 +747,9 @@
     async function runText() {
       const jawi  = document.getElementById('jawiInput').value.trim();
       const model = document.getElementById('modelSelect').value;
-      if (!jawi) { showError('Please enter Jawi text first.'); return; }
+      if (!jawi) { showError('Sila masukkan teks Jawi dahulu.'); return; }
       if (maxTextChars && jawi.length > maxTextChars) {
-        showError(`Text is too long (${jawi.length} characters). The limit is ${maxTextChars}.`);
+        showError(`Teks terlalu panjang (${jawi.length} aksara). Had maksimum ialah ${maxTextChars}.`);
         return;
       }
 
@@ -744,7 +785,7 @@
         card.appendChild(hdr);
         if (items.length === 0) {
           const e = document.createElement('p');
-          e.className = 'text-xs text-slate-400 italic'; e.textContent = 'None found';
+          e.className = 'text-xs text-slate-400 italic'; e.textContent = 'Tiada';
           card.appendChild(e);
         } else {
           const wrap = document.createElement('div');
@@ -771,6 +812,8 @@
     };
 
     function renderOutputChecks(checks) {
+      review.checks = checks;
+      renderReview();
       document.getElementById('results').classList.remove('hidden');
       document.getElementById('card-checks').classList.remove('hidden');
       const badge = document.getElementById('checksBadge');
@@ -825,12 +868,146 @@
       }
     }
 
+    // ── Reader view and technical details ─────────────────────────
+    // The reader view (default) is for librarians: plain Malay, no codes or ratios.
+    // "Butiran teknikal" shows the numbers for reviewers, developers and examiners.
+    function setView(tech) {
+      document.body.classList.toggle('view-tech', tech);
+      document.body.classList.toggle('view-reader', !tech);
+      document.getElementById('techToggle').checked = tech;
+      try { localStorage.setItem('qalam-view', tech ? 'tech' : 'reader'); } catch (_) {}
+    }
+
+    // ── Review status in plain Malay ──────────────────────────────
+    const STAGE_NAMES_MS = {
+      render: 'Menyediakan imej halaman', ocr: 'Membaca tulisan Jawi',
+      romanisation: 'Menukar Jawi kepada Rumi', translation: 'Terjemahan',
+      summary: 'Ringkasan', knowledge: 'Maklumat penting',
+    };
+    // One plain Malay sentence per flag code of output_checks.py.
+    const FLAG_TEXT_MS = {
+      translation: {
+        empty: () => 'Terjemahan kosong.',
+        language: () => 'Terjemahan mungkin bukan dalam bahasa Melayu.',
+        length_ratio: () => 'Terjemahan jauh lebih pendek atau lebih panjang daripada teks asal. Mungkin ada bahagian yang tertinggal atau ditambah.',
+      },
+      summary: {
+        empty: () => 'Ringkasan kosong.',
+        sentence_count: () => 'Ringkasan tidak mengikut panjang yang ditetapkan (3 hingga 5 ayat).',
+        length_ratio: () => 'Ringkasan agak panjang berbanding teks.',
+      },
+      grounding: {
+        ungrounded_names: flag => `Ringkasan menyebut nama yang tiada dalam terjemahan: ${(flag.items || []).join(', ')}.`,
+        ungrounded_numbers: flag => `Ringkasan menyebut nombor yang tiada dalam terjemahan: ${(flag.items || []).join(', ')}.`,
+      },
+    };
+
+    function newReview() {
+      return { gate: null, checks: null, status: null, incomplete: [], done: false };
+    }
+    let review = newReview();
+
+    function reviewReasons() {
+      const reasons = [];
+      if (review.gate === 'flagged') reasons.push('Dua kaedah membaca Jawi memberi hasil yang berbeza. Sila semak teks Rumi dengan imej asal.');
+      if (review.gate === 'skipped') reasons.push('Satu kaedah romanisasi gagal. Teks Rumi perlu disemak sepenuhnya.');
+      review.incomplete.forEach(stage => reasons.push(
+        `Peringkat "${STAGE_NAMES_MS[stage] || stage}" tidak dapat disiapkan. Hasil peringkat sebelumnya dipaparkan.`));
+      const checks = review.checks;
+      if (checks && checks.error) reasons.push('Semakan automatik tidak dapat dijalankan. Sila semak hasil secara manual.');
+      if (checks) {
+        Object.entries(FLAG_TEXT_MS).forEach(([stage, texts]) => {
+          ((checks[stage] || {}).flags || []).forEach(flag => {
+            const text = texts[flag.code];
+            reasons.push(text ? text(flag) : flag.message);
+          });
+        });
+      }
+      return reasons;
+    }
+
+    function renderReview() {
+      const card = document.getElementById('card-review');
+      document.getElementById('results').classList.remove('hidden');
+      card.classList.remove('hidden');
+
+      const reasons = reviewReasons();
+      const list = document.getElementById('reviewReasons');
+      list.innerHTML = '';
+      reasons.forEach(text => {
+        const li = document.createElement('li');
+        li.className = 'flex gap-2';
+        const icon = document.createElement('span');
+        icon.className = 'flex-shrink-0 mt-0.5';
+        icon.innerHTML = ICON_WARN;
+        const body = document.createElement('span');
+        body.textContent = text;
+        li.append(icon, body);
+        list.appendChild(li);
+      });
+
+      const failed = review.status === 'failed';
+      const needsReview = review.status === 'needs_review' || reasons.length > 0;
+      if (!reasons.length) {
+        const li = document.createElement('li');
+        li.className = 'text-slate-600';
+        li.textContent = !review.done ? 'Sedang diproses. Status akan dikemas kini apabila setiap peringkat selesai.'
+          : failed ? 'Proses gagal. Lihat mesej ralat di atas.'
+          : 'Tiada isu dikesan oleh semakan automatik. Nama orang, tempat dan tarikh tetap perlu disemak dengan imej asal sebelum dipetik.';
+        list.appendChild(li);
+      }
+
+      const badge = document.getElementById('reviewBadge');
+      const [text, colour] = failed ? ['Gagal', 'bg-red-100 text-red-800']
+        : needsReview ? ['Perlu disemak', 'bg-amber-100 text-amber-800']
+        : review.done ? ['Selesai', 'bg-green-100 text-green-800']
+        : ['Sedang diproses', 'bg-slate-100 text-slate-600'];
+      badge.textContent = text;
+      badge.className = `ml-auto text-xs font-semibold normal-case px-2 py-0.5 rounded-full ${colour}`;
+
+      // Advisory names from entity_sources: shown to the reader, never counted as a flag.
+      const names = [];
+      (((review.checks || {}).entity_sources || {}).advisories || []).forEach(note => names.push(...(note.items || [])));
+      const box = document.getElementById('reviewNames');
+      const nameList = document.getElementById('reviewNameList');
+      nameList.innerHTML = '';
+      names.forEach(name => {
+        const chip = document.createElement('span');
+        chip.className = 'text-xs px-2 py-0.5 rounded-full font-medium bg-sky-100 text-sky-900';
+        chip.textContent = name;
+        nameList.appendChild(chip);
+      });
+      box.classList.toggle('hidden', names.length === 0);
+    }
+
+    // ── Romanisation: words Method B did not know stay in Jawi between ⟦ ⟧ ──
+    function renderRomanisation(text) {
+      const target = document.getElementById('romanizedText');
+      target.innerHTML = '';
+      const pattern = /⟦([^⟧]*)⟧/g;
+      let last = 0, match;
+      while ((match = pattern.exec(text || '')) !== null) {
+        target.appendChild(document.createTextNode(text.slice(last, match.index)));
+        const word = document.createElement('span');
+        word.className = 'unknown-word';
+        word.title = 'Tidak dijumpai dalam kamus. Sila baca dengan imej asal.';
+        const jawi = document.createElement('span');
+        jawi.className = 'jawi-inline';
+        jawi.dir = 'rtl';
+        jawi.textContent = match[1];
+        word.appendChild(jawi);
+        target.appendChild(word);
+        last = pattern.lastIndex;
+      }
+      target.appendChild(document.createTextNode((text || '').slice(last)));
+    }
+
     // ── UI helpers ────────────────────────────────────────────────
     function setLoading(on) {
       document.getElementById('runBtn').disabled = on;
       document.getElementById('iconPlay').classList.toggle('hidden', on);
       document.getElementById('iconSpin').classList.toggle('hidden', !on);
-      document.getElementById('btnLabel').textContent = on ? 'Processing…' : 'Run Pipeline';
+      document.getElementById('btnLabel').textContent = on ? 'Sedang diproses…' : 'Jalankan';
     }
     function showError(msg) {
       document.getElementById('errorMsg').textContent = msg;
@@ -864,6 +1041,9 @@
     }
     loadConfig();
     setMode('upload');
+    let savedView = null;
+    try { savedView = localStorage.getItem('qalam-view'); } catch (_) {}
+    setView(savedView === 'tech');
 
     document.getElementById('fileInput').addEventListener('change', showFileName);
     const dropZone = document.getElementById('dropZone');
