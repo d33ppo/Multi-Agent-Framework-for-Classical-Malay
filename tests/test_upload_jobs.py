@@ -8,6 +8,7 @@ dictionary. Nothing touches the network or the real storage folder.
 
 import json
 import os
+import re
 import unittest
 from unittest import mock
 
@@ -392,6 +393,49 @@ class FrontendUploadTests(UploadTestCase):
         for agent in agents:
             self.assertIn(f'id="step-{agent}"', html, f"no pipeline log row for stage {agent!r}")
         self.assertIn('id="card-ocr"', html)  # the OCR text has its own result card
+
+
+
+class FrontendReaderViewTests(UploadTestCase):
+    """The page opens in a plain Malay reader view; technical details sit behind a toggle."""
+
+    def setUp(self):
+        super().setUp()
+        self.html = self.client.get("/").text
+
+    def test_page_opens_in_the_reader_view_with_a_technical_toggle(self):
+        self.assertIn('class="bg-slate-50 min-h-screen view-reader"', self.html)
+        self.assertIn('id="techToggle"', self.html)
+        self.assertIn("body.view-reader .tech-only { display: none !important; }", self.html)
+        self.assertIn('id="card-review"', self.html)
+
+    def test_codes_ratios_and_confidence_are_technical_only(self):
+        for element in ('id="card-checks" class="tech-only', 'id="metaBar" class="tech-only',
+                        'id="ocrMeta" class="tech-only', 'id="quality-gate-label">',
+                        'id="step-orchestrator"\n          class="tech-only'):
+            self.assertIn(element, self.html)
+        self.assertIn('<span class="tech-only text-xs text-slate-500 flex-1" id="quality-gate-label">', self.html)
+
+    def test_every_counted_flag_code_has_a_malay_sentence(self):
+        from output_checks import check_grounding, check_summary, check_translation
+
+        flags = {
+            "translation": check_translation("", "x")["flags"]
+            + check_translation("the and of to is in that", "x" * 500)["flags"],
+            "summary": check_summary("", "x")["flags"] + check_summary("Satu ayat sahaja di sini.", "x")["flags"],
+            "grounding": check_grounding("Ali pergi pada 1950.", "Tiada nama.")["flags"],
+        }
+        script = self.html.split("const FLAG_TEXT_MS = {", 1)[1].split("\n    };", 1)[0]
+        # Each stage's entries sit between its own "stage: {" line and the next stage's.
+        parts = re.split(r"\n      (\w+): \{", script)
+        blocks = dict(zip(parts[1::2], parts[2::2]))
+        for stage, stage_flags in flags.items():
+            block = blocks[stage]
+            for flag in stage_flags:
+                self.assertIn(f"{flag['code']}:", block, f"no Malay text for {stage} flag {flag['code']!r}")
+
+    def test_page_has_no_em_dash(self):
+        self.assertNotIn("\u2014", self.html)
 
 
 if __name__ == "__main__":
