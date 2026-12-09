@@ -767,6 +767,7 @@
       translation: 'Translation (FR06): Malay, length 0.5–2.0× source',
       summary:     'Summary (FR07): 3–5 sentences, ≤40% of translation',
       grounding:   'Grounding: numbers and names appear in the translation',
+      entity_sources: 'Names to verify against the scan (advisory, not counted)',
     };
 
     function renderOutputChecks(checks) {
@@ -791,12 +792,15 @@
         const result = checks[stage];
         if (!result) continue;
         const row = document.createElement('div');
-        const colour = result.status === 'flagged' ? 'bg-amber-50' : result.status === 'passed' ? 'bg-green-50' : 'bg-slate-50';
+        const colour = result.status === 'flagged' ? 'bg-amber-50'
+          : result.status === 'passed' ? 'bg-green-50'
+          : result.status === 'advisory' ? 'bg-sky-50' : 'bg-slate-50';
         row.className = `${colour} rounded-lg px-3 py-2`;
         const head = document.createElement('div');
         head.className = 'flex items-center gap-2';
         const icon = document.createElement('span');
-        icon.innerHTML = result.status === 'flagged' ? ICON_WARN : result.status === 'passed' ? ICON_DONE : ICON_SKIPPED;
+        icon.innerHTML = result.status === 'flagged' || result.status === 'advisory' ? ICON_WARN
+          : result.status === 'passed' ? ICON_DONE : ICON_SKIPPED;
         const name = document.createElement('span');
         name.className = 'text-slate-700 font-medium';
         name.textContent = label;
@@ -809,6 +813,12 @@
           const line = document.createElement('p');
           line.className = 'text-xs text-amber-800 mt-1 ml-6';
           line.textContent = flag.items ? `${flag.message} ${flag.items.join(', ')}` : flag.message;
+          row.appendChild(line);
+        });
+        (result.advisories || []).forEach(note => {
+          const line = document.createElement('p');
+          line.className = 'text-xs text-sky-800 mt-1 ml-6';
+          line.textContent = note.items ? `${note.message} ${note.items.join(', ')}` : note.message;
           row.appendChild(line);
         });
         list.appendChild(row);

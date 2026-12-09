@@ -171,8 +171,10 @@ def iter_agent_pipeline(
 
     summary = stages["summary"].output.strip() if "summary" in stages else ""
     translation = stages["translation"].output.strip()
+    method_a_text = romanisation.method_a.output if isinstance(romanisation.method_a.output, str) else ""
     checks = safe_output_checks(
         source=romanisation.text, translation=translation, summary=summary, summary_skipped=skip_summary,
+        knowledge=stages["knowledge"].output, other_sources=(method_a_text,),
     )
     yield {"type": "output_checks_done", **checks}
     yield {
