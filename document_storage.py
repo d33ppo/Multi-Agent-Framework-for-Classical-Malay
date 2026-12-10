@@ -28,6 +28,8 @@ class Storage(Protocol):
 
     def exists(self, key: str) -> bool: ...
 
+    def list(self, prefix: str) -> list[str]: ...
+
 
 class LocalStorage:
     """Files under one root folder. Keys are relative paths with forward slashes."""
@@ -57,3 +59,14 @@ class LocalStorage:
 
     def exists(self, key: str) -> bool:
         return self._path(key).is_file()
+
+    def list(self, prefix: str) -> list[str]:
+        """Keys of the stored files under a folder prefix such as "runs/", sorted."""
+        folder = self._path(prefix.rstrip("/") + "/x").parent
+        if not folder.is_dir():
+            return []
+        return sorted(
+            path.relative_to(self.root).as_posix()
+            for path in folder.rglob("*")
+            if path.is_file() and not path.name.endswith(".tmp")
+        )

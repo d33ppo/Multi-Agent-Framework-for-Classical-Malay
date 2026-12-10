@@ -76,6 +76,21 @@ def review_key(run_id: str, number: int) -> str:
     return f"runs/{run_id}/reviews/review_{number:04d}.json"
 
 
+def run_summary(record: dict[str, Any]) -> dict[str, Any]:
+    """The few fields the history list shows for one run."""
+    reviews = record.get("reviews") or []
+    latest = reviews[-1] if reviews else None
+    return {
+        "run_id": record["run_id"],
+        "file_name": record.get("file_name") or "",
+        "page_count": record.get("page_count"),
+        "status": record.get("status"),
+        "created_at": record.get("created_at"),
+        "finished_at": record.get("finished_at"),
+        "review": {key: latest[key] for key in ("decision", "reviewer", "created_at")} if latest else None,
+    }
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -244,6 +259,24 @@ class JobRunner:
             reviews.append(review)
         self._save(run)
         return copy.deepcopy(review)
+
+    def recent_runs(self, limit: int = 20) -> list[dict[str, Any]]:
+        """
+        The newest runs first, as short summaries for the history list: in-memory runs plus every
+        saved run record. A record that cannot be read is skipped, so one bad file never hides the rest.
+        """
+        with self._lock:
+            records = {run_id: run.to_dict() for run_id, run in self._runs.items()}
+        for key in self.storage.list("runs/"):
+            parts = key.split("/")
+            if len(parts) != 3 or parts[2] != "run.json" or parts[1] in records or not RUN_ID_PATTERN.match(parts[1]):
+                continue
+            try:
+                records[parts[1]] = json.loads(self.storage.load(key))["record"]
+            except (OSError, ValueError, KeyError):
+                logger.warning("Skipping unreadable run record %s", key)
+        newest = sorted(records.values(), key=lambda record: record.get("created_at") or "", reverse=True)
+        return [run_summary(record) for record in newest[:limit]]
 
     def get(self, run_id: str) -> Run | None:
         if not RUN_ID_PATTERN.match(run_id):
