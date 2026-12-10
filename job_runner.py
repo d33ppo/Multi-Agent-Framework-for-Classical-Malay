@@ -57,6 +57,11 @@ def document_key(document_id: str, file_type: str) -> str:
     return f"documents/{document_id}/original.{file_type}"
 
 
+def page_image_key(document_id: str, page_number: int) -> str:
+    """The stored PNG of one rendered page, numbered from 1. OCR reads this image."""
+    return f"documents/{document_id}/pages/page_{page_number:04d}.png"
+
+
 def run_key(run_id: str) -> str:
     return f"runs/{run_id}/run.json"
 
@@ -306,7 +311,7 @@ class JobRunner:
         data = self.storage.load(document_key(document_id, file_type))
         keys = []
         for number, png in enumerate(iter_page_pngs(data, file_type, dpi), start=1):
-            key = f"documents/{document_id}/pages/page_{number:04d}.png"
+            key = page_image_key(document_id, number)
             self.storage.save(key, png)
             keys.append(key)
         return keys
