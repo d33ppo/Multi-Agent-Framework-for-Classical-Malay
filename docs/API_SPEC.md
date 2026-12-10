@@ -381,7 +381,7 @@ model=google/gemini-3.8-flash
 | `400` | The content is not a PDF, PNG or JPEG, or the model is not on the allowlist. |
 | `413` | The file is larger than `MAX_UPLOAD_MB`, or the document has more than `MAX_UPLOAD_PAGES` pages. |
 | `422` | The file has an accepted type but cannot be opened (damaged or password-protected PDF, damaged image), or the `file` field is missing. |
-| `503` | Live LLM calls are not available (same rule as `/api/pipeline/run`), `OCR_PROVIDER` names an unknown provider, or the `trocr` provider is chosen but its model folder or line detector file is missing. |
+| `503` | Live LLM calls are not available (same rule as `/api/pipeline/run`), `OCR_PROVIDER` names an unknown provider, or the `trocr` provider is chosen but its model folder or line detector file is missing, or its weights or detector image size differ from the evaluated models in `ocr_training/evaluated_models.json` (the message names the difference) while `OCR_ALLOW_UNEVALUATED_MODEL` is not `true`. |
 
 Nothing is stored when the request is rejected.
 

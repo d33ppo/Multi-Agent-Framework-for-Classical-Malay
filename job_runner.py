@@ -362,6 +362,8 @@ class JobRunner:
             numbers = ", ".join(str(page["page"]) for page in failed)
             error = f"OCR failed on page(s) {numbers}: {failed[0]['error']}"
             self._mark_incomplete(run, ["ocr"])
+        # Which weights produced this text (hashes cached by path, size and mtime); None for fixture/Tesseract.
+        model_info = provider.model_info() if hasattr(provider, "model_info") else None
         confidences = [line["confidence"] for page in pages for line in page["lines"] if line["confidence"] is not None]
         mean_confidence = _mean(confidences)
         # Recorded for the reviewer only: the threshold is not calibrated yet, so it does not change the run status.
@@ -376,13 +378,14 @@ class JobRunner:
             low_confidence_lines=low_confidence_lines,
             # The resolution the provider saw; None for an image upload, which keeps its own resolution.
             render_dpi=record["stages"]["render"].get("dpi"),
+            model=model_info,
         )
         run.update(outputs={"ocr_text": ocr_text, "ocr_mean_confidence": mean_confidence, "ocr_pages": pages})
         run.emit({
             "type": "agent_done", "agent": "ocr", "label": "OCR",
             "result": ocr_text,
             "duration": duration, "incomplete": bool(failed), "error": error,
-            "provider": provider.name, "mean_confidence": mean_confidence,
+            "provider": provider.name, "mean_confidence": mean_confidence, "model": model_info,
             "pages": [
                 {"page": page["page"], "status": page["status"], "lines": len(page["lines"]),
                  "mean_confidence": page["mean_confidence"]}
@@ -421,7 +424,8 @@ class JobRunner:
             method_b=stage_status["romanisation_method_b"],
         )
         self._mark_incomplete(run, final["incomplete_stages"])
-        run.update(output_checks=final["output_checks"], provenance=final["provenance"])
+        ocr_model = run.to_dict()["stages"]["ocr"].get("model")
+        run.update(output_checks=final["output_checks"], provenance={**final["provenance"], "ocr_model": ocr_model})
         run.update(outputs={
             **run.to_dict()["outputs"],
             "romanisation": final["romanisation"],

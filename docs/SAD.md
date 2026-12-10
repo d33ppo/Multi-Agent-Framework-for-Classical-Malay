@@ -212,6 +212,8 @@ Only `trocr` fills `order` and `low_confidence`; the other providers leave them 
 
 The product must see a page the same way the model saw it in training and evaluation, so `ocr_trocr.py` imports the training helpers from `ocr_training/` instead of reimplementing them.
 
+**Model check (since 8 Dec 2026).** `ocr_training/evaluated_models.json` holds the SHA-256 of the evaluated weights (`models/trocr_v2/model.safetensors`, `models/yolo/qalam_lines_v2_e200.pt`) and the detector image size (1280). `TrOCROCRProvider.model_info()` hashes the configured files (cached by path, size and modification time) and compares. The upload route refuses with `503` when they differ, unless `OCR_ALLOW_UNEVALUATED_MODEL=true`; every upload run stores the result as `stages.ocr.model` and `provenance.ocr_model`, and the frontend warns when `evaluated` is false. The laptop `.env` had pointed at `models/trocr_v1` (same file size as v2) until the demo check of 8 Dec 2026, and nothing recorded it.
+
 ```mermaid
 flowchart LR
     P[Page PNG, BGR] --> D[yolo_prefill.predict_boxes: conf 0.35, imgsz LINE_DETECTOR_IMGSZ, contained-box suppression]

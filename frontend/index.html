@@ -284,6 +284,8 @@
         </h3>
         <p class="reader-only text-xs text-slate-500 mb-3">Teks asal yang dibaca oleh sistem. Peringkat seterusnya tidak mengubah teks ini. Nama orang dan tempat paling kerap tersilap baca, jadi bandingkan dengan imej asal.</p>
         <p id="ocrMeta" class="tech-only text-xs text-slate-500 mb-3"></p>
+        <!-- Shown in both views: the reported OCR results do not apply to text from other weights. -->
+        <p id="ocrModelWarning" class="hidden text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mb-3"></p>
         <pre id="ocrText" class="jawi text-slate-700 whitespace-pre-wrap bg-slate-50 rounded-xl p-4 max-h-96 overflow-y-auto" style="font-size: 1.15rem; line-height: 2.1;"></pre>
         <p class="tech-only text-xs text-slate-400 mt-2">TrOCR confidence is the model's own certainty, not accuracy, and the threshold is not calibrated yet. Measured accuracy: 8.68% matched-line CER on the 641 locked test lines.</p>
       </div>
@@ -569,7 +571,21 @@
       if (event.mean_confidence != null) parts.push(`mean confidence ${(event.mean_confidence * 100).toFixed(1)}%`);
       const failed = pages.filter(page => page.status !== 'completed').map(page => page.page);
       if (failed.length) parts.push(`failed page(s): ${failed.join(', ')}`);
+      const model = event.model;
+      if (model && model.trocr_path) {
+        const short = path => (path || '').split('/').pop();
+        const verdict = model.evaluated === true ? 'evaluated models'
+          : model.evaluated === false ? 'NOT the evaluated models' : 'models not checked';
+        parts.push(`${short(model.trocr_path)} + ${short(model.detector_path)} (${verdict})`);
+      }
       document.getElementById('ocrMeta').textContent = parts.join(' · ');
+      const warn = document.getElementById('ocrModelWarning');
+      const unevaluated = model && model.evaluated === false;
+      warn.classList.toggle('hidden', !unevaluated);
+      warn.textContent = unevaluated
+        ? 'Amaran: teks Jawi ini tidak dibaca oleh model OCR yang telah dinilai, jadi ketepatan yang dilaporkan tidak terpakai. ' +
+          `(${(model.mismatches || []).join('; ')})`
+        : '';
       document.getElementById('ocr-tag').textContent = `${lines} line(s)`;
     }
 

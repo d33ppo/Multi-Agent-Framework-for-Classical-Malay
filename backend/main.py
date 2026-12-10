@@ -33,6 +33,7 @@ from llm_text_runtime import (
     allowed_models,
     default_model,
     demo_mock_enabled,
+    env_flag,
     env_value,
 )
 from ocr_providers import build_ocr_provider
@@ -237,6 +238,25 @@ def run_pipeline(request: PipelineRequest) -> StreamingResponse:
     )
 
 
+def _check_ocr_models(provider) -> None:
+    """
+    Refuse an upload when the TrOCR provider would run other weights than the evaluated ones
+    (ocr_training/evaluated_models.json), unless OCR_ALLOW_UNEVALUATED_MODEL=true. Then the run
+    goes ahead and records `evaluated: false`, which the frontend shows as a warning.
+    """
+    model_info = getattr(provider, "model_info", None)
+    if model_info is None:
+        return  # fixture and Tesseract providers have no fine-tuned weights
+    info = model_info()
+    if info["evaluated"] is False and not env_flag("OCR_ALLOW_UNEVALUATED_MODEL"):
+        raise HTTPException(
+            status_code=503,
+            detail="OCR model check failed: " + "; ".join(info["mismatches"]) + ". Fix OCR_MODEL_PATH, "
+                   "LINE_DETECTOR_PATH or LINE_DETECTOR_IMGSZ, or set OCR_ALLOW_UNEVALUATED_MODEL=true "
+                   "to run an unevaluated model on purpose.",
+        )
+
+
 @app.post(UPLOAD_ROUTE, status_code=202)
 def upload_document(file: UploadFile = File(...), model: str | None = Form(None)) -> dict:
     """Store one article (PDF, PNG or JPEG) and start its pipeline run in the background."""
@@ -264,6 +284,7 @@ def upload_document(file: UploadFile = File(...), model: str | None = Form(None)
         provider = build_ocr_provider()
     except ValueError as exc:
         raise HTTPException(status_code=503, detail=f"OCR is not available: {exc}") from exc
+    _check_ocr_models(provider)
 
     run = get_job_runner().submit(
         data=data, file_name=file.filename, file_type=file_type, page_count=page_count,

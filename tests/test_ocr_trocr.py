@@ -24,7 +24,7 @@ from ocr_providers import FixtureOCRProvider, PageImage, TesseractOCRProvider, b
 from ocr_trocr import TrOCROCRProvider, TrOCRRecogniser, line_crop, mean_logprob_confidence, normalise_output
 from pdf_render import render_dpi
 from tests.support import TempDirTestCase, make_pdf
-from tests.test_upload_jobs import UploadTestCase
+from tests.test_upload_jobs import PAGE_1, UploadTestCase
 
 td, yp = ocr_trocr.td, ocr_trocr.yp
 PAGE_W, PAGE_H = 1100, 800
@@ -827,3 +827,93 @@ class ErrorBreakdownTests(TempDirTestCase):
         self.assertEqual(total["recognition"]["cer"], page["recognition"]["cer"])
         self.assertEqual(total["missed"]["not_detected"], {"lines": 2, "edits": 8})
         self.assertEqual(stage_metrics.sum_error_breakdowns([]), {})
+
+
+class ModelCheckTests(TempDirTestCase):
+    """Which OCR weights ran, and the refusal of unevaluated weights (ocr_training/evaluated_models.json)."""
+
+    def make_models(self, weights=b"trocr weights", detector=b"yolo weights"):
+        model_dir = self.tmp / "trocr"
+        model_dir.mkdir(exist_ok=True)
+        (model_dir / "config.json").write_text("{}", encoding="utf-8")
+        (model_dir / "model.safetensors").write_bytes(weights)
+        detector_path = self.tmp / "lines.pt"
+        detector_path.write_bytes(detector)
+        return model_dir, detector_path
+
+    def reference(self, weights=b"trocr weights", detector=b"yolo weights", imgsz=1280):
+        import hashlib
+        return {"trocr": {"path": "models/trocr_v2", "sha256": hashlib.sha256(weights).hexdigest()},
+                "detector": {"path": "models/yolo/qalam_lines_v2_e200.pt",
+                             "sha256": hashlib.sha256(detector).hexdigest(), "imgsz": imgsz}}
+
+    def provider(self, model_dir, detector_path, imgsz=1280):
+        return TrOCROCRProvider(model_dir, detector_path, imgsz=imgsz,
+                                detector=FakeYOLO([]), recogniser=FakeRecogniser())
+
+    def test_matching_weights_are_the_evaluated_models(self):
+        info = self.provider(*self.make_models()).model_info(self.reference())
+        self.assertTrue(info["evaluated"])
+        self.assertEqual(info["mismatches"], [])
+        self.assertRegex(info["trocr_sha256"], r"^[0-9a-f]{64}$")
+        self.assertEqual(info["detector_imgsz"], 1280)
+
+    def test_other_weights_or_image_size_are_named(self):
+        model_dir, detector_path = self.make_models(weights=b"trocr v1 weights")
+        info = self.provider(model_dir, detector_path, imgsz=960).model_info(self.reference())
+        self.assertFalse(info["evaluated"])
+        self.assertEqual(len(info["mismatches"]), 2)
+        self.assertIn("TrOCR weights", info["mismatches"][0])
+        self.assertIn("LINE_DETECTOR_IMGSZ is 960", info["mismatches"][1])
+
+    def test_models_passed_in_without_files_are_not_checked(self):
+        provider, _, _ = provider_with([])
+        info = provider.model_info(self.reference())
+        self.assertIsNone(info["evaluated"])
+
+    def test_committed_reference_names_the_configured_models(self):
+        reference = ocr_trocr.evaluated_models()
+        self.assertEqual(reference["trocr"]["path"], "models/trocr_v2")
+        self.assertEqual(reference["detector"]["path"], "models/yolo/qalam_lines_v2_e200.pt")
+        self.assertEqual(reference["detector"]["imgsz"], 1280)
+        for key in ("trocr", "detector"):
+            self.assertRegex(reference[key]["sha256"], r"^[0-9a-f]{64}$")
+
+
+class _CheckedFixtureProvider(FixtureOCRProvider):
+    """The fixture provider, reporting a model check result like the TrOCR provider."""
+
+    evaluated = True
+
+    def model_info(self):
+        return {"trocr_path": "models/trocr_v1", "trocr_sha256": "0" * 64, "detector_path": "models/yolo/x.pt",
+                "detector_sha256": "1" * 64, "detector_imgsz": 1280, "num_beams": 1,
+                "evaluated": self.evaluated, "mismatches": [] if self.evaluated else ["TrOCR weights are not the evaluated"]}
+
+
+class UploadModelCheckTests(UploadTestCase):
+    def use_provider(self, evaluated):
+        provider_cls = type("P", (_CheckedFixtureProvider,), {"evaluated": evaluated})
+        self.patch("backend.main.build_ocr_provider", lambda: provider_cls())
+
+    def test_unevaluated_weights_are_refused_before_anything_is_stored(self):
+        self.use_provider(False)
+        response = self.upload(make_pdf(1))
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("OCR model check failed: TrOCR weights are not the evaluated", response.json()["detail"])
+        self.assertEqual(list((self.tmp / "storage").glob("**/*.pdf")), [])
+
+    def test_unevaluated_weights_run_on_purpose_are_recorded(self):
+        self.use_provider(False)
+        os.environ["OCR_ALLOW_UNEVALUATED_MODEL"] = "true"
+        self.write_fixture("article_1.txt", PAGE_1)
+        run = self.finished_run(self.upload(make_pdf(1)))
+        self.assertFalse(run["stages"]["ocr"]["model"]["evaluated"])
+        self.assertFalse(run["provenance"]["ocr_model"]["evaluated"])
+
+    def test_evaluated_weights_are_recorded_in_the_stage_and_provenance(self):
+        self.use_provider(True)
+        self.write_fixture("article_1.txt", PAGE_1)
+        run = self.finished_run(self.upload(make_pdf(1)))
+        self.assertTrue(run["stages"]["ocr"]["model"]["evaluated"])
+        self.assertEqual(run["provenance"]["ocr_model"]["trocr_path"], "models/trocr_v1")
