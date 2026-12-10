@@ -258,16 +258,28 @@ class PipelineStageTests(unittest.TestCase):
     def test_summary_and_knowledge_run_concurrently(self):
         import pipeline_runner
 
+        # The two calls must overlap in time. This used to compare the whole pipeline's wall time with
+        # 0.55 s, which also counted the git calls for provenance and failed on slow Windows runs.
+        spans = {}
+
+        def timed(name, result):
+            def agent(*_):
+                start = time.perf_counter()
+                time.sleep(0.3)
+                spans[name] = (start, time.perf_counter())
+                return result
+            return agent
+
         originals = pipeline_runner.run_summary_agent, pipeline_runner.run_knowledge_agent
-        pipeline_runner.run_summary_agent = lambda *_: time.sleep(0.3) or "ringkasan"
-        pipeline_runner.run_knowledge_agent = lambda *_: time.sleep(0.3) or {"people": []}
+        pipeline_runner.run_summary_agent = timed("summary", "ringkasan")
+        pipeline_runner.run_knowledge_agent = timed("knowledge", {"people": []})
         try:
-            started = time.time()
             self._events(LLMTextRuntime(provider="mock"))
-            elapsed = time.time() - started
         finally:
             pipeline_runner.run_summary_agent, pipeline_runner.run_knowledge_agent = originals
-        self.assertLess(elapsed, 0.55)
+        (summary_start, summary_end), (knowledge_start, knowledge_end) = spans["summary"], spans["knowledge"]
+        self.assertLess(summary_start, knowledge_end, spans)
+        self.assertLess(knowledge_start, summary_end, spans)
 
 
 class PipelineApiTests(unittest.TestCase):
