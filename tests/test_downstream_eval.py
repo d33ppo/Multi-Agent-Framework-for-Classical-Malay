@@ -539,7 +539,9 @@ def answering_as(model, fail=None):
     return responder
 
 
-class FailLoudTests(HarnessCase):
+class LiveHarnessCase(HarnessCase):
+    """Faked OpenRouter, no backoff wait, and a clean checkout, for live-runtime runs."""
+
     def setUp(self):
         super().setUp()
         self.patch("fault_handler._sleep", lambda _seconds: None)  # retries without the backoff wait
@@ -561,6 +563,8 @@ class FailLoudTests(HarnessCase):
         path = self.tmp / "runs" / ev.ABORT_LOG
         return ev.read_jsonl(path) if path.exists() else []
 
+
+class FailLoudTests(LiveHarnessCase):
     def test_live_run_checks_the_model_first_and_records_it(self):
         self.answer_with(answering_as(DEFAULT_MODEL))
         result = self.generate_live(self.live_runtime())
@@ -719,3 +723,106 @@ class CheckModelTests(TempDirTestCase):
         self.assertEqual(DEFAULT_MODEL, "google/gemini-3.8-flash")
         self.assertNotIn("latest", DEFAULT_MODEL)
         self.assertFalse(DEFAULT_MODEL.startswith("~"))
+
+
+# ── Method B on test, measured once (QATD amendment of 10 Dec 2026) ──────────
+
+
+class MethodBTestScoreTests(LiveHarnessCase):
+    """Row-level Method B scores written with C2, compared with the locked v2 result on test."""
+
+    def rows(self):
+        # make_dictionary() turns "ايبو ڤد" into "ibu pada" (8 characters after normalisation).
+        return [gold_row("T1", 1, "Ibu pada."), gold_row("T1", 2, "ibu pad"),
+                gold_row("T2", 1, "ibu padi")]
+
+    def locked_file(self, per_row, cer=0.1506):
+        path = self.tmp / "locked_test_metrics.json"
+        path.write_text(json.dumps({"created_at": "2026-12-04T00:00:00+00:00",
+                                    "method_b": {"cer": cer}, "per_row": per_row}), encoding="utf-8")
+        return path
+
+    def test_scores_match_eval_romanisation_exactly(self):
+        er = load_script("eval_romanisation")
+        rows = self.rows()
+        ours = ev.method_b_row_scores(rows, make_dictionary(), "validation")
+        theirs = er.evaluate("validation", rows, FakeNeural(), make_dictionary())
+        for key in ("cer", "bleu", "chrf"):
+            self.assertEqual(ours["method_b"][key], theirs["method_b"][key])
+        self.assertEqual([r["cer_b"] for r in ours["per_row"]], [r["cer_b"] for r in theirs["per_row"]])
+        self.assertEqual(ours["per_article"]["T1"]["cer"], theirs["per_article"]["T1"]["method_b"]["cer"])
+        # "ibu pada" against "ibu pada", "ibu pad" and "ibu padi": 0 + 1 + 1 edits over 8 + 7 + 8 characters.
+        self.assertEqual(ours["method_b"]["cer"], round(2 / 23, 4))
+        self.assertNotIn("locked_comparison", ours)  # only the test split is compared with the locked run
+
+    def test_no_text_is_saved(self):
+        report = ev.method_b_row_scores(self.rows(), make_dictionary(), "validation")
+        self.assertEqual(set(report["per_row"][0]), {"id", "article_id", "ref_chars", "cer_b", "method_b_coverage"})
+        self.assertNotIn("ibu", json.dumps(report))
+
+    def test_locked_comparison_uses_the_rows_both_runs_share(self):
+        locked = self.locked_file([
+            {"id": "T1_r001", "ref_chars": 8, "cer_b": 0.5},     # 4 edits
+            {"id": "T1_r002", "ref_chars": 7, "cer_b": 0.1429},  # 1 edit
+            {"id": "T2_r001", "ref_chars": 8, "cer_b": 0.25},    # 2 edits
+            {"id": "SEP_r020", "ref_chars": 4, "cer_b": 1.0},    # dropped from the gold set since
+        ])
+        report = ev.method_b_row_scores(self.rows(), make_dictionary(), "test", locked_path=locked)
+        comparison = report["locked_comparison"]
+        self.assertTrue(comparison["available"])
+        self.assertEqual(comparison["locked_method_b_cer"], 0.1506)
+        self.assertEqual((comparison["locked_rows"], comparison["shared_rows"]), (4, 3))
+        self.assertEqual(comparison["rows_only_in_locked"], ["SEP_r020"])
+        self.assertEqual(comparison["rows_only_in_this_run"], [])
+        self.assertEqual(comparison["locked_method_b_cer_on_shared_rows"], round(7 / 23, 4))
+        self.assertEqual(comparison["new_method_b_cer_on_shared_rows"], round(2 / 23, 4))
+        self.assertEqual(comparison["new_method_b_cer"], report["method_b"]["cer"])
+        self.assertIn("official", comparison["status"])
+
+    def test_missing_locked_file_is_reported_not_guessed(self):
+        report = ev.method_b_row_scores(self.rows(), make_dictionary(), "test", locked_path=self.tmp / "none.json")
+        self.assertEqual(report["locked_comparison"]["available"], False)
+
+    def test_a_row_method_b_cannot_romanise_stops_the_run(self):
+        class Broken:
+            def romanise(self, _text):
+                raise FileNotFoundError("lookup table missing")
+
+        with self.assertRaises(ev.IncompleteStageError) as caught:
+            ev.method_b_row_scores(self.rows(), Broken(), "test")
+        self.assertEqual((caught.exception.stage, caught.exception.where), ("romanisation_method_b", "row T1_r001"))
+
+    def test_mock_test_run_writes_the_scores_in_the_manifest_and_does_not_copy(self):
+        copy = self.tmp / "results" / "test_method_b_metrics.json"
+        with mock.patch.object(ev, "ROMANISATION_TEST_COPY", copy):
+            result = self.generate()
+        out = self.tmp / "runs" / "test"
+        scores = json.loads((out / ev.ROMANISATION_FILE).read_text(encoding="utf-8"))
+        self.assertEqual(scores["split"], "test")
+        self.assertEqual(scores["rows"], 7)
+        self.assertIn("locked_comparison", scores)
+        self.assertEqual(result["method_b_row_cer"], scores["method_b"]["cer"])
+        self.assertIn(ev.ROMANISATION_FILE, (out / "manifest.sha256").read_text(encoding="utf-8"))
+        ev.verify_manifest(out)
+        with open(out / ev.ROMANISATION_FILE, "a", encoding="utf-8") as handle:
+            handle.write(" ")
+        with self.assertRaises(SystemExit):
+            ev.verify_manifest(out)
+        self.assertFalse(copy.exists())  # only a live test run is copied for the thesis record
+
+    def test_no_c2_means_no_scores(self):
+        result = self.generate("test", conditions=("C1",), passages=False)
+        self.assertNotIn("method_b_row_cer", result)
+        self.assertFalse((self.tmp / "runs" / "test" / ev.ROMANISATION_FILE).exists())
+
+    def test_live_test_run_copies_the_scores_once_and_never_overwrites(self):
+        self.answer_with(answering_as(DEFAULT_MODEL))
+        copy = self.tmp / "results" / "v4" / "test_method_b_metrics.json"
+        with mock.patch.object(ev, "ROMANISATION_TEST_COPY", copy):
+            result = self.generate_live(self.live_runtime(), split="test", conditions=("C2",), passages=False)
+        out = self.tmp / "runs" / "test"
+        self.assertEqual(result["method_b_copy"], str(copy))
+        self.assertEqual(copy.read_bytes(), (out / ev.ROMANISATION_FILE).read_bytes())
+        copy.write_text("{}", encoding="utf-8")
+        self.assertTrue(ev._copy_test_romanisation(out, copy).startswith("not copied"))
+        self.assertEqual(copy.read_text(encoding="utf-8"), "{}")

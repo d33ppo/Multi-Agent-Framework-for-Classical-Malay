@@ -28,6 +28,13 @@ Steps:
             run folder, and the command exits with an error naming the stage and the passage
             or article. A generation call answered by another model id also stops the run.
             An evaluation run never saves a fallback.
+            Method B on test (amendment of 10 Dec 2026): when C2 is generated, Method B is also
+            scored row by row against the gold Rumi, exactly as scripts/eval_romanisation.py
+            scores it (same rows, same normalisation, corpus CER, BLEU and chrF), into
+            romanisation_method_b.json (ids and numbers only, in the manifest). On the test split
+            it is set next to the locked v2 result (15.1%), also on the rows both share. A live
+            test run copies it to ocr_training/results/romanisation_eval/v4/test_method_b_metrics.json
+            and never overwrites that copy. The locked 15.1% stays the official result.
   sheets    Blind rating sheets (.xlsx, Malay headers, 1-5 dropdowns, TRUE/FALSE tag cells)
             from translations.jsonl: random item ids, a fixed-seed shuffle, the condition
             hidden, the C1 and C2 outputs of a passage in different halves. Pass 1 (fluency)
@@ -117,6 +124,15 @@ MINUTES_PER_ITEM_PASS = 2  # planning estimate only, reported with the sheets
 LEAD_SENTENCES = 3
 
 OUTPUT_FILES = ("passages.jsonl", "translations.jsonl", "articles.jsonl", "provenance.json")
+# Row-level Method B scores (ids and numbers only), written when C2 is generated. On the test
+# split this is the one measurement of the filtered Method B allowed by the QATD amendment of
+# 10 Dec 2026; the locked romanisation test result stays LOCKED_ROMANISATION_TEST.
+ROMANISATION_FILE = "romanisation_method_b.json"
+RUN_FILES = (*OUTPUT_FILES, ROMANISATION_FILE)
+ROMANISATION_RESULTS = PROJECT_DIR / "ocr_training" / "results" / "romanisation_eval"
+LOCKED_ROMANISATION_TEST = ROMANISATION_RESULTS / "v2" / "test_metrics.json"
+# Where a live test run copies ROMANISATION_FILE so the numbers can be committed (no text in it).
+ROMANISATION_TEST_COPY = ROMANISATION_RESULTS / "v4" / "test_method_b_metrics.json"
 
 # Pre-registered targets (design section "Statistics and decision criteria").
 TARGETS = {
@@ -257,6 +273,90 @@ def method_b(dictionary, jawi: str) -> tuple[str, str | None]:
         return jawi, f"{type(exc).__name__}: {exc}"
 
 
+def method_b_row_scores(rows: list[dict], dictionary, split: str,
+                        locked_path: Path | None = None) -> dict:
+    """
+    Method B on each gold row, scored as scripts/eval_romanisation.py scores it: the output
+    collapsed to one line, both sides through normalise_rumi_for_comparison, corpus CER, BLEU
+    and chrF. Rows, not passages or articles, so the number compares with the locked ROM-08
+    result. Ids and numbers only. A row Method B cannot romanise stops the run.
+
+    On the test split the locked v2 result is set beside it: its official CER, and its CER
+    recomputed on the rows both runs share (the v2 run predates the separator-row filter).
+    """
+    from jawi_normalise import normalise_rumi_for_comparison
+
+    per_row, hyps, refs = [], [], []
+    for row in rows:
+        try:
+            result = dictionary.romanise(row["jawi_sentence"])
+        except Exception as exc:  # noqa: BLE001 - an evaluation run never scores a fallback
+            raise IncompleteStageError("romanisation_method_b", f"row {row['id']}",
+                                       f"{type(exc).__name__}: {exc}") from exc
+        hyp = normalise_rumi_for_comparison(" ".join(result.text.split()))
+        ref = normalise_rumi_for_comparison(row["rumi_sentence"])
+        hyps.append(hyp)
+        refs.append(ref)
+        per_row.append({"id": row["id"], "article_id": row["article_id"], "ref_chars": len(ref),
+                        "cer_b": sm.cer([hyp], [ref]), "method_b_coverage": getattr(result, "coverage", None)})
+
+    def scores(indices: list[int]) -> dict:
+        h, r = [hyps[i] for i in indices], [refs[i] for i in indices]
+        extra = sm.romanisation_scores(h, r)
+        return {"rows": len(indices), "cer": sm.cer(h, r), "bleu": extra["bleu"], "chrf": extra["chrf"]}
+
+    articles = sorted({row["article_id"] for row in rows})
+    report = {
+        "split": split,
+        "rows": len(rows),
+        "articles": articles,
+        "method": "Method B (jawi_dictionary reverse lookup), row by row on the gold Jawi, as ROM-08",
+        "normalisation": "normalise_rumi_for_comparison (lowercase, punctuation removed, whitespace collapsed)",
+        "method_b": scores(list(range(len(rows)))),
+        "per_article": {a: scores([i for i, row in enumerate(rows) if row["article_id"] == a]) for a in articles},
+        "per_row": per_row,
+    }
+    if split == "test":
+        report["locked_comparison"] = locked_comparison(per_row, report["method_b"]["cer"], locked_path)
+    return report
+
+
+def locked_comparison(per_row: list[dict], new_cer: float, locked_path: Path | None) -> dict:
+    """The locked v2 test result next to the new one, overall and on the rows both share."""
+    locked_path = Path(locked_path or LOCKED_ROMANISATION_TEST)
+    if not locked_path.exists():
+        return {"locked_file": str(locked_path), "available": False}
+    locked = json.loads(locked_path.read_text(encoding="utf-8"))
+    old_rows = {row["id"]: row for row in locked["per_row"]}
+    new_rows = {row["id"]: row for row in per_row}
+    shared = [i for i in new_rows if i in old_rows]
+
+    def corpus(rows: list[dict]) -> float | None:
+        # Per-row CER is saved to 4 decimals, so round(cer * chars) recovers each row's edit count.
+        chars = sum(row["ref_chars"] for row in rows)
+        return round(sum(round(row["cer_b"] * row["ref_chars"]) for row in rows) / chars, 4) if chars else None
+
+    try:
+        locked_file = str(locked_path.resolve().relative_to(PROJECT_DIR))
+    except ValueError:
+        locked_file = str(locked_path)
+    return {
+        "available": True,
+        "locked_file": locked_file,
+        "locked_created_at": locked.get("created_at"),
+        "locked_method_b_cer": locked["method_b"]["cer"],
+        "locked_rows": len(old_rows),
+        "shared_rows": len(shared),
+        "rows_only_in_locked": sorted(set(old_rows) - set(new_rows)),
+        "rows_only_in_this_run": sorted(set(new_rows) - set(old_rows)),
+        "locked_method_b_cer_on_shared_rows": corpus([old_rows[i] for i in shared]),
+        "new_method_b_cer_on_shared_rows": corpus([new_rows[i] for i in shared]),
+        "new_method_b_cer": new_cer,
+        "status": "The locked v2 result stays the official romanisation test result (QATD amendment of "
+                  "10 Dec 2026); this run measures the filtered Method B once, for reporting beside it.",
+    }
+
+
 def require_complete(outcome, where: str) -> None:
     """Stop the run when a stage did not complete; its output would be the fallback."""
     if outcome.incomplete:
@@ -390,10 +490,27 @@ def generate(
         if isinstance(exc, EvalAbort):
             _log_abort(out_dir, split, runtime, exc)
         raise
-    return {"out_dir": str(out_dir), "passages": len(record["passage_rows"]),
-            "translations": len(record["translations"]), "articles": len(record["article_rows"]),
-            "preflight_response_model": preflight_model,
-            "response_models": record["provenance"]["response_models"]}
+    summary = {"out_dir": str(out_dir), "passages": len(record["passage_rows"]),
+               "translations": len(record["translations"]), "articles": len(record["article_rows"]),
+               "preflight_response_model": preflight_model,
+               "response_models": record["provenance"]["response_models"]}
+    romanisation = record.get("romanisation")
+    if romanisation:
+        summary["method_b_row_cer"] = romanisation["method_b"]["cer"]
+        if split == "test" and not runtime.is_mock:
+            summary["method_b_copy"] = _copy_test_romanisation(out_dir)
+    return summary
+
+
+def _copy_test_romanisation(out_dir: Path, target: Path | None = None) -> str:
+    """Copy the one test measurement of Method B to the committed results folder; never overwrite it."""
+    target = Path(target or ROMANISATION_TEST_COPY)
+    if target.exists():
+        print(f"{target} already exists and was not overwritten.", file=sys.stderr, flush=True)
+        return f"not copied: {target} exists"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(out_dir / ROMANISATION_FILE, target)
+    return str(target)
 
 
 def preflight(runtime) -> str:
@@ -422,7 +539,7 @@ def _discard_partial_run(out_dir: Path, created: bool, writing: bool) -> None:
     if created:
         shutil.rmtree(out_dir, ignore_errors=True)
     elif writing:
-        for name in (*OUTPUT_FILES, "manifest.sha256"):
+        for name in (*RUN_FILES, "manifest.sha256"):
             (out_dir / name).unlink(missing_ok=True)
 
 
@@ -488,6 +605,9 @@ def _generate(split, runtime, *, conditions, passages, articles, gold_dir, ocr_p
                 result = run_article_pipeline(ocr[article], runtime, neural, dictionary, where)
             article_rows.append({"article_id": article, "condition": condition, **result})
 
+    # Last, so a failed stage above is reported where it happened. Same dictionary as C2.
+    romanisation = method_b_row_scores(rows, dictionary, split) if "C2" in conditions else None
+
     response_models = sorted(getattr(runtime, "response_models", set()))
     others = sorted(set(response_models) - {runtime.model})
     if not runtime.is_mock and others:
@@ -509,7 +629,7 @@ def _generate(split, runtime, *, conditions, passages, articles, gold_dir, ocr_p
         "python": sys.version.split()[0],
     }
     return {"passage_rows": passage_rows, "translations": translations, "article_rows": article_rows,
-            "provenance": record}
+            "provenance": record, "romanisation": romanisation}
 
 
 def _write_run(out_dir: Path, record: dict) -> None:
@@ -519,7 +639,14 @@ def _write_run(out_dir: Path, record: dict) -> None:
     write_jsonl(out_dir / "articles.jsonl", record["article_rows"])
     (out_dir / "provenance.json").write_text(json.dumps(record["provenance"], indent=1, ensure_ascii=False),
                                              encoding="utf-8")
-    manifest = "".join(f"{sha256_file(out_dir / name)}  {name}\n" for name in OUTPUT_FILES)
+    names = list(OUTPUT_FILES)
+    if record.get("romanisation"):
+        (out_dir / ROMANISATION_FILE).write_text(json.dumps(record["romanisation"], indent=1, ensure_ascii=False),
+                                                 encoding="utf-8")
+        names.append(ROMANISATION_FILE)
+    else:
+        (out_dir / ROMANISATION_FILE).unlink(missing_ok=True)  # a C1-only overwrite leaves no stale scores
+    manifest = "".join(f"{sha256_file(out_dir / name)}  {name}\n" for name in names)
     (out_dir / "manifest.sha256").write_text(manifest, encoding="utf-8")
 
 
