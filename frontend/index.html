@@ -37,6 +37,14 @@
     body.view-tech .reader-only { display: none !important; }
     .unknown-word { background: #fef3c7; border-bottom: 2px solid #f59e0b; border-radius: 3px; padding: 0 2px; cursor: help; }
     .unknown-word .jawi-inline { font-family: 'Scheherazade New', 'Amiri', serif; font-size: 1.15em; }
+    /* Cetak / Simpan PDF: print only the results, with every text box at full height. */
+    @media print {
+      header, footer, #inputCard, #pipelineLog, #errorBox, .no-print, .stage-line, .tech-only { display: none !important; }
+      body { background: #fff; }
+      .max-h-96 { max-height: none !important; overflow: visible !important; }
+      #scanImage { max-height: none !important; }
+      #results > div { break-inside: avoid-page; box-shadow: none !important; }
+    }
   </style>
 </head>
 
@@ -79,7 +87,7 @@
   <main class="max-w-4xl mx-auto px-4 py-8">
 
     <!-- ① Input card -->
-    <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 mb-2">
+    <div id="inputCard" class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 mb-2">
       <h2 class="text-sm font-semibold text-slate-600 uppercase tracking-wide mb-4 flex items-center gap-2">
         <span class="w-6 h-6 rounded-full bg-slate-600 text-white flex items-center justify-center text-xs font-bold">1</span>
         Input
@@ -360,6 +368,21 @@
         <div id="knowledgeGrid" class="grid grid-cols-2 md:grid-cols-3 gap-3"></div>
       </div>
 
+      <!-- Save the result: Word / text download (upload runs) and print or save as PDF (any run). -->
+      <div id="card-export" class="no-print hidden fade-in bg-white rounded-2xl shadow-sm border border-slate-200 p-6 mb-6" style="border-left: 4px solid #0b2545;">
+        <h3 class="text-sm font-semibold text-slate-600 uppercase tracking-wide mb-2 flex items-center gap-2">
+          Simpan hasil
+          <span class="tech-only text-xs text-slate-400 font-normal normal-case ml-1">GET /api/runs/{run_id}/export?format=docx|txt</span>
+        </h3>
+        <p class="text-xs text-slate-500 mb-3">Fail mengandungi teks Jawi, Rumi, terjemahan, ringkasan dan maklumat penting, bersama status semakan dan amaran bantuan AI.</p>
+        <div class="flex flex-wrap gap-2">
+          <a id="exportDocx" href="#" class="upload-export text-sm font-medium px-4 py-2 rounded-lg bg-blue-600 text-white hover:bg-blue-700">Muat turun Word (.docx)</a>
+          <a id="exportTxt" href="#" class="upload-export text-sm font-medium px-4 py-2 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50">Muat turun teks (.txt)</a>
+          <button type="button" onclick="window.print()" class="text-sm font-medium px-4 py-2 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50">Cetak / Simpan PDF</button>
+        </div>
+        <p id="exportTextNote" class="hidden text-xs text-slate-500 mt-3">Muat turun Word dan teks hanya untuk dokumen yang dimuat naik. Untuk teks yang ditampal, gunakan "Cetak / Simpan PDF".</p>
+      </div>
+
       <!-- Output checks (flags only; they never stop the pipeline) -->
       <div id="card-checks" class="tech-only hidden fade-in bg-white rounded-2xl shadow-sm border border-slate-200 p-6 mb-6" style="border-left: 4px solid #64748b;">
         <h3 class="text-sm font-semibold text-slate-600 uppercase tracking-wide mb-4 flex items-center gap-2">
@@ -535,6 +558,7 @@
         }
         review.done = true;
         renderReview();
+        showExport(event.run_id || null);
         document.getElementById('totalTime').textContent =
           event.total_duration != null ? event.total_duration + 's' : '-';
         document.getElementById('logModel').textContent  = event.model;
@@ -675,6 +699,27 @@
       if (agent === 'knowledge')     renderKnowledge(result);
     }
 
+    // ── Save the result ───────────────────────────────────────────
+    function exportUrl(runId, format) {
+      return `/api/runs/${encodeURIComponent(runId)}/export?format=${format}`;
+    }
+
+    function showExport(runId) {
+      document.getElementById('results').classList.remove('hidden');
+      document.getElementById('card-export').classList.remove('hidden');
+      document.querySelectorAll('.upload-export').forEach(link => link.classList.toggle('hidden', !runId));
+      document.getElementById('exportTextNote').classList.toggle('hidden', !!runId);
+      if (runId) {
+        document.getElementById('exportDocx').href = exportUrl(runId, 'docx');
+        document.getElementById('exportTxt').href = exportUrl(runId, 'txt');
+      }
+    }
+
+    function resetExport() {
+      document.getElementById('card-export').classList.add('hidden');
+      ['exportDocx', 'exportTxt'].forEach(id => document.getElementById(id).href = '#');
+    }
+
     // ── Reset UI ──────────────────────────────────────────────────
     function resetUI() {
       pipelineDone = false;
@@ -690,6 +735,7 @@
       document.querySelectorAll('.upload-only').forEach(el => el.classList.toggle('hidden', inputMode !== 'upload'));
       document.getElementById('line-ocr').classList.add('hidden');
       resetScan();
+      resetExport();
       document.getElementById('render-tag').textContent = 'PDF → page images';
       document.getElementById('ocr-tag').textContent = 'Line detection + TrOCR';
       document.getElementById('metaRunWrap').classList.add('hidden');
