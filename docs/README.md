@@ -126,6 +126,7 @@ The current repository also contains an earlier lightweight Python pipeline. For
 | [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) | Supabase table design. |
 | [API_SPEC.md](API_SPEC.md) | Backend API routes and examples. |
 | [QATD.md](QATD.md) | QA plan and test cases. |
+| [DEVIATIONS.md](DEVIATIONS.md) | Where the built system differs from the Academic Project 1 report, and why. |
 | [TASKS.md](TASKS.md) | Implementation task breakdown. |
 | [DEPLOYMENT.md](DEPLOYMENT.md) | Local deployment and demo checklist. |
 
