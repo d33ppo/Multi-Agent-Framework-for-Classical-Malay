@@ -279,6 +279,50 @@
           <p class="text-xs text-sky-800 mb-2">Nama ini tidak dijumpai dalam teks Rumi. Mungkin betul, tetapi AI mungkin telah melengkapkan atau mengubahnya.</p>
           <div id="reviewNameList" class="flex flex-wrap gap-1"></div>
         </div>
+
+        <!-- The latest librarian decision, from POST /api/runs/{run_id}/reviews. -->
+        <div id="reviewDecision" class="hidden mt-4 rounded-xl p-3 text-sm"></div>
+
+        <!-- Librarian review (upload runs, after the run ends). The AI text is never deleted. -->
+        <div id="reviewAction" class="no-print hidden mt-4 pt-4 border-t border-slate-100">
+          <p class="text-sm font-medium text-slate-700">Semakan pustakawan</p>
+          <p class="text-xs text-slate-500 mb-3">Selepas menyemak teks dengan imej asal, rekodkan keputusan anda. Teks asal AI tidak dipadam dan kekal disimpan.</p>
+          <div class="grid sm:grid-cols-2 gap-3 mb-3">
+            <label class="text-xs text-slate-600">Nama penyemak
+              <input id="reviewerName" type="text" maxlength="100" autocomplete="name"
+                class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm" />
+            </label>
+            <label class="text-xs text-slate-600">Catatan (pilihan)
+              <input id="reviewNote" type="text" maxlength="2000"
+                class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm" />
+            </label>
+          </div>
+          <div id="reviewEdit" class="hidden space-y-3 mb-3">
+            <p class="text-xs text-slate-500">Betulkan teks di bawah. Hanya bahagian yang diubah disimpan sebagai pembetulan.</p>
+            <label class="block text-xs text-slate-600">Teks Rumi
+              <textarea id="editRomanisation" rows="6" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"></textarea>
+            </label>
+            <label class="block text-xs text-slate-600">Terjemahan
+              <textarea id="editTranslation" rows="6" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"></textarea>
+            </label>
+            <label class="block text-xs text-slate-600">Ringkasan
+              <textarea id="editSummary" rows="4" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"></textarea>
+            </label>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button id="btnApprove" type="button" onclick="submitReview('approved')"
+              class="review-btn text-sm font-medium px-4 py-2 rounded-lg bg-green-600 text-white hover:bg-green-700">Sahkan hasil</button>
+            <button id="btnCorrect" type="button" onclick="openCorrection()"
+              class="review-btn text-sm font-medium px-4 py-2 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50">Betulkan teks</button>
+            <button id="btnSaveCorrection" type="button" onclick="submitReview('corrected')"
+              class="review-btn hidden text-sm font-medium px-4 py-2 rounded-lg bg-blue-600 text-white hover:bg-blue-700">Simpan pembetulan</button>
+            <button id="btnCancelCorrection" type="button" onclick="closeCorrection()"
+              class="review-btn hidden text-sm font-medium px-4 py-2 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50">Batal</button>
+            <button id="btnReject" type="button" onclick="submitReview('rejected')"
+              class="review-btn text-sm font-medium px-4 py-2 rounded-lg border border-red-300 text-red-700 hover:bg-red-50">Tolak hasil</button>
+          </div>
+          <p id="reviewError" class="hidden text-xs text-red-700 mt-2"></p>
+        </div>
       </div>
 
       <div class="stage-line"></div>
@@ -736,6 +780,8 @@
       document.getElementById('line-ocr').classList.add('hidden');
       resetScan();
       resetExport();
+      closeCorrection();
+      document.getElementById('reviewNote').value = '';
       document.getElementById('render-tag').textContent = 'PDF → page images';
       document.getElementById('ocr-tag').textContent = 'Line detection + TrOCR';
       document.getElementById('metaRunWrap').classList.add('hidden');
@@ -1042,7 +1088,112 @@
     };
 
     function newReview() {
-      return { gate: null, checks: null, status: null, incomplete: [], done: false };
+      return { gate: null, checks: null, status: null, incomplete: [], done: false, human: null };
+    }
+
+    // ── Librarian review: approve, correct or reject (POST /api/runs/{run_id}/reviews) ──
+    const REVIEW_BADGES = {
+      approved:  ['Disahkan pustakawan', 'bg-green-100 text-green-800'],
+      corrected: ['Diperbetulkan pustakawan', 'bg-blue-100 text-blue-800'],
+      rejected:  ['Ditolak pustakawan', 'bg-red-100 text-red-800'],
+    };
+    const REVIEW_VERBS = { approved: 'Disahkan', corrected: 'Diperbetulkan', rejected: 'Ditolak' };
+    const OUTPUT_NAMES_MS = { romanisation: 'teks Rumi', translation: 'terjemahan', summary: 'ringkasan' };
+
+    function formatTime(iso) {
+      const date = new Date(iso);
+      return isNaN(date) ? iso : date.toLocaleString('ms-MY', { dateStyle: 'medium', timeStyle: 'short' });
+    }
+
+    function renderHumanReview() {
+      const box = document.getElementById('reviewDecision');
+      const human = review.human;
+      box.classList.toggle('hidden', !human);
+      document.getElementById('reviewAction').classList.toggle('hidden', !(review.done && currentRunId) || !!human);
+      if (!human) return;
+      const colours = { approved: 'bg-green-50 text-green-900', corrected: 'bg-blue-50 text-blue-900', rejected: 'bg-red-50 text-red-900' };
+      box.className = `mt-4 rounded-xl p-3 text-sm ${colours[human.decision] || 'bg-slate-50'}`;
+      const lines = [`${REVIEW_VERBS[human.decision] || human.decision} oleh ${human.reviewer}, ${formatTime(human.created_at)}.`];
+      const fixed = Object.keys(human.corrections || {}).map(key => OUTPUT_NAMES_MS[key] || key);
+      if (fixed.length) lines.push(`Bahagian yang diperbetulkan: ${fixed.join(', ')}. Kad di bawah memaparkan teks yang diperbetulkan; teks asal AI masih disimpan.`);
+      if (human.decision === 'rejected') lines.push('Hasil ini tidak sesuai dipetik.');
+      if (human.note) lines.push(`Catatan: ${human.note}`);
+      box.innerHTML = '';
+      lines.forEach(text => { const p = document.createElement('p'); p.textContent = text; box.appendChild(p); });
+    }
+
+    function showCorrections(corrections) {
+      if (corrections.romanisation != null) renderRomanisation(corrections.romanisation);
+      if (corrections.translation != null) SafeMarkdown.renderSafeMarkdown(document.getElementById('translationText'), corrections.translation);
+      if (corrections.summary != null) SafeMarkdown.renderSafeMarkdown(document.getElementById('summaryText'), corrections.summary);
+    }
+
+    function setReviewError(message) {
+      const el = document.getElementById('reviewError');
+      el.textContent = message || '';
+      el.classList.toggle('hidden', !message);
+    }
+
+    async function openCorrection() {
+      setReviewError('');
+      try {
+        const res = await fetch(`/api/runs/${encodeURIComponent(currentRunId)}`);
+        if (!res.ok) throw new Error(await errorDetail(res));
+        const outputs = (await res.json()).outputs || {};
+        const rumi = outputs.romanisation || '';
+        document.getElementById('editRomanisation').value = typeof rumi === 'object' ? (rumi.text || '') : rumi;
+        document.getElementById('editTranslation').value = outputs.translation || '';
+        document.getElementById('editSummary').value = outputs.summary || '';
+      } catch (err) {
+        setReviewError(`Teks tidak dapat dimuatkan: ${err.message}`);
+        return;
+      }
+      document.getElementById('reviewEdit').classList.remove('hidden');
+      ['btnApprove', 'btnCorrect', 'btnReject'].forEach(id => document.getElementById(id).classList.add('hidden'));
+      ['btnSaveCorrection', 'btnCancelCorrection'].forEach(id => document.getElementById(id).classList.remove('hidden'));
+    }
+
+    function closeCorrection() {
+      document.getElementById('reviewEdit').classList.add('hidden');
+      ['btnApprove', 'btnCorrect', 'btnReject'].forEach(id => document.getElementById(id).classList.remove('hidden'));
+      ['btnSaveCorrection', 'btnCancelCorrection'].forEach(id => document.getElementById(id).classList.add('hidden'));
+      setReviewError('');
+    }
+
+    async function submitReview(decision) {
+      const reviewer = document.getElementById('reviewerName').value.trim();
+      if (!reviewer) { setReviewError('Sila isi nama penyemak dahulu.'); return; }
+      const body = { decision, reviewer, note: document.getElementById('reviewNote').value.trim() };
+      if (decision === 'corrected') {
+        body.corrections = {
+          romanisation: document.getElementById('editRomanisation').value,
+          translation: document.getElementById('editTranslation').value,
+          summary: document.getElementById('editSummary').value,
+        };
+      }
+      document.querySelectorAll('.review-btn').forEach(button => button.disabled = true);
+      setReviewError('');
+      try {
+        const res = await fetch(`/api/runs/${encodeURIComponent(currentRunId)}/reviews`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        if (!res.ok) throw new Error(await errorDetail(res));
+        const saved = await res.json();
+        try { localStorage.setItem('qalam-reviewer', reviewer); } catch (_) {}
+        closeCorrection();
+        review.human = saved;
+        showCorrections(saved.corrections || {});
+        renderReview();
+      } catch (err) {
+        const message = err.message.includes('at least one output')
+          ? 'Tiada perubahan dibuat pada teks. Ubah sekurang-kurangnya satu bahagian, atau pilih "Sahkan hasil".'
+          : `Keputusan tidak dapat disimpan: ${err.message}`;
+        setReviewError(message);
+      } finally {
+        document.querySelectorAll('.review-btn').forEach(button => button.disabled = false);
+      }
     }
     let review = newReview();
 
@@ -1101,8 +1252,10 @@
         : needsReview ? ['Perlu disemak', 'bg-amber-100 text-amber-800']
         : review.done ? ['Selesai', 'bg-green-100 text-green-800']
         : ['Sedang diproses', 'bg-slate-100 text-slate-600'];
-      badge.textContent = text;
-      badge.className = `ml-auto text-xs font-semibold normal-case px-2 py-0.5 rounded-full ${colour}`;
+      const human = review.human ? REVIEW_BADGES[review.human.decision] : null;
+      badge.textContent = human ? human[0] : text;
+      badge.className = `ml-auto text-xs font-semibold normal-case px-2 py-0.5 rounded-full ${human ? human[1] : colour}`;
+      renderHumanReview();
 
       // Advisory names from entity_sources: shown to the reader, never counted as a flag.
       const names = [];
@@ -1184,6 +1337,7 @@
     try { savedView = localStorage.getItem('qalam-view'); } catch (_) {}
     setView(savedView === 'tech');
 
+    try { document.getElementById('reviewerName').value = localStorage.getItem('qalam-reviewer') || ''; } catch (_) {}
     document.getElementById('fileInput').addEventListener('change', showFileName);
     document.getElementById('scanImage').addEventListener('error', () => {
       if (!document.getElementById('scanImage').getAttribute('src')) return;  // cleared by resetScan

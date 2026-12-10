@@ -50,6 +50,10 @@ _HEADING = re.compile(r"^\s{0,3}#{1,6}\s+", re.M)
 _SAFE_NAME = re.compile(r"[^A-Za-z0-9_-]+")
 
 
+REVIEW_MS = {"approved": "Disahkan", "corrected": "Diperbetulkan", "rejected": "Ditolak"}
+CORRECTED_SUFFIX = " (diperbetulkan oleh pustakawan)"
+
+
 class ExportNotReadyError(Exception):
     """The run has not finished, so there is nothing final to export."""
 
@@ -81,13 +85,33 @@ def _sections(record: dict[str, Any]) -> dict[str, Any]:
     if isinstance(romanisation, dict):  # an upload run stores the whole romanisation result
         romanisation = romanisation.get("text") or ""
     knowledge = outputs.get("knowledge")
-    return {
+    review = latest_review(record)
+    corrections = (review or {}).get("corrections") or {}
+    parts = {
         "ocr": str(outputs.get("ocr_text") or ""),
         "romanisation": str(romanisation),
         "translation": str(outputs.get("translation") or ""),
         "summary": str(outputs.get("summary") or ""),
         "knowledge": knowledge if isinstance(knowledge, dict) else {},
     }
+    # The latest librarian correction replaces the AI text in the file; the stored AI text is unchanged.
+    parts.update({key: str(value) for key, value in corrections.items() if key in parts})
+    parts["corrected"] = set(corrections)
+    return parts
+
+
+def latest_review(record: dict[str, Any]) -> dict[str, Any] | None:
+    reviews = record.get("reviews") or []
+    return reviews[-1] if reviews else None
+
+
+def review_line(record: dict[str, Any]) -> str:
+    """One Malay line for the latest human review, for example 'Disahkan oleh Aminah (2026-12-14...)'."""
+    review = latest_review(record)
+    if not review:
+        return "Belum disemak oleh pustakawan"
+    line = f"{REVIEW_MS.get(review['decision'], review['decision'])} oleh {review['reviewer']} ({review['created_at']})"
+    return f"{line}. Catatan: {review['note']}" if review.get("note") else line
 
 
 def _header_lines(record: dict[str, Any]) -> list[tuple[str, str]]:
@@ -97,6 +121,7 @@ def _header_lines(record: dict[str, Any]) -> list[tuple[str, str]]:
         ("ID larian", record.get("run_id") or "-"),
         ("Tarikh diproses", record.get("finished_at") or record.get("created_at") or "-"),
         ("Status", STATUS_MS.get(status, status or "-")),
+        ("Semakan pustakawan", review_line(record)),
         ("Model bahasa", record.get("model") or "-"),
     ]
 
@@ -123,9 +148,12 @@ def build_txt(record: dict[str, Any]) -> bytes:
         out.extend([body.strip() or "(Tiada hasil untuk peringkat ini.)", ""])
 
     section("1. Teks Jawi (hasil OCR, tidak diubah)", parts["ocr"])
-    section("2. Teks Rumi", parts["romanisation"], UNKNOWN_WORD_NOTE)
-    section("3. Terjemahan Bahasa Melayu moden (bantuan AI)", plain_text(parts["translation"]))
-    section("4. Ringkasan (bantuan AI)", plain_text(parts["summary"]))
+    def heading(title: str, key: str) -> str:
+        return title + (CORRECTED_SUFFIX if key in parts["corrected"] else "")
+
+    section(heading("2. Teks Rumi", "romanisation"), parts["romanisation"], UNKNOWN_WORD_NOTE)
+    section(heading("3. Terjemahan Bahasa Melayu moden (bantuan AI)", "translation"), plain_text(parts["translation"]))
+    section(heading("4. Ringkasan (bantuan AI)", "summary"), plain_text(parts["summary"]))
 
     title = "5. Maklumat penting (bantuan AI)"
     out.extend([title, "-" * len(title)])
@@ -213,7 +241,10 @@ def build_docx(record: dict[str, Any]) -> bytes:
         run.font.size = Pt(14)
         _set_rtl(paragraph)
 
-    document.add_heading("2. Teks Rumi", level=2)
+    def heading(title: str, key: str) -> str:
+        return title + (CORRECTED_SUFFIX if key in parts["corrected"] else "")
+
+    document.add_heading(heading("2. Teks Rumi", "romanisation"), level=2)
     document.add_paragraph().add_run(UNKNOWN_WORD_NOTE).italic = True
     _add_romanisation(document, parts["romanisation"])
 
@@ -221,7 +252,7 @@ def build_docx(record: dict[str, Any]) -> bytes:
         ("3. Terjemahan Bahasa Melayu moden (bantuan AI)", "translation"),
         ("4. Ringkasan (bantuan AI)", "summary"),
     ):
-        document.add_heading(title, level=2)
+        document.add_heading(heading(title, key), level=2)
         body = parts[key].strip() or "(Tiada hasil untuk peringkat ini.)"
         for line in body.split("\n"):
             _add_markdown_runs(document.add_paragraph(), line)

@@ -47,6 +47,12 @@ GATE_STAGE_STATUS = {"passed": "completed", "flagged": "flagged", "skipped": "sk
 DEFAULT_JOB_WORKERS = 1
 MAX_RUNS_IN_MEMORY = 50
 RUN_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
+REVIEW_DECISIONS = ("approved", "corrected", "rejected")
+CORRECTABLE_OUTPUTS = ("romanisation", "translation", "summary")
+
+
+class RunNotFinishedError(Exception):
+    """A review or export was asked for while the run is still pending or running."""
 
 
 def job_workers() -> int:
@@ -64,6 +70,10 @@ def page_image_key(document_id: str, page_number: int) -> str:
 
 def run_key(run_id: str) -> str:
     return f"runs/{run_id}/run.json"
+
+
+def review_key(run_id: str, number: int) -> str:
+    return f"runs/{run_id}/reviews/review_{number:04d}.json"
 
 
 def _now() -> str:
@@ -175,6 +185,7 @@ class JobRunner:
             "provenance": {},
             "outputs": {},
             "error": None,
+            "reviews": [],
         })
         with self._lock:
             self._runs[run_id] = run
@@ -182,6 +193,57 @@ class JobRunner:
         self._save(run)
         self._pool.submit(self._execute, run, runtime, provider)
         return run
+
+    # ── Human review ──────────────────────────────────────────────
+
+    def add_review(
+        self,
+        run: Run,
+        *,
+        decision: str,
+        reviewer: str,
+        note: str = "",
+        corrections: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        """
+        Record a librarian's decision on a finished run: approved, corrected or rejected.
+
+        The AI outputs and the run status are never changed. A correction is kept beside the
+        output it corrects, in the review, so the original AI text stays available. Each review
+        is also saved once as its own write-once file, so the history cannot be rewritten.
+        Returns the review that was added.
+        """
+        if decision not in REVIEW_DECISIONS:
+            raise ValueError(f"Unknown review decision: {decision}")
+        corrections = {key: value for key, value in (corrections or {}).items() if value is not None}
+        unknown = set(corrections) - set(CORRECTABLE_OUTPUTS)
+        if unknown:
+            raise ValueError(f"These outputs cannot be corrected: {', '.join(sorted(unknown))}")
+        if decision == "corrected" and not corrections:
+            raise ValueError("A correction must change at least one output.")
+        if decision != "corrected" and corrections:
+            raise ValueError("Only a 'corrected' review can carry corrected text.")
+
+        with run._changed:  # one review at a time per run, so numbers never repeat
+            if not run.finished:
+                raise RunNotFinishedError("The run has not finished yet.")
+            reviews = run.record.setdefault("reviews", [])
+            review = {
+                "number": len(reviews) + 1,
+                "decision": decision,
+                "reviewer": reviewer,
+                "note": note,
+                "corrections": corrections,
+                "created_at": _now(),
+                "run_status_at_review": run.record["status"],
+            }
+            self.storage.save(
+                review_key(run.run_id, review["number"]),
+                json.dumps(review, ensure_ascii=False).encode("utf-8"),
+            )
+            reviews.append(review)
+        self._save(run)
+        return copy.deepcopy(review)
 
     def get(self, run_id: str) -> Run | None:
         if not RUN_ID_PATTERN.match(run_id):

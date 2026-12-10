@@ -20,6 +20,7 @@ Routes under `/api/` exist in `backend/main.py` today and are marked "implemente
 | `GET /api/runs/{run_id}/events` | Not in the planned API. |
 | `GET /api/runs/{run_id}/pages/{page_number}` | Not in the planned API. The rendered page image of an upload, so the reader view can show the original scan. |
 | `GET /api/runs/{run_id}/export` | Not in the planned API. Download a finished run as Word (.docx) or plain text (.txt). |
+| `POST /api/runs/{run_id}/reviews` | `POST /documents/{document_id}/reviews`: a librarian approves, corrects or rejects a finished run. |
 
 Uploads and run records are kept in local storage for now. Supabase is not connected yet.
 
@@ -506,6 +507,44 @@ Events arrive in stage order: `render`, `ocr`, `orchestrator_decision`, then the
 The frontend requests page 1 when the `render` stage's `agent_done` event arrives (its `result.pages` gives the page count) and offers one button per page for longer articles.
 
 **Errors:** `404` when the run does not exist, when `page_number` is below 1 or above `stages.render.pages` (also when rendering failed and no page was stored), or when the stored image is missing. `422` when `page_number` is not a whole number.
+
+### Submit Run Review (implemented prototype)
+
+| Item | Detail |
+| --- | --- |
+| Method | `POST` |
+| Route | `/api/runs/{run_id}/reviews` |
+| Purpose | A librarian records a decision on a finished run after checking it against the page image: `approved`, `corrected` (with corrected Rumi, translation or summary) or `rejected`. The AI outputs, the original OCR text and the run status are never changed. The review is appended to the run's `reviews` list (the last one counts) and saved once as `runs/{run_id}/reviews/review_NNNN.json`, which cannot be overwritten. The export uses the latest correction and names the reviewer. |
+| Success status | `201 CREATED` |
+
+**Request example**
+
+```json
+{
+  "decision": "corrected",
+  "reviewer": "Aminah",
+  "note": "Nama tempat dibetulkan.",
+  "corrections": { "translation": "Terjemahan yang dibetulkan." }
+}
+```
+
+**Response example**
+
+```json
+{
+  "number": 1,
+  "decision": "corrected",
+  "reviewer": "Aminah",
+  "note": "Nama tempat dibetulkan.",
+  "corrections": { "translation": "Terjemahan yang dibetulkan." },
+  "created_at": "2026-12-14T04:10:00+00:00",
+  "run_status_at_review": "needs_review"
+}
+```
+
+**Validation rules:** `decision` is one of `approved`, `corrected`, `rejected`. `reviewer` is 1 to 100 characters after trimming; `note` at most 2000. `corrections` may only hold `romanisation`, `translation` and `summary` (the Jawi OCR text cannot be corrected). A field sent back exactly as the AI wrote it, or blank, is not counted, and a `corrected` review must change at least one output. `approved` and `rejected` carry no corrections.
+
+**Errors:** `400` (blank reviewer, correction that changes nothing, corrections on approve or reject), `404` (unknown run), `409` (run still pending or running), `422` (unknown decision or field, text too long).
 
 ### Export Run (implemented prototype)
 
