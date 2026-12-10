@@ -95,11 +95,11 @@ python stage_metrics.py knowledge eval/knowledge.jsonl   # rows without "gold" u
 python stage_metrics.py rubric eval/translation_rubric.csv
 
 # Downstream evaluation (pre-registered design of 5 Dec 2026): outputs under data/downstream_eval/<split>/
-python scripts/eval_downstream.py generate --split validation --overwrite   # dry run / rater pilot
+python scripts/eval_downstream.py generate --split validation --overwrite   # dry run
 python scripts/eval_downstream.py generate --split test                     # once, from a clean checkout
 python scripts/eval_downstream.py generate --split train --articles <ids> --conditions C1,C2 --no-passages
-python scripts/eval_downstream.py sheets --run-dir data/downstream_eval/validation --pilot   # rater pilot: 4 passages, both raters
-python scripts/eval_downstream.py sheets --run-dir data/downstream_eval/test   # blind .xlsx sheets: 15 passages, both raters (zaba, hasnoor)
+python scripts/eval_downstream.py sheets --run-dir data/downstream_eval/validation --pilot   # layout check only (raters do no pilot)
+python scripts/eval_downstream.py sheets --run-dir data/downstream_eval/test   # one blind .xlsx sheet per rater: 4 passages, 8 items, about 12 minutes (zaba, hasnoor)
 python scripts/eval_downstream.py merge --run-dir data/downstream_eval/test    # after both raters finish
 python scripts/eval_downstream.py report --run-dir data/downstream_eval/test --run-dir data/downstream_eval/train
 # A live generate run uses only the pinned model (llm_config.DEFAULT_MODEL, so leave OPENROUTER_MODEL unset or equal

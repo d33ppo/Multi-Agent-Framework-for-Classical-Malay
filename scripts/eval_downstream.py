@@ -37,13 +37,14 @@ Steps:
             and never overwrites that copy. The locked 15.1% stays the official result.
   sheets    Blind rating sheets (.xlsx, Malay headers, 1-5 dropdowns, TRUE/FALSE tag cells)
             from translations.jsonl: random item ids, a fixed-seed shuffle, the condition
-            hidden, the C1 and C2 outputs of a passage in different halves. Pass 1 (fluency)
-            shows the output only; pass 2 (adequacy and error tags) shows the gold Rumi beside
-            it. Two raters, neither of them the developer (--raters, default zaba,hasnoor),
-            both rate every item: both outputs of 15 passages (--passages) chosen by article
-            in proportion to each article's passage count. rating_key.json (next to, not
-            inside, the sheets folder) maps items to passages and conditions: raters must not
-            open it.
+            hidden, the C1 and C2 outputs of a passage in different halves and never next to
+            each other. One sheet per rater (amendment of 10 Dec 2026, 15 minutes per rater):
+            the translation and its fluency score come first, then the gold Rumi source, the
+            adequacy score and the error tags. Two raters, neither of them the developer
+            (--raters, default zaba,hasnoor), both rate every item: both outputs of 4 passages
+            (--passages) chosen by article in proportion to each article's passage count.
+            rating_key.json (next to, not inside, the sheets folder) maps items to passages
+            and conditions: raters must not open it.
   merge     Joins the filled sheets with rating_key.json into rubric.csv, refusing blank or
             out-of-range ratings.
   report    Scores everything into report.json: the rubric (stage_metrics.rubric_report),
@@ -57,7 +58,7 @@ Usage (from the repo root):
     python scripts/eval_downstream.py generate --split validation --overwrite
     python scripts/eval_downstream.py generate --split test
     python scripts/eval_downstream.py generate --split train --articles 1950_11_002,... --conditions C1,C2 --no-passages
-    python scripts/eval_downstream.py sheets --run-dir data/downstream_eval/validation --pilot
+    python scripts/eval_downstream.py sheets --run-dir data/downstream_eval/validation --pilot   # layout check only
     python scripts/eval_downstream.py sheets --run-dir data/downstream_eval/test
     python scripts/eval_downstream.py merge --run-dir data/downstream_eval/test
     python scripts/eval_downstream.py report --run-dir data/downstream_eval/test [--run-dir data/downstream_eval/train]
@@ -76,6 +77,15 @@ Amendment of 6 Dec 2026 (made before any output was generated; also in docs/QATD
   article, so kappa rests on all 30 items. The other test passages are not rated by people.
   The pilot (--pilot) is 4 validation passages. Sheets are .xlsx with Malay headers, 1-5
   dropdowns and TRUE/FALSE tag cells.
+
+Amendment of 10 Dec 2026 (made before any test output was generated; also in docs/QATD.md):
+  The supervisor, Dr Shahreeza, set a limit of 15 minutes per rater. Both raters now rate the
+  same 4 test passages (8 items: C1 and C2 of each), stratified by article as before, in one
+  sheet per rater instead of two passes: about 1.5 minutes per item, 12 minutes in all.
+  Fluency comes before the source in each row so it can be scored first. There is no rater
+  pilot: the worked example in the rater guide takes its place, and --pilot is kept only for
+  the developer to check the sheet layout on validation outputs. Prompts, model, conditions
+  and targets are unchanged; kappa on 8 items is reported as indicative only.
 """
 
 from __future__ import annotations
@@ -117,10 +127,11 @@ SEED = 42
 RATERS = ("zaba", "hasnoor")
 # Passages each rater scores on a non-pilot run: both raters rate both outputs (C1, C2) of
 # the same passages, chosen by article in proportion to its passage count (amendment of
-# 6 Dec 2026). 15 passages = 30 items per rater, about 2 to 2.5 hours (can be split across days).
-RUBRIC_PASSAGES = 15
-PILOT_PASSAGES = 4  # --pilot with no number: 8 items, about 30 to 40 minutes per rater
-MINUTES_PER_ITEM_PASS = 2  # planning estimate only, reported with the sheets
+# 6 Dec 2026). 4 passages = 8 items per rater, about 12 minutes, inside the supervisor's
+# limit of 15 minutes per rater (amendment of 10 Dec 2026; was 15 passages, 30 items).
+RUBRIC_PASSAGES = 4
+PILOT_PASSAGES = 1  # --pilot with no number: a layout check by the developer; raters do no pilot
+MINUTES_PER_ITEM = 1.5  # planning estimate only (one sheet, both scores), reported with the sheets
 LEAD_SENTENCES = 3
 
 OUTPUT_FILES = ("passages.jsonl", "translations.jsonl", "articles.jsonl", "provenance.json")
@@ -661,8 +672,9 @@ def verify_manifest(run_dir: Path) -> None:
 
 # ── Rating sheets ─────────────────────────────────────────────────────
 
-FLUENCY_COLUMNS = ("item_id", "translation", "fluency", "comment")
-ADEQUACY_COLUMNS = ("item_id", "source_rumi", "translation", "adequacy", *sm.RUBRIC_TAGS, "comment")
+# One sheet per rater (amendment of 10 Dec 2026). The translation and its fluency score come
+# before the source, so the rater can score fluency before reading the source.
+RATING_COLUMNS = ("item_id", "translation", "fluency", "source_rumi", "adequacy", *sm.RUBRIC_TAGS, "comment")
 # Malay column headers shown to the raters; the code in brackets keeps each column unambiguous.
 HEADERS_MS = {
     "item_id": "ID Item",
@@ -677,7 +689,7 @@ HEADERS_MS = {
     "OLD": "Ejaan Lama Kekal (OLD)",
     "comment": "Catatan",
 }
-COLUMN_WIDTHS = {"item_id": 9, "translation": 70, "source_rumi": 70, "comment": 30}
+COLUMN_WIDTHS = {"item_id": 9, "translation": 60, "source_rumi": 60, "comment": 30}
 SCORE_COLUMNS = ("fluency", "adequacy")
 
 
@@ -751,9 +763,10 @@ def make_sheets(run_dir: Path, seed: int = SEED, raters: tuple[str, ...] = RATER
                 n_passages: int = RUBRIC_PASSAGES) -> dict:
     """
     Both raters rate every item: both outputs (C1, C2) of n_passages passages chosen by
-    select_rubric_passages.
-    pilot=N makes the rater pilot instead: N random passages, and every rater gets both
-    outputs of each. Not allowed on the test split, whose outputs raters see only once.
+    select_rubric_passages, in one sheet each (rating_sheet_name).
+    pilot=N makes a layout check instead: N random passages, both outputs of each. Not allowed
+    on the test split, whose outputs raters see only once. Raters do no pilot (amendment of
+    10 Dec 2026); the worked example in the rater guide takes its place.
     """
     raters = tuple(raters)
     if len(raters) != 2 or len(set(raters)) != 2:
@@ -790,6 +803,8 @@ def make_sheets(run_dir: Path, seed: int = SEED, raters: tuple[str, ...] = RATER
             half.append(by_passage[passage_id][condition])
     for half in halves:
         rng.shuffle(half)
+    if len(halves[1]) > 1 and halves[0][-1]["passage_id"] == halves[1][0]["passage_id"]:
+        halves[1].append(halves[1].pop(0))  # the two outputs of a passage are never next to each other
     ordered = halves[0] + halves[1]
 
     key = {}
@@ -803,8 +818,7 @@ def make_sheets(run_dir: Path, seed: int = SEED, raters: tuple[str, ...] = RATER
     sheet_dir.mkdir(parents=True, exist_ok=True)
     counts = {}
     for rater in raters:  # both raters get every item, in the same order
-        _write_xlsx(sheet_dir / f"{rater}_pass1_fluency.xlsx", FLUENCY_COLUMNS, items)
-        _write_xlsx(sheet_dir / f"{rater}_pass2_adequacy.xlsx", ADEQUACY_COLUMNS, items)
+        _write_xlsx(sheet_dir / rating_sheet_name(rater), RATING_COLUMNS, items)
         counts[rater] = len(items)
     per_article: dict[str, int] = {}
     for passage_id in by_passage:
@@ -815,7 +829,11 @@ def make_sheets(run_dir: Path, seed: int = SEED, raters: tuple[str, ...] = RATER
                                     "items": key}, indent=1), encoding="utf-8")
     return {"sheet_dir": str(sheet_dir), "key": str(key_path), "passages": len(by_passage), "items": len(items),
             "items_per_rater": counts, "passages_per_article": dict(sorted(per_article.items())),
-            "minutes_per_rater": len(items) * 2 * MINUTES_PER_ITEM_PASS, "pilot": pilot is not None}
+            "minutes_per_rater": len(items) * MINUTES_PER_ITEM, "pilot": pilot is not None}
+
+
+def rating_sheet_name(rater: str) -> str:
+    return f"{rater}_rating.xlsx"
 
 
 def select_rubric_passages(passage_articles: dict[str, str], n: int, seed: int = SEED) -> list[str]:
@@ -857,13 +875,12 @@ def merge_ratings(run_dir: Path) -> dict:
     low, high = sm.RUBRIC_SCALE
     merged, problems = [], []
     for rater in raters:
-        fluency = {r["item_id"]: r for r in _read_xlsx(sheet_dir / f"{rater}_pass1_fluency.xlsx")}
-        adequacy = {r["item_id"]: r for r in _read_xlsx(sheet_dir / f"{rater}_pass2_adequacy.xlsx")}
-        if set(fluency) != set(adequacy):
-            problems.append(f"{rater}: pass 1 and pass 2 list different items")
-        for item_id in sorted(set(fluency) & set(adequacy)):
+        sheet = {r["item_id"]: r for r in _read_xlsx(sheet_dir / rating_sheet_name(rater))}
+        if set(sheet) != set(key):
+            problems.append(f"{rater}: the sheet does not list exactly the items in rating_key.json")
+        for item_id in sorted(set(sheet) & set(key)):
             row = {"item_id": item_id, **key[item_id], "rater": rater}
-            for criterion, sheet in (("fluency", fluency), ("adequacy", adequacy)):
+            for criterion in ("fluency", "adequacy"):
                 value = sheet[item_id].get(criterion, "").strip()
                 if re.fullmatch(r"\d+\.0+", value):  # Excel may store a picked 4 as 4.0
                     value = value.split(".")[0]
@@ -872,7 +889,7 @@ def merge_ratings(run_dir: Path) -> dict:
                 row[criterion] = value
             for tag in sm.RUBRIC_TAGS:
                 try:
-                    row[tag] = sm.parse_tag(adequacy[item_id].get(tag))
+                    row[tag] = sm.parse_tag(sheet[item_id].get(tag))
                 except ValueError as exc:
                     problems.append(f"{rater} {item_id}: {exc}")
             merged.append(row)
@@ -1101,8 +1118,8 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--run-dir", action="append", required=True)
         if name == "sheets":
             p.add_argument("--pilot", type=int, nargs="?", const=PILOT_PASSAGES, default=None,
-                           help=f"Rater pilot on the validation split: N random passages (--pilot alone: "
-                                f"{PILOT_PASSAGES}), both raters rate all")
+                           help=f"Layout check on the validation split, not a rater pilot: N random passages "
+                                f"(--pilot alone: {PILOT_PASSAGES})")
             p.add_argument("--raters", default=",".join(RATERS),
                            help=f"The two raters, comma separated (default: {','.join(RATERS)})")
             p.add_argument("--passages", type=int, default=RUBRIC_PASSAGES,
