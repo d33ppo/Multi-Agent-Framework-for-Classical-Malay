@@ -105,7 +105,8 @@ The QA plan verifies the FYP prototype from upload to OCR, agent processing, sto
 | AG-15 | Temperature 0 and provenance | Run the live pipeline against faked OpenRouter, including a knowledge repair call. | Every request (translation, summary, knowledge, repair) has `temperature: 0`. The result has `provenance` with the model, mode, the `llm_config.AGENT_TEMPERATURES`, the git commit (`null` without git) and the SHA-256 of each prompt template; changing a prompt changes its hash. Prompt wording is unchanged. |  |
 | AG-16 | FR06 translation check | Check Malay text, English text, untranslated Jawi, empty output, and length ratios 0.49, 0.5, 2.0 and 2.01. | Malay passes. English and Jawi get `language`, empty gets `empty`. 0.5 and 2.0 pass, 0.49 and 2.01 get `length_ratio`. |  |
 | AG-17 | FR07 summary check | Check summaries of 1, 2, 3, 5 and 6 sentences, with abbreviations and initials, and at 40% and 41% of the translation. | 3 to 5 sentences pass; others get `sentence_count`. "Dr." and "A." do not end a sentence. 40% passes, 41% gets `length_ratio`. |  |
-| AG-18 | Grounding check | Summaries with numbers and names that are and are not in the translation. | Missing numbers and names are listed in `ungrounded_numbers` / `ungrounded_names` (`195` is not found inside `1950`; names match case-insensitively; sentence starters and titles are ignored). |  |
+| AG-18 | Grounding check | Summaries with numbers and names that are and are not in the translation. | Missing numbers and names are listed in `ungrounded_numbers` / `ungrounded_names` (`195` is not found inside `1950`; names match case-insensitively; sentence starters, titles and common Malay words in first position that the summary never capitalises mid-sentence are ignored: "Walaupun" is not flagged, "Fatmawati" is). |  |
+| AG-20 | Advisory entity-source check | Knowledge output with a name the agents filled in, a modernised spelling, and common words; run the pipeline. | The filled-in name is listed under `entity_sources.advisories` (`unverified_entities`), the modernised spelling (muhammadiah, Muhammadiyah) and common words are not, and `flag_count` and `needs_review` do not change. |  |
 | AG-19 | Output flags route to review without stopping the run | Fake a one-sentence summary and an English translation; make the checks crash. | The pipeline finishes with the outputs untouched, `output_checks_done` precedes `pipeline_done`, `needs_human_review` is true, and an upload run ends as `needs_review` with `output_checks` and `provenance` stored. A crash in the checks becomes `{error, needs_review: true}`. A clean run stays `completed`. |  |
 | AG-06 | Agent contradiction | Mock translation contradicting source meaning. | System flags contradiction for human review. |  |
 
@@ -197,6 +198,19 @@ Test split. If a test `generate` stops, nothing was saved and no output was read
 
 Limits. (1) Gemini 3.8 Flash is a reasoning model and the request does not set a reasoning effort, so the provider default applies; temperature 0 does not guarantee identical text. (2) The preflight compares the id OpenRouter returns, which was the plain id `google/gemini-3.8-flash` on 7 Dec 2026, not the dated slug, so it cannot detect OpenRouter pointing that id at a newer snapshot; check the canonical slug in OpenRouter's model list again on the day of the test run and record it.
 
+### Amendment of 8 Dec 2026: grounding check and an advisory entity check
+
+Dated 8 Dec 2026, made before any downstream test output was generated (on 8 Dec 2026 `data/downstream_eval/` held only the `validation` and `mock_validation` runs). It changes how the grounding check picks names out of a summary, which changes the pre-registered `ungrounded_rate` (SUM-05), and adds a check that is reported but never counted. Prompts, model, conditions, passages, references and targets are unchanged.
+
+| | Before | From 8 Dec 2026 |
+|---|---|---|
+| Capitalised first word of a sentence | Ignored only if on a short list of starters; any other word missing from the translation was flagged as a name | Also ignored when it is a common Malay word (`wordfreq` Zipf at least 4.0) that the summary never capitalises mid-sentence |
+| Entity names in the knowledge output | Not checked against the source | Listed as advisories when no word of the romanised source (Method B or A) is close to them; not part of `flag_count`, `needs_review` or any reported rate |
+
+Reason: in the demo check of 8 Dec 2026 the grounding check flagged "Walaupun" as an ungrounded name, a false positive that would also inflate `ungrounded_rate`. The same check showed that the agents can supply a name the OCR garbled ("Fatmah" and "Fatmawati" from the same Jawi in two runs), which no existing check sees. The entity check was measured on the 5 validation articles (C2) before it was wired in: it listed 4 of 95 entities, none of them errors, so it is advisory only.
+
+Effect on reporting: `ungrounded_rate` in the thesis is computed with the amended rule. The validation run of 8 Dec 2026 was generated before this change, so its stored `output_checks` use the old rule; it feeds no reported number. Limits: a common word used as a name ("Selangor") that appears only at the start of a sentence is no longer checked, and the entity check cannot tell a filled-in name from a correct foreign name that the romanisers cannot render.
+
 ## Summarisation Test Cases
 
 | ID | Test Case | Steps | Expected Result | Pass/Fail |
@@ -246,6 +260,7 @@ Limits. (1) Gemini 3.8 Flash is a reasoning model and the request does not set a
 | UX-03 | Compare original and processed text | User can view OCR, romanisation, translation, summary, and knowledge output. |  |
 | UX-04 | Submit review | User can approve or correct output. |  |
 | UX-05 | Demo flow | Supervisor/evaluator can follow the system from upload to final output. |  |
+| UX-06 | Reader view and technical details | The page opens in the reader view: Malay labels, a "Status semakan" card with one Malay sentence per gate result, incomplete stage and output-check flag, names to verify, and highlighted unknown words; no flag codes, ratios or confidence values. "Butiran teknikal" shows them, and the choice is kept after a reload. A clean run shows "Selesai", a flagged one "Perlu disemak", a failed one "Gagal". |  |
 
 ## Acceptance Criteria
 

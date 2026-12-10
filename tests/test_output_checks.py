@@ -132,20 +132,59 @@ class GroundingCheckTests(unittest.TestCase):
             "Menurut Tunku Abdul Rahman, Mesir dan Kaherah penting. Dr. Burhanuddin bin Haji Ali datang. "
             "Artikel ini ditulis. Guru-guru di Universiti Al Azhar mengajar. Ringkasan: Teks ini lama."
         )
-        # Sentence starters ("Menurut", "Artikel") and titles ("Dr.") are dropped, commas split names,
-        # "bin" joins a name, and lowercase "di" does not.
+        # Sentence starters ("Menurut", "Artikel"), common Malay words in first position ("Guru-guru")
+        # and titles ("Dr.") are dropped, commas split names, "bin" joins a name, and lowercase "di" does not.
         self.assertEqual(names, ["Tunku Abdul Rahman", "Mesir", "Kaherah", "Burhanuddin bin Haji Ali",
-                                 "Guru-guru", "Universiti Al Azhar"])
+                                 "Universiti Al Azhar"])
 
-    def test_sentence_initial_word_absent_from_the_translation_is_treated_as_a_name(self):
-        # Known limitation: a capitalised first word that is neither a listed sentence starter
-        # nor in the translation is flagged, because it cannot be told apart from a name.
-        result = oc.check_grounding("Pertemuan itu penting. Ia berlaku.", "Mereka bertemu.")
-        self.assertEqual(result["flags"][0]["items"], ["Pertemuan"])
+    def test_common_sentence_initial_word_absent_from_the_translation_is_not_a_name(self):
+        # "Walaupun" was flagged as an ungrounded name in the 8 Dec 2026 demo check.
+        result = oc.check_grounding("Walaupun hidup moden, beliau bertudung. Pertemuan itu penting.",
+                                    "Beliau tidak pernah menanggalkan tudung sekalipun hidup moden.")
+        self.assertEqual(result["flags"], [], result)
+
+    def test_uncommon_sentence_initial_word_absent_from_the_translation_is_a_name(self):
+        result = oc.check_grounding("Fatmawati bertudung. Ia berlaku.", "Ibu Fatmah bertudung.")
+        self.assertEqual(result["flags"][0]["items"], ["Fatmawati"])
+
+    def test_common_word_capitalised_mid_sentence_is_still_a_name(self):
+        # Known limitation, narrowed: a common word that starts a sentence is checked only when the
+        # summary also capitalises it mid-sentence ("Selangor" here); otherwise it counts as ordinary.
+        self.assertIn("Selangor", oc.summary_names("Selangor maju. Beliau ke Selangor semalam."))
+        self.assertNotIn("Selangor", oc.summary_names("Selangor maju. Beliau gembira."))
 
     def test_sentence_initial_common_word_is_grounded_case_insensitively(self):
         result = oc.check_grounding("Pertemuan itu penting. Beliau gembira.", "pertemuan itu berlaku dan beliau gembira")
         self.assertEqual(result["flags"], [])
+
+
+class EntitySourceCheckTests(unittest.TestCase):
+    # Method B left one word in Jawi; Method A rendered it differently. Both count as source.
+    METHOD_B = "gambar bakar nu bu bafai ⦅طمبه⦆ sukarno isteri presiden sukarno di jakarta ahli muhammadiah"
+    METHOD_A = "gambar bakar nu bu bafa tambah sukarno"
+
+    def test_a_name_the_agents_filled_in_is_listed_for_review(self):
+        knowledge = {"people": ["Ibu Fatmawati Sukarno", "Presiden Sukarno"], "places": ["Jakarta", "Indonesia"],
+                     "organizations": ["Muhammadiyah"], "dates": ["1950"]}
+        result = oc.check_entity_sources(knowledge, [self.METHOD_B, self.METHOD_A])
+        self.assertEqual(result["status"], "advisory")
+        self.assertEqual(result["advisories"][0]["items"], ["Ibu Fatmawati Sukarno"])
+        # Spelling modernised by the agents (muhammadiah -> Muhammadiyah) still matches; common
+        # words such as "Ibu", "Presiden" and "Indonesia" are not checked.
+        self.assertEqual(result["metrics"], {"entities_checked": 4, "unverified": 1})
+        self.assertEqual(result["flags"], [])
+
+    def test_advisory_never_counts_as_a_flag(self):
+        checks = oc.run_output_checks(source="ibu pada ibu pada ibu pada ibu pada ibu pada",
+                                      translation=FAKE_TRANSLATION, summary=FAKE_SUMMARY,
+                                      knowledge={"people": ["Fatmawati"]}, other_sources=("",))
+        self.assertEqual(checks["entity_sources"]["status"], "advisory")
+        self.assertEqual((checks["flag_count"], checks["needs_review"]), (0, False))
+        self.assertNotIn("entity_sources", oc.flagged_stages(checks))
+
+    def test_no_knowledge_skips_the_check(self):
+        self.assertEqual(oc.check_entity_sources("not json", [self.METHOD_B])["status"], "skipped")
+        self.assertNotIn("entity_sources", oc.run_output_checks(source=SOURCE, translation=MALAY, summary=""))
 
 
 class RunOutputChecksTests(unittest.TestCase):
@@ -229,6 +268,14 @@ class PipelineChecksTests(EnvTestCase):
         self.assertEqual(provenance["temperature"], llm_config.AGENT_TEMPERATURES)
         self.assertEqual(provenance["prompt_sha256"], llm_config.prompt_hashes())
         self.assertIn("git_commit", provenance)
+
+    def test_pipeline_runs_the_advisory_entity_check_on_both_romanisations(self):
+        self.answer_with(fake_openrouter)
+        final = run_final(LLMTextRuntime(model="vendor/model"))[-1]
+        entity = final["output_checks"]["entity_sources"]
+        self.assertIn(entity["status"], ("passed", "advisory", "skipped"))
+        self.assertEqual(final["output_checks"]["flag_count"],
+                         sum(len(final["output_checks"][s]["flags"]) for s in ("translation", "summary", "grounding")))
 
     def test_knowledge_repair_call_also_uses_temperature_zero(self):
         def bad_then_good(url, **kwargs):
