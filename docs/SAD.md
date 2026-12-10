@@ -244,7 +244,9 @@ flowchart LR
 
 **Original OCR output.** The provider output is saved per page, and the joined article text is saved once, before any agent runs. Storage saves are write-once, so later stages cannot overwrite them. Agents receive the text as input, and their outputs go into the run record.
 
-**Storage interface.** All files go through `Storage` (`save`, `load`, `exists`). `LocalStorage` keeps them under `STORAGE_DIR` (default `storage/`, not committed). Supabase Storage can replace it later without changing the callers.
+**Storage interface.** All files go through `Storage` (`save`, `load`, `exists`, `list`). `LocalStorage` keeps them under `STORAGE_DIR` (default `storage/`, not committed) and stays the main store.
+
+**Supabase database copy.** When `SUPABASE_URL` and `SUPABASE_SECRET_KEY` are set, `JobRunner` hands each run record to `SupabaseMirror` (`supabase_sync.py`) when the run is created, when it finishes and when it is reviewed. One background thread upserts it into four tables (`documents`, `pipeline_runs`, `stage_results`, `reviews`; see `DATABASE_SCHEMA.md`) through Supabase's REST API. The API never reads from Supabase, so a slow or missing network cannot slow or fail a run; a failed copy is logged and reported in `GET /api/health`. Manuscript text is copied only when `ALLOW_EXTERNAL_MANUSCRIPT_API=true`; files and page images stay local.
 
 ```text
 storage/

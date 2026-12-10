@@ -39,6 +39,7 @@ from llm_text_runtime import (
     env_value,
 )
 from ocr_providers import build_ocr_provider
+from supabase_sync import SupabaseMirror
 from pdf_render import UnreadableDocumentError, count_pages, detect_file_type
 from run_export import EXPORT_FORMATS, ExportNotReadyError, build_export, export_filename
 from pipeline_runner import iter_agent_pipeline, plan_agents
@@ -111,7 +112,7 @@ def get_job_runner() -> JobRunner:
     global _job_runner
     with _job_runner_lock:
         if _job_runner is None:
-            _job_runner = JobRunner(LocalStorage())
+            _job_runner = JobRunner(LocalStorage(), mirror=SupabaseMirror())
         return _job_runner
 
 
@@ -187,7 +188,7 @@ def _get_run(run_id: str) -> Run:
 
 @app.get("/api/health")
 def health() -> dict:
-    return {"status": "ok", "version": "0.1.0"}
+    return {"status": "ok", "version": "0.1.0", "database": get_job_runner().mirror.status()}
 
 
 @app.get("/api/config")

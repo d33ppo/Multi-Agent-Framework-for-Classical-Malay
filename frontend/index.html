@@ -469,6 +469,7 @@
         <span>Processing time: <strong id="metaTime" class="text-slate-700"></strong></span>
         <span>Temperature: <strong id="metaTemperature" class="text-slate-700"></strong></span>
         <span>Commit: <strong id="metaCommit" class="text-slate-700 font-mono"></strong></span>
+        <span>Database: <strong id="metaDb" class="text-slate-700">-</strong></span>
       </div>
 
     </div>
@@ -643,6 +644,7 @@
         document.getElementById('metaCommit').textContent =
           prov.git_commit ? prov.git_commit.slice(0, 7) + (prov.git_dirty ? ' (modified)' : '') : '-';
         document.getElementById('metaBar').classList.remove('hidden');
+        showDatabaseStatus();
 
       } else if (event.type === 'error') {
         showError(event.message);
@@ -765,6 +767,21 @@
       if (agent === 'translation')   SafeMarkdown.renderSafeMarkdown(document.getElementById('translationText'), result);
       if (agent === 'summary')       SafeMarkdown.renderSafeMarkdown(document.getElementById('summaryText'), result);
       if (agent === 'knowledge')     renderKnowledge(result);
+    }
+
+    // ── Database copy (technical view): GET /api/health ─────────
+    async function showDatabaseStatus() {
+      const el = document.getElementById('metaDb');
+      try {
+        // The copy runs in the background, so give it a moment before asking.
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        const db = (await (await fetch('/api/health')).json()).database || {};
+        if (!db.enabled) { el.textContent = 'local storage only (Supabase not configured)'; return; }
+        const failedLast = db.last_error_at && (!db.last_success || db.last_error_at > db.last_success);
+        el.textContent = failedLast
+          ? `Supabase copy failed (${db.last_error}); local copy is complete`
+          : `Supabase + local storage${db.copies_manuscript_text ? '' : ' (status only, no manuscript text)'}`;
+      } catch (_) { el.textContent = '-'; }
     }
 
     // ── Earlier uploads ───────────────────────────────────────────

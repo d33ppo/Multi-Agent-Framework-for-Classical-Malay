@@ -4,7 +4,89 @@
 
 **Project title:** Multi-Agent Framework for Classical Malay Understanding and Knowledge Extraction
 
-The prototype uses Supabase for database records and file storage. The schema is intentionally simple for FYP implementation and demonstration.
+## Implemented schema (Supabase, 4 tables, chosen 10 Dec 2026)
+
+The developer chose four tables, each used by the running system. They are created by `supabase/schema.sql` (paste into the Supabase SQL Editor once; running it again is safe) and written by `supabase_sync.py`.
+
+**Local storage stays the main store.** The API reads runs from `storage/` (behind the `Storage` interface), so the demo never waits for the network. Each run is copied to Supabase in a background thread when it is created, when it finishes, and when a librarian reviews it. Every copy is an upsert of the run's full state, so a copy missed because of a network error is filled in by the next one. A failed copy is logged and shown in `GET /api/health` (`database.last_error`); it never fails or slows a run. `python scripts/supabase_check.py` proves the connection and table setup, and `--backfill` copies every saved local run.
+
+**Security.** The backend uses the project's secret key (`SUPABASE_SECRET_KEY`, never sent to the browser, never committed). Row Level Security is on with no policies, and `anon`/`authenticated` have no grants, so the public key can read or write nothing.
+
+**Manuscript data.** Statuses, timings and error messages are always copied. OCR text, agent outputs and corrected text are copied only when `ALLOW_EXTERNAL_MANUSCRIPT_API=true`, the same switch that allows sending text to OpenRouter. Uploaded files and page images are never copied; `documents.storage_key` says where the original is kept locally.
+
+```mermaid
+erDiagram
+    documents ||--o{ pipeline_runs : "is processed by"
+    pipeline_runs ||--|{ stage_results : "has one per stage"
+    pipeline_runs ||--o{ reviews : "is reviewed in"
+
+    documents {
+        uuid id PK
+        text file_name
+        text file_type "pdf, png, jpeg"
+        int page_count
+        text storage_key "original file in local storage"
+        timestamptz created_at
+    }
+    pipeline_runs {
+        uuid id PK
+        uuid document_id FK
+        text status "pending, running, completed, needs_review, failed"
+        bool needs_human_review
+        text_array incomplete_stages
+        text error
+        text model
+        text mode "live or mock"
+        text ocr_provider
+        numeric ocr_mean_confidence
+        text ocr_text "original OCR output, never changed"
+        text romanisation
+        text translation
+        text summary
+        jsonb knowledge
+        jsonb output_checks
+        jsonb provenance
+        timestamptz created_at
+        timestamptz started_at
+        timestamptz finished_at
+    }
+    stage_results {
+        uuid run_id PK,FK
+        text stage PK "render, ocr, romanisation, agreement_gate, translation, summary, knowledge"
+        int stage_order
+        text status "pending, running, completed, incomplete, flagged, skipped"
+        numeric duration_seconds
+        text error "error message or skip reason"
+        int attempts
+        jsonb details "e.g. gate agreement and threshold"
+    }
+    reviews {
+        uuid run_id PK,FK
+        int review_number PK
+        text decision "approved, corrected, rejected"
+        text reviewer
+        text note
+        jsonb corrections "corrected text; AI text in pipeline_runs is kept"
+        text_array corrected_outputs
+        text run_status_at_review
+        timestamptz created_at
+    }
+```
+
+| Table | One row per | Written when | Key |
+| --- | --- | --- | --- |
+| `documents` | uploaded file | run created | `id` (the upload's document id) |
+| `pipeline_runs` | pipeline run of a document | run created, finished, reviewed | `id` (the run id) |
+| `stage_results` | stage of a run (7 per run) | run created and finished | (`run_id`, `stage`) |
+| `reviews` | librarian decision | review submitted | (`run_id`, `review_number`) |
+
+Why the run's outputs are columns of `pipeline_runs` and not separate tables: each run has exactly one romanisation, translation, summary and knowledge result, so separate one-to-one tables would only add joins. Why `stage_results` is its own table: it satisfies "store agent run status and error messages for every pipeline run" per stage, and lets the thesis query, for example, how often the agreement gate flagged (`select status, count(*) from stage_results where stage = 'agreement_gate' group by status`).
+
+### Change from the earlier 11-table plan
+
+The plan below (written before implementation) had 11 tables. It is kept for reference and is not built. `manuscript_files` became `documents`; `ocr_results`, `agent_runs` and the four per-output tables became `pipeline_runs` plus `stage_results`; `validation_reviews` became `reviews`. Not built: `users` (no login in the prototype; the reviewer types a name), `gold_standard_references` (gold data stays in the gitignored `data/gold/` files used by the offline evaluation scripts) and `system_logs` (errors are kept per stage in `stage_results.error` and in the Python log).
+
+## Earlier plan (not built)
 
 ## Mermaid ERD
 
