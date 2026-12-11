@@ -275,6 +275,20 @@ Effect on reporting: `ungrounded_rate` in the thesis is computed with the amende
 | UX-05 | Demo flow | Supervisor/evaluator can follow the system from upload to final output. |  |
 | UX-06 | Reader view and technical details | The page opens in the reader view: Malay labels, a "Status semakan" card with one Malay sentence per gate result, incomplete stage and output-check flag, names to verify, and highlighted unknown words; no flag codes, ratios or confidence values. "Butiran teknikal" shows them, and the choice is kept after a reload. A clean run shows "Selesai", a flagged one "Perlu disemak", a failed one "Gagal". |  |
 
+## User Acceptance Test (14 Dec 2026, Za'ba librarians)
+
+A moderated remote UAT with staff of Perpustakaan Peringatan Za'ba over Google Meet. The developer shares the screen and clicks only what the participant says; participants do not operate the system themselves. The Malay pack (consent text, task script, SUS form, acceptance question, result sheet) is a separate printable document, kept with the report appendix. The page is a 1950_07 page other than the demo page 1950_07_002; issue 1950_07 is outside the dataset, so no locked test article is shown.
+
+| ID | Task (participant leads) | Expected result | Covers | Pass/Fail |
+| --- | --- | --- | --- | --- |
+| UAT-01 | Upload the scan and run it | Upload, "Jalankan", every stage ticked, final status read out | UX-01, UX-02 |  |
+| UAT-02 | Say what the article is about, one person and one place | Uses "Ringkasan" or "Terjemahan" and the "Tokoh" and "Tempat" cards; names match the run | UX-03 |  |
+| UAT-03 | Can the result be quoted as it is, and why | Reads "Status semakan" and gives a reason that matches one of its sentences | UX-06 |  |
+| UAT-04 | Check one name to verify against the page image; explain a highlighted Rumi word | Finds the name on the page image; says the word was not in the dictionary | UX-03, UX-06 |  |
+| UAT-05 | Find the model and OCR confidence, then go back | Ticks "Butiran teknikal", finds both, unticks it | UX-06 |  |
+
+Result per task: Lulus (done unaided within 3 minutes), Dibantu (one hint given), Gagal. Each participant then fills the 10 SUS items (Brooke 1996, Malay wording; scored 0 to 100) and one acceptance question (yes / yes with improvements / no). Acceptance rule, fixed before the session: at least 4 of 5 tasks Lulus and a majority answering yes or yes with improvements. SUS is reported per participant with mean and range and compared with the average of 68 (Lewis and Sauro 2018), not used as a pass mark, because about 5 participants who steered rather than used the system give indicative results only. UX-04 (submit review) is not tested: the prototype has no approve or correct action and no export.
+
 ## Acceptance Criteria
 
 | Area | Acceptance Criteria |
