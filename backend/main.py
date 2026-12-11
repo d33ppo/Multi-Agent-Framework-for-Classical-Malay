@@ -38,6 +38,7 @@ from llm_text_runtime import (
 )
 from ocr_providers import build_ocr_provider
 from pdf_render import UnreadableDocumentError, count_pages, detect_file_type
+from run_export import EXPORT_FORMATS, ExportNotReadyError, build_export, export_filename
 from pipeline_runner import iter_agent_pipeline, plan_agents
 
 DEFAULT_CORS_ORIGINS = "http://localhost:5173,http://localhost:8000"
@@ -324,6 +325,32 @@ def get_run_page(run_id: str, page_number: int) -> Response:
         storage.load(key),
         media_type="image/png",
         headers={"Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@app.get("/api/runs/{run_id}/export")
+def export_run(run_id: str, format: str = "docx") -> Response:
+    """
+    Download a finished run as a Word (.docx) or plain text (.txt) file: Jawi OCR text, Rumi,
+    translation, summary and knowledge, with the run status and the AI-assisted warning.
+    Built from the saved record only; nothing is re-run and the record is not changed.
+    """
+    fmt = format.lower()
+    if fmt not in EXPORT_FORMATS:
+        raise HTTPException(status_code=400, detail=f"Unsupported export format. Use one of: {', '.join(EXPORT_FORMATS)}.")
+    record = _get_run(run_id).to_dict()
+    try:
+        data = build_export(record, fmt)
+    except ExportNotReadyError as exc:
+        raise HTTPException(status_code=409, detail="The run has not finished yet, so it cannot be exported.") from exc
+    return Response(
+        data,
+        media_type=EXPORT_FORMATS[fmt],
+        headers={
+            "Content-Disposition": f'attachment; filename="{export_filename(record, fmt)}"',
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 

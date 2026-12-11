@@ -276,6 +276,7 @@ Effect on reporting: `ungrounded_rate` in the thesis is computed with the amende
 | UX-06 | Reader view and technical details | The page opens in the reader view: Malay labels, a "Status semakan" card with one Malay sentence per gate result, incomplete stage and output-check flag, names to verify, and highlighted unknown words; no flag codes, ratios or confidence values. "Butiran teknikal" shows them, and the choice is kept after a reload. A clean run shows "Selesai", a flagged one "Perlu disemak", a failed one "Gagal". |  |
 | UX-07 | Original scan in the reader view | After an upload, an "Imej halaman asal" card shows the rendered page as soon as rendering finishes, with one button per page for a longer article; clicking the image opens it full size in a new tab. Pasted text shows no scan card. |  |
 | UX-08 | LLM Markdown shown safely | `**bold**`, `*italic*`, headings and bullets in the translation, summary and knowledge chips are shown as formatting, never as asterisks. Model text is never parsed as HTML: `<script>` or `<img onerror>` in an output is shown as text (`tests/test_safe_markdown.js`). The stored outputs and the prompts are unchanged. |  |
+| UX-09 | Save the result | After an upload run finishes, "Simpan hasil" downloads a Word (.docx) and a text (.txt) file with the Jawi OCR text, Rumi, translation, summary, knowledge, the Malay status and the AI-assisted warning, and "Cetak / Simpan PDF" prints only the results. The stored run is unchanged (`tests/test_run_export.py`). |  |
 
 ## User Acceptance Test (14 Dec 2026, Za'ba librarians)
 

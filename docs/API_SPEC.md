@@ -19,6 +19,7 @@ Routes under `/api/` exist in `backend/main.py` today and are marked "implemente
 | `GET /api/runs/{run_id}` | `GET /pipeline/{pipeline_id}/status` and the result routes (`GET /ocr-results/...`). |
 | `GET /api/runs/{run_id}/events` | Not in the planned API. |
 | `GET /api/runs/{run_id}/pages/{page_number}` | Not in the planned API. The rendered page image of an upload, so the reader view can show the original scan. |
+| `GET /api/runs/{run_id}/export` | Not in the planned API. Download a finished run as Word (.docx) or plain text (.txt). |
 
 Uploads and run records are kept in local storage for now. Supabase is not connected yet.
 
@@ -505,6 +506,19 @@ Events arrive in stage order: `render`, `ocr`, `orchestrator_decision`, then the
 The frontend requests page 1 when the `render` stage's `agent_done` event arrives (its `result.pages` gives the page count) and offers one button per page for longer articles.
 
 **Errors:** `404` when the run does not exist, when `page_number` is below 1 or above `stages.render.pages` (also when rendering failed and no page was stored), or when the stored image is missing. `422` when `page_number` is not a whole number.
+
+### Export Run (implemented prototype)
+
+| Item | Detail |
+| --- | --- |
+| Method | `GET` |
+| Route | `/api/runs/{run_id}/export?format=docx` or `?format=txt` (default `docx`) |
+| Purpose | Download a finished upload run as a file a librarian can keep: header (file name, run id, date, status in Malay, model), the AI-assisted warning, then 1. Jawi OCR text exactly as stored, 2. Rumi (words kept in Jawi between ⟦ ⟧ are highlighted in Word), 3. translation, 4. summary, 5. knowledge. Markdown marks from the LLM become bold and italic in Word and are removed in the text file. Built from the saved run record by `run_export.py`; nothing is re-run and the record is not changed. A stage with no output says "(Tiada hasil untuk peringkat ini.)" instead of being left out. |
+| Success status | `200 OK` with `Content-Disposition: attachment; filename="qalam_<file name>_<first 8 characters of run id>.<format>"` |
+
+The reader view's "Simpan hasil" card links to both formats and has a "Cetak / Simpan PDF" button that prints only the results (browser print, which also shapes the Jawi correctly). Pasted-text runs have no run id, so only the print button is offered for them.
+
+**Errors:** `400` for another format, `404` when the run does not exist, `409` while the run is still pending or running. A failed run can be exported, so its partial output is not lost.
 
 ### Run Individual Agent
 
