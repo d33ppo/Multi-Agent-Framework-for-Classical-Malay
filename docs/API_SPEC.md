@@ -16,6 +16,7 @@ Routes under `/api/` exist in `backend/main.py` today and are marked "implemente
 | `GET /api/config` | Not in the planned API. |
 | `POST /api/pipeline/run` | Agent pipeline on pasted Jawi text. |
 | `POST /api/documents` | `POST /documents`, `POST /documents/{document_id}/ocr` and `POST /ocr-results/{ocr_result_id}/pipeline` in one call: upload, OCR and the agent pipeline run as one background job. |
+| `GET /api/runs` | Not in the planned API. Recent upload runs, newest first, for the history list. |
 | `GET /api/runs/{run_id}` | `GET /pipeline/{pipeline_id}/status` and the result routes (`GET /ocr-results/...`). |
 | `GET /api/runs/{run_id}/events` | Not in the planned API. |
 | `GET /api/runs/{run_id}/pages/{page_number}` | Not in the planned API. The rendered page image of an upload, so the reader view can show the original scan. |
@@ -387,6 +388,35 @@ model=google/gemini-3.8-flash
 | `503` | Live LLM calls are not available (same rule as `/api/pipeline/run`), `OCR_PROVIDER` names an unknown provider, or the `trocr` provider is chosen but its model folder or line detector file is missing, or its weights or detector image size differ from the evaluated models in `ocr_training/evaluated_models.json` (the message names the difference) while `OCR_ALLOW_UNEVALUATED_MODEL` is not `true`. |
 
 Nothing is stored when the request is rejected.
+
+### List Runs (implemented prototype)
+
+| Item | Detail |
+| --- | --- |
+| Method | `GET` |
+| Route | `/api/runs?limit=20` (1 to 100, default 20) |
+| Purpose | The newest upload runs first, as short summaries for the "Dokumen terdahulu" list: runs in memory plus every saved `runs/{run_id}/run.json`. A record that cannot be read is skipped and logged. No outputs are returned; open a run with `GET /api/runs/{run_id}` or replay it with its events route. |
+| Success status | `200 OK` |
+
+**Response example**
+
+```json
+{
+  "runs": [
+    {
+      "run_id": "0f3c...",
+      "file_name": "1950_07_005.pdf",
+      "page_count": 1,
+      "status": "needs_review",
+      "created_at": "2026-12-14T04:02:11+00:00",
+      "finished_at": "2026-12-14T04:03:40+00:00",
+      "review": { "decision": "approved", "reviewer": "Aminah", "created_at": "2026-12-14T04:10:00+00:00" }
+    }
+  ]
+}
+```
+
+**Errors:** `400` when `limit` is outside 1 to 100, `422` when it is not a whole number.
 
 ### Get Run (implemented prototype)
 

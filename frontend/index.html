@@ -150,6 +150,30 @@
       </div>
     </div>
 
+    <!-- Earlier uploads (GET /api/runs), newest first. "Buka" replays a saved run on this page. -->
+    <div id="historyCard" class="no-print bg-white rounded-2xl shadow-sm border border-slate-200 p-6 mb-4">
+      <div class="flex items-center gap-2 mb-3">
+        <h2 class="text-sm font-semibold text-slate-600 uppercase tracking-wide">Dokumen terdahulu</h2>
+        <span class="tech-only text-xs text-slate-400">GET /api/runs</span>
+        <button type="button" onclick="loadHistory()" class="ml-auto text-xs text-blue-700 hover:underline">Muat semula</button>
+      </div>
+      <p id="historyEmpty" class="text-sm text-slate-500">Belum ada dokumen yang dimuat naik.</p>
+      <div class="overflow-x-auto">
+        <table id="historyTable" class="hidden w-full text-sm">
+          <thead>
+            <tr class="text-left text-xs text-slate-500 border-b border-slate-100">
+              <th class="py-1.5 pr-3 font-medium">Tarikh</th>
+              <th class="py-1.5 pr-3 font-medium">Fail</th>
+              <th class="py-1.5 pr-3 font-medium">Status</th>
+              <th class="py-1.5 pr-3 font-medium">Semakan pustakawan</th>
+              <th class="py-1.5"></th>
+            </tr>
+          </thead>
+          <tbody id="historyRows"></tbody>
+        </table>
+      </div>
+    </div>
+
     <!-- Error box -->
     <div id="errorBox" class="hidden bg-red-50 border border-red-200 text-red-700 rounded-xl px-5 py-3 text-sm mb-4">
       <strong>Ralat:</strong> <span id="errorMsg"></span>
@@ -743,6 +767,77 @@
       if (agent === 'knowledge')     renderKnowledge(result);
     }
 
+    // ── Earlier uploads ───────────────────────────────────────────
+    const STATUS_MS = { completed: 'Selesai', needs_review: 'Perlu disemak', failed: 'Gagal', running: 'Sedang diproses', pending: 'Menunggu' };
+    const STATUS_COLOURS = { completed: 'bg-green-100 text-green-800', needs_review: 'bg-amber-100 text-amber-800', failed: 'bg-red-100 text-red-800' };
+
+    async function loadHistory() {
+      let runs = [];
+      try {
+        const res = await fetch('/api/runs?limit=20');
+        if (!res.ok) return;
+        runs = (await res.json()).runs || [];
+      } catch (_) { return; }
+      const rows = document.getElementById('historyRows');
+      rows.innerHTML = '';
+      runs.forEach(run => {
+        const tr = document.createElement('tr');
+        tr.className = 'border-b border-slate-50';
+        const cell = (text, cls) => {
+          const td = document.createElement('td');
+          td.className = `py-1.5 pr-3 ${cls || ''}`;
+          td.textContent = text;
+          tr.appendChild(td);
+          return td;
+        };
+        cell(run.created_at ? formatTime(run.created_at) : '-', 'text-slate-500 whitespace-nowrap');
+        cell(run.file_name || '(tanpa nama)', 'text-slate-700 break-all');
+        const status = cell('', '');
+        const chip = document.createElement('span');
+        chip.className = `text-xs font-semibold px-2 py-0.5 rounded-full ${STATUS_COLOURS[run.status] || 'bg-slate-100 text-slate-600'}`;
+        chip.textContent = STATUS_MS[run.status] || run.status || '-';
+        status.appendChild(chip);
+        cell(run.review ? `${REVIEW_VERBS[run.review.decision] || run.review.decision} oleh ${run.review.reviewer}` : 'Belum disemak',
+             run.review ? 'text-slate-700' : 'text-slate-400');
+        const action = cell('', 'text-right');
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'text-xs font-medium px-3 py-1 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50';
+        button.textContent = 'Buka';
+        button.onclick = () => openRun(run.run_id);
+        action.appendChild(button);
+        rows.appendChild(tr);
+      });
+      document.getElementById('historyTable').classList.toggle('hidden', runs.length === 0);
+      document.getElementById('historyEmpty').classList.toggle('hidden', runs.length > 0);
+    }
+
+    // Replays the saved run through the same event handlers as a live run, then adds its latest review.
+    async function openRun(runId) {
+      if (running) return;
+      setMode('upload');
+      startRun();
+      currentRunId = runId;
+      try {
+        const events = await fetch(`/api/runs/${encodeURIComponent(runId)}/events`);
+        if (!events.ok) throw new Error(await errorDetail(events));
+        await readEventStream(events);
+        const res = await fetch(`/api/runs/${encodeURIComponent(runId)}`);
+        if (!res.ok) throw new Error(await errorDetail(res));
+        const reviews = (await res.json()).reviews || [];
+        if (reviews.length) {
+          review.human = reviews[reviews.length - 1];
+          showCorrections(review.human.corrections || {});
+        }
+        renderReview();
+        document.getElementById('pipelineLog').scrollIntoView({ behavior: 'smooth' });
+      } catch (err) {
+        showError(`Dokumen tidak dapat dibuka: ${err.message}`);
+      } finally {
+        endRun();
+      }
+    }
+
     // ── Save the result ───────────────────────────────────────────
     function exportUrl(runId, format) {
       return `/api/runs/${encodeURIComponent(runId)}/export?format=${format}`;
@@ -884,6 +979,7 @@
     function endRun() {
       running = false;
       setLoading(false);
+      loadHistory();
     }
 
     async function runPipeline() {
@@ -1186,6 +1282,7 @@
         review.human = saved;
         showCorrections(saved.corrections || {});
         renderReview();
+        loadHistory();
       } catch (err) {
         const message = err.message.includes('at least one output')
           ? 'Tiada perubahan dibuat pada teks. Ubah sekurang-kurangnya satu bahagian, atau pilih "Sahkan hasil".'
@@ -1332,6 +1429,7 @@
       } catch (_) { /* keep the "Server default" option */ }
     }
     loadConfig();
+    loadHistory();
     setMode('upload');
     let savedView = null;
     try { savedView = localStorage.getItem('qalam-view'); } catch (_) {}

@@ -323,6 +323,14 @@ def upload_document(file: UploadFile = File(...), model: str | None = Form(None)
     }
 
 
+@app.get("/api/runs")
+def list_runs(limit: int = 20) -> dict:
+    """Recent upload runs, newest first, for the history list (summaries only, no outputs)."""
+    if not 1 <= limit <= 100:
+        raise HTTPException(status_code=400, detail="limit must be between 1 and 100.")
+    return {"runs": get_job_runner().recent_runs(limit)}
+
+
 @app.get("/api/runs/{run_id}")
 def get_run(run_id: str) -> dict:
     """Status, stage statuses and outputs of one run."""
