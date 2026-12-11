@@ -308,17 +308,19 @@ Earlier sheets: pilot sheets made from the validation run before this change (tw
 
 ## User Acceptance Test (14 Dec 2026, Za'ba librarians)
 
-A moderated remote UAT with staff of Perpustakaan Peringatan Za'ba over Google Meet. The developer shares the screen and clicks only what the participant says; participants do not operate the system themselves. The Malay pack (consent text, task script, SUS form, acceptance question, result sheet) is a separate printable document, kept with the report appendix. The page is a 1950_07 page other than the demo page 1950_07_002; issue 1950_07 is outside the dataset, so no locked test article is shown.
+A moderated remote UAT with staff of Perpustakaan Peringatan Za'ba over Google Meet. The developer shares the screen and clicks only what the participant says; participants do not operate the system themselves. The Malay pack (consent text, task script, task cards, SUS form, acceptance question, result sheet, Google Form script) is kept outside the repository with the report appendix. The page is `1950_07_003` (`data/uat/1950_07_003.pdf`), not the demo page 1950_07_002; issue 1950_07 is outside the dataset, so no locked test article is shown. The server runs with a fresh `STORAGE_DIR` so "Dokumen terdahulu" holds only the session's run.
 
 | ID | Task (participant leads) | Expected result | Covers | Pass/Fail |
 | --- | --- | --- | --- | --- |
-| UAT-01 | Upload the scan and run it | Upload, "Jalankan", every stage ticked, final status read out | UX-01, UX-02 |  |
-| UAT-02 | Say what the article is about, one person and one place | Uses "Ringkasan" or "Terjemahan" and the "Tokoh" and "Tempat" cards; names match the run | UX-03 |  |
+| UAT-01 | Upload the scan and run it | Upload, "Jalankan", every stage ticked, "Imej halaman asal" shown, final status read out | UX-01, UX-02, UX-07 |  |
+| UAT-02 | Say what the article is about, one person and one place | Uses "Ringkasan" or "Terjemahan" and the "Tokoh" and "Tempat" cards; names match the run | UX-03, UX-08 |  |
 | UAT-03 | Can the result be quoted as it is, and why | Reads "Status semakan" and gives a reason that matches one of its sentences | UX-06 |  |
-| UAT-04 | Check one name to verify against the page image; explain a highlighted Rumi word | Finds the name on the page image; says the word was not in the dictionary | UX-03, UX-06 |  |
-| UAT-05 | Find the model and OCR confidence, then go back | Ticks "Butiran teknikal", finds both, unticks it | UX-06 |  |
+| UAT-04 | Check one name to verify against the page image; explain a highlighted Rumi word | Finds the name on the enlarged page image; says the word was not in the dictionary | UX-03, UX-06, UX-07 |  |
+| UAT-05 | Record a review decision under the participant code | "Semakan pustakawan": code as reviewer name, "Betulkan teks" then "Simpan pembetulan" (or "Sahkan hasil"); the card shows the decision, code and time | UX-04 |  |
+| UAT-06 | Save the result as Word | "Simpan hasil", "Muat turun Word (.docx)"; the file holds the outputs, the status, the AI-assisted warning and the UAT-05 correction | UX-09 |  |
+| UAT-07 (optional, not scored) | Find the model and OCR confidence, then go back | Ticks "Butiran teknikal", finds both, unticks it | UX-06 |  |
 
-Result per task: Lulus (done unaided within 3 minutes), Dibantu (one hint given), Gagal. Each participant then fills the 10 SUS items (Brooke 1996, Malay wording; scored 0 to 100) and one acceptance question (yes / yes with improvements / no). Acceptance rule, fixed before the session: at least 4 of 5 tasks Lulus and a majority answering yes or yes with improvements. SUS is reported per participant with mean and range and compared with the average of 68 (Lewis and Sauro 2018), not used as a pass mark, because about 5 participants who steered rather than used the system give indicative results only. UX-04 (submit review) is not tested: the prototype has no approve or correct action and no export.
+Result per task: Lulus (done unaided within 3 minutes), Dibantu (one hint given), Gagal. Each participant then fills, on a Google Form, the 10 items of the Malay-SUS (SKAMA, Mohamad Marzuki, Yaacob and Yaacob 2018, JMIR Human Factors 5(2):e10308; "aplikasi mudah alih" changed to "sistem"; scored 0 to 100 as in Brooke 1996) and one acceptance question (yes / yes with improvements / no). Acceptance rule, fixed by the developer on 11 Dec 2026 before the session: at least 5 of 6 scored tasks (UAT-01 to UAT-06) Lulus and a majority answering yes or yes with improvements. SUS is reported per participant with mean and range and compared with the average of 68 (Lewis and Sauro 2018), not used as a pass mark, because about 5 or 6 participants who steered rather than used the system give indicative results only.
 
 ## Acceptance Criteria
 
