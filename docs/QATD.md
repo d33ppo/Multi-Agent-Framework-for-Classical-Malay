@@ -297,7 +297,7 @@ Earlier sheets: pilot sheets made from the validation run before this change (tw
 | UX-01 | Upload document from frontend | User can upload without technical steps. |  |
 | UX-02 | View pipeline status | User can see pending/running/completed/needs_review states. |  |
 | UX-03 | Compare original and processed text | User can view OCR, romanisation, translation, summary, and knowledge output. |  |
-| UX-04 | Submit review | User can approve or correct output. |  |
+| UX-04 | Submit review | User can approve or correct output. In "Status semakan", after an upload run ends: name, optional note, "Sahkan hasil", "Betulkan teks" (edit Rumi, translation, summary, then "Simpan pembetulan") and "Tolak hasil". The card then shows who decided and when, the corrected text replaces the AI text on the page and in the export, and the stored AI output and run status are unchanged (`tests/test_reviews.py`). |  |
 | UX-05 | Demo flow | Supervisor/evaluator can follow the system from upload to final output. |  |
 | UX-06 | Reader view and technical details | The page opens in the reader view: Malay labels, a "Status semakan" card with one Malay sentence per gate result, incomplete stage and output-check flag, names to verify, and highlighted unknown words; no flag codes, ratios or confidence values. "Butiran teknikal" shows them, and the choice is kept after a reload. A clean run shows "Selesai", a flagged one "Perlu disemak", a failed one "Gagal". |  |
 | UX-07 | Original scan in the reader view | After an upload, an "Imej halaman asal" card shows the rendered page as soon as rendering finishes, with one button per page for a longer article; clicking the image opens it full size in a new tab. Pasted text shows no scan card. |  |

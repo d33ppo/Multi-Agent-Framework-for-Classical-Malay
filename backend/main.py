@@ -21,11 +21,13 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.datastructures import Headers
 
 from document_storage import LocalStorage
-from job_runner import JobRunner, Run, page_image_key
+from job_runner import REVIEW_DECISIONS, JobRunner, Run, RunNotFinishedError, page_image_key
 from llm_text_runtime import (
     LLMNotConfiguredError,
     LLMTextRuntime,
@@ -111,6 +113,24 @@ def get_job_runner() -> JobRunner:
         if _job_runner is None:
             _job_runner = JobRunner(LocalStorage())
         return _job_runner
+
+
+MAX_REVIEW_TEXT_CHARS = 100000
+
+
+class ReviewCorrections(BaseModel):
+    """Corrected text for the outputs a librarian may correct. The Jawi OCR text is never corrected."""
+    model_config = ConfigDict(extra="forbid")  # ocr_text or any other field is refused with 422
+    romanisation: str | None = Field(None, max_length=MAX_REVIEW_TEXT_CHARS)
+    translation: str | None = Field(None, max_length=MAX_REVIEW_TEXT_CHARS)
+    summary: str | None = Field(None, max_length=MAX_REVIEW_TEXT_CHARS)
+
+
+class ReviewRequest(BaseModel):
+    decision: Literal[REVIEW_DECISIONS]  # approved | corrected | rejected
+    reviewer: str = Field(..., max_length=100)
+    note: str = Field("", max_length=2000)
+    corrections: ReviewCorrections | None = None
 
 
 class PipelineRequest(BaseModel):
@@ -326,6 +346,40 @@ def get_run_page(run_id: str, page_number: int) -> Response:
         media_type="image/png",
         headers={"Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff"},
     )
+
+
+@app.post("/api/runs/{run_id}/reviews", status_code=201)
+def submit_review(run_id: str, request: ReviewRequest) -> dict:
+    """
+    A librarian approves, corrects or rejects a finished run. The AI outputs and the run status
+    are not changed: the review (with any corrected text) is stored beside them, write-once.
+    """
+    run = _get_run(run_id)
+    reviewer = request.reviewer.strip()
+    if not reviewer:
+        raise HTTPException(status_code=400, detail="Reviewer name cannot be empty.")
+    corrections = request.corrections.model_dump(exclude_none=True) if request.corrections else {}
+    # A field left exactly as the AI wrote it is not a correction.
+    outputs = run.to_dict().get("outputs") or {}
+    corrections = {
+        key: value.strip() for key, value in corrections.items()
+        if value.strip() and value.strip() != _output_text(outputs, key).strip()
+    }
+    try:
+        return get_job_runner().add_review(
+            run, decision=request.decision, reviewer=reviewer, note=request.note.strip(), corrections=corrections,
+        )
+    except RunNotFinishedError as exc:
+        raise HTTPException(status_code=409, detail="The run has not finished yet, so it cannot be reviewed.") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def _output_text(outputs: dict, key: str) -> str:
+    value = outputs.get(key) or ""
+    if isinstance(value, dict):  # romanisation is stored as its whole result
+        value = value.get("text") or ""
+    return str(value)
 
 
 @app.get("/api/runs/{run_id}/export")
