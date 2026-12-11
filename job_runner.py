@@ -32,6 +32,7 @@ from llm_text_runtime import LLMTextRuntime, _get_int_env
 from ocr_providers import OCRProvider, PageImage, safe_document_name
 from pdf_render import iter_page_pngs, render_dpi
 from pipeline_runner import iter_agent_pipeline, plan_agents
+from supabase_sync import DisabledMirror, SupabaseMirror
 
 logger = logging.getLogger(__name__)
 
@@ -155,14 +156,17 @@ class Run:
 
 
 class JobRunner:
-    def __init__(self, storage: Storage, workers: int | None = None):
+    def __init__(self, storage: Storage, workers: int | None = None, mirror: SupabaseMirror | None = None):
         self.storage = storage
+        # Copies run records to Supabase in the background; local storage stays the main store.
+        self.mirror = mirror or DisabledMirror()
         self._pool = ThreadPoolExecutor(max_workers=workers or job_workers(), thread_name_prefix="pipeline-job")
         self._runs: dict[str, Run] = {}
         self._lock = threading.Lock()
 
     def shutdown(self) -> None:
         self._pool.shutdown(wait=True)
+        self.mirror.shutdown()
 
     # ── Creating and finding runs ─────────────────────────────────
 
@@ -206,6 +210,7 @@ class JobRunner:
             self._runs[run_id] = run
             self._drop_old_finished_runs()
         self._save(run)
+        self.mirror.submit(run.to_dict())
         self._pool.submit(self._execute, run, runtime, provider)
         return run
 
@@ -258,6 +263,7 @@ class JobRunner:
             )
             reviews.append(review)
         self._save(run)
+        self.mirror.submit(run.to_dict())
         return copy.deepcopy(review)
 
     def recent_runs(self, limit: int = 20) -> list[dict[str, Any]]:
@@ -350,6 +356,7 @@ class JobRunner:
             needs_human_review=status != "completed",
         )
         self._save(run)
+        self.mirror.submit(run.to_dict())
 
     @staticmethod
     def _done_event(run: Run, status: str, error: str | None, total_duration: float | None) -> dict[str, Any]:

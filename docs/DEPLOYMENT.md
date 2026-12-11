@@ -22,9 +22,8 @@ Create a local `.env` file for development. Do not commit real secret values.
 
 ```bash
 SUPABASE_URL=
-SUPABASE_SERVICE_ROLE_KEY=
-SUPABASE_ANON_KEY=
-SUPABASE_STORAGE_BUCKET=manuscripts
+SUPABASE_SECRET_KEY=
+SUPABASE_DISABLED=
 
 OPENROUTER_API_KEY=
 OPENROUTER_MODEL=
@@ -171,11 +170,16 @@ http://localhost:8000
 
 ## Supabase Setup
 
-1. Create a Supabase project.
-2. Create a storage bucket named `manuscripts`.
-3. Create the tables listed in [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md).
-4. Add local environment variables for Supabase URL and keys.
-5. Verify that the backend can create a `manuscript_files` record.
+Optional: without it the system runs on local storage only. See [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) for the four tables.
+
+1. Create a Supabase project in an organization where you are Owner or Admin (otherwise the API keys are hidden). Region: Southeast Asia (Singapore).
+2. In the project, open SQL Editor > New query, paste the whole of `supabase/schema.sql`, and click Run.
+3. Copy the Project URL (Connect dialog) and a secret key (Project Settings > API Keys, starts with `sb_secret_`) into `.env` as `SUPABASE_URL` and `SUPABASE_SECRET_KEY`. Never commit them and never put the secret key in frontend code.
+4. Run `python scripts/supabase_check.py`. It prints "Connection OK" and the row count of each table.
+5. Optional: `python scripts/supabase_check.py --backfill` copies the runs already saved under `storage/`.
+6. Start the server, upload a page, and check Table Editor in Supabase: one new row in `documents` and `pipeline_runs`, seven in `stage_results`.
+
+To stop copying without removing the key, set `SUPABASE_DISABLED=true`.
 
 ## OCR Dependency Setup
 

@@ -24,6 +24,10 @@ from jawi_dictionary import JawiRumiDictionary
 # Every variable the code reads. Each test starts with all of them unset, so a
 # real .env on the developer machine cannot leak into a test.
 CONTROLLED_ENV = (
+    # A real Supabase project in .env must never receive test runs.
+    "SUPABASE_URL",
+    "SUPABASE_SECRET_KEY",
+    "SUPABASE_DISABLED",
     "OPENROUTER_API_KEY",
     "ALLOW_EXTERNAL_MANUSCRIPT_API",
     "APP_MODE",
@@ -127,6 +131,8 @@ class EnvTestCase(unittest.TestCase):
         self.post = post.start()
         self.addCleanup(post.stop)
         self.patch("httpx.Client.send", send_through(self.post))
+        # Supabase copies use a requests.Session; a test that reaches the real one fails loudly.
+        self.patch("requests.Session.request", mock.Mock(side_effect=AssertionError("unexpected network call")))
 
     def answer_with(self, responder):
         self.post.side_effect = responder

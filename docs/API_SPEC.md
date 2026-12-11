@@ -12,7 +12,7 @@ Routes under `/api/` exist in `backend/main.py` today and are marked "implemente
 
 | Implemented route | Covers this part of the planned API |
 | --- | --- |
-| `GET /api/health` | Health check. |
+| `GET /api/health` | Health check. Also reports the Supabase copy: `{"status": "ok", "version": "0.1.0", "database": {"backend": "supabase" or "local_only", "enabled", "copies_manuscript_text", "last_success", "last_error", "last_error_at"}}`. Never contains a key. |
 | `GET /api/config` | Not in the planned API. |
 | `POST /api/pipeline/run` | Agent pipeline on pasted Jawi text. |
 | `POST /api/documents` | `POST /documents`, `POST /documents/{document_id}/ocr` and `POST /ocr-results/{ocr_result_id}/pipeline` in one call: upload, OCR and the agent pipeline run as one background job. |
@@ -23,7 +23,7 @@ Routes under `/api/` exist in `backend/main.py` today and are marked "implemente
 | `GET /api/runs/{run_id}/export` | Not in the planned API. Download a finished run as Word (.docx) or plain text (.txt). |
 | `POST /api/runs/{run_id}/reviews` | `POST /documents/{document_id}/reviews`: a librarian approves, corrects or rejects a finished run. |
 
-Uploads and run records are kept in local storage for now. Supabase is not connected yet.
+Uploads and run records are kept in local storage, which the API reads. When Supabase is configured, each run is also copied to the 4 tables in `DATABASE_SCHEMA.md` in the background; no route reads from Supabase.
 
 ## Common Error Response
 

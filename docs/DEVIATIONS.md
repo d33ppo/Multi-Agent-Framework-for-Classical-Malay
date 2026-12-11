@@ -28,7 +28,7 @@ These are still in the plan. List them in the thesis only if they are not finish
 
 | AP1 (requirement) | AP1 said | Status on 10 Dec 2026 |
 |---|---|---|
-| FR10, NFR04 | Outputs, confidence flags and error logs stored in Supabase. | Not in code. Runs and uploads are stored locally behind a `Storage` interface (`document_storage.py`). |
+| FR10, NFR04 | Outputs, confidence flags and error logs stored in Supabase. | Done in code on 10 Dec 2026, with a design change: 4 tables instead of the planned 11, local storage stays the main store and Supabase receives a copy of every run (see `DATABASE_SCHEMA.md`). Uploaded files and page images stay local. |
 | AP1 technology table | React frontend. | A single static `frontend/index.html`. |
 
 ## Wording for the viva
