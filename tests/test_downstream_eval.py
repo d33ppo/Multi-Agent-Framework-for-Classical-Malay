@@ -168,8 +168,11 @@ class SheetTests(HarnessCase):
     def test_default_raters_are_not_the_developer(self):
         self.assertEqual(self.raters, ["zaba", "hasnoor"])
         self.assertEqual(sorted(p.name for p in self.sheets.iterdir()), [
-            "hasnoor_pass1_fluency.xlsx", "hasnoor_pass2_adequacy.xlsx",
-            "zaba_pass1_fluency.xlsx", "zaba_pass2_adequacy.xlsx"])
+            "hasnoor_rating.xlsx", "zaba_rating.xlsx"])  # one sheet per rater (amendment of 10 Dec 2026)
+
+    def test_default_is_four_passages_about_twelve_minutes(self):
+        self.assertEqual((ev.RUBRIC_PASSAGES, ev.MINUTES_PER_ITEM), (4, 1.5))
+        self.assertLessEqual(2 * ev.RUBRIC_PASSAGES * ev.MINUTES_PER_ITEM, 15)  # supervisor's limit
 
     def test_raters_must_be_two_different_people(self):
         run_dir = self.tmp / "runs" / "other"
@@ -179,33 +182,45 @@ class SheetTests(HarnessCase):
 
     def test_sheets_are_blind_and_split_into_halves(self):
         passages = {v["passage_id"] for v in self.key.values()}
-        first = self.read("zaba_pass1_fluency.xlsx")
+        first = self.read("zaba_rating.xlsx")
         self.assertEqual(len(first), 2 * len(passages))
-        self.assertNotIn("source_rumi", first[0])  # fluency is judged without the source
         self.assertNotIn("condition", first[0])
-        self.assertIn("source_rumi", self.read("zaba_pass2_adequacy.xlsx")[0])
+        self.assertNotIn("passage_id", first[0])
         half = len(first) // 2
         for passage in passages:
             positions = [i for i, row in enumerate(first) if self.key[row["item_id"]]["passage_id"] == passage]
             self.assertEqual(len(positions), 2)
             self.assertTrue(positions[0] < half <= positions[1])  # different halves
+            self.assertGreater(positions[1] - positions[0], 1)  # never next to each other
+
+    def test_two_outputs_of_a_passage_are_never_adjacent_at_the_halfway_point(self):
+        for seed in range(30):  # small runs make a clash at the halfway point likely for some seed
+            run_dir = self.tmp / f"seed{seed}"
+            ev.shutil.copytree(self.run_dir, run_dir, ignore=ev.shutil.ignore_patterns("sheets", "rating_key.json"))
+            ev.make_sheets(run_dir, seed=seed, n_passages=2)
+            key = json.loads((run_dir / "rating_key.json").read_text(encoding="utf-8"))["items"]
+            order = [key[r["item_id"]]["passage_id"] for r in ev._read_xlsx(run_dir / "sheets" / "zaba_rating.xlsx")]
+            self.assertTrue(all(a != b for a, b in zip(order, order[1:])), (seed, order))
 
     def test_both_raters_get_the_same_items_in_the_same_order(self):
-        zaba = [r["item_id"] for r in self.read("zaba_pass2_adequacy.xlsx")]
-        hasnoor = [r["item_id"] for r in self.read("hasnoor_pass2_adequacy.xlsx")]
+        zaba = [r["item_id"] for r in self.read("zaba_rating.xlsx")]
+        hasnoor = [r["item_id"] for r in self.read("hasnoor_rating.xlsx")]
         self.assertEqual(zaba, hasnoor)
         self.assertEqual(sorted(zaba), sorted(self.key))
         self.assertEqual(self.result["items_per_rater"], {"zaba": len(self.key), "hasnoor": len(self.key)})
-        self.assertEqual(self.result["minutes_per_rater"], len(self.key) * 2 * ev.MINUTES_PER_ITEM_PASS)
+        self.assertEqual(self.result["minutes_per_rater"], len(self.key) * ev.MINUTES_PER_ITEM)
 
     def test_xlsx_has_malay_headers_dropdowns_and_tag_cells(self):
         from openpyxl import load_workbook
-        ws = load_workbook(self.sheets / "zaba_pass2_adequacy.xlsx").active
+        ws = load_workbook(self.sheets / "zaba_rating.xlsx").active
         headers = [c.value for c in ws[1]]
-        self.assertEqual(headers[:4], ["ID Item", "Teks Sumber (Rumi Za'ba)", "Terjemahan", "Ketepatan Makna (1-5)"])
+        # fluency before the source, so it can be scored before the source is read
+        self.assertEqual(headers[:5], ["ID Item", "Terjemahan", "Kelancaran (1-5)", "Teks Sumber (Rumi Za'ba)",
+                                       "Ketepatan Makna (1-5)"])
         self.assertIn("Nama/Nombor/Tarikh Berubah (NAME)", headers)
         lists = {dv.formula1: str(dv.sqref) for dv in ws.data_validations.dataValidation}
-        self.assertTrue(lists['"1,2,3,4,5"'].startswith("D2:D"))
+        last = ws.max_row
+        self.assertEqual(lists['"1,2,3,4,5"'], f"C2:C{last} E2:E{last}")
         self.assertIn('"TRUE,FALSE"', lists)
         self.assertIs(ws.cell(row=2, column=headers.index("Tertinggal (OMIT)") + 1).value, False)
 
@@ -220,7 +235,7 @@ class SheetTests(HarnessCase):
             return opened[-1]
 
         with mock.patch.object(openpyxl, "load_workbook", spy):
-            self.read("zaba_pass1_fluency.xlsx")
+            self.read("zaba_rating.xlsx")
         self.assertEqual(len(opened), 1)
         self.assertIsNone(opened[0]._archive.fp)  # closed
 
@@ -244,8 +259,8 @@ class SheetTests(HarnessCase):
         with self.assertRaises(SystemExit):
             ev.merge_ratings(self.run_dir)
         for rater in self.raters:
-            self.fill(f"{rater}_pass1_fluency.xlsx", "fluency", 4)
-            self.fill(f"{rater}_pass2_adequacy.xlsx", "adequacy", 5.0, {"NAME": True})  # Excel may store 5.0
+            self.fill(f"{rater}_rating.xlsx", "fluency", 4)
+            self.fill(f"{rater}_rating.xlsx", "adequacy", 5.0, {"NAME": True})  # Excel may store 5.0
         result = ev.merge_ratings(self.run_dir)
         with open(self.run_dir / "rubric.csv", encoding="utf-8", newline="") as handle:
             rows = list(csv.DictReader(handle))
@@ -261,8 +276,20 @@ class SheetTests(HarnessCase):
 
     def test_merge_refuses_out_of_range(self):
         for rater in self.raters:
-            self.fill(f"{rater}_pass1_fluency.xlsx", "fluency", 6)
-            self.fill(f"{rater}_pass2_adequacy.xlsx", "adequacy", 3)
+            self.fill(f"{rater}_rating.xlsx", "fluency", 6)
+            self.fill(f"{rater}_rating.xlsx", "adequacy", 3)
+        with self.assertRaises(SystemExit):
+            ev.merge_ratings(self.run_dir)
+
+    def test_merge_refuses_a_sheet_with_a_row_missing(self):
+        from openpyxl import load_workbook
+        for rater in self.raters:
+            self.fill(f"{rater}_rating.xlsx", "fluency", 4)
+            self.fill(f"{rater}_rating.xlsx", "adequacy", 4)
+        path = self.sheets / "zaba_rating.xlsx"
+        wb = load_workbook(path)
+        wb.active.delete_rows(2)
+        wb.save(path)
         with self.assertRaises(SystemExit):
             ev.merge_ratings(self.run_dir)
 
@@ -328,10 +355,11 @@ class PilotOptionTests(TempDirTestCase):
             ev.main(["sheets", "--run-dir", str(self.tmp), *extra])
         return made.call_args.kwargs
 
-    def test_pilot_alone_means_four_passages(self):
-        self.assertEqual(self.run_sheets("--pilot")["pilot"], 4)
+    def test_pilot_alone_means_one_passage(self):
+        self.assertEqual(self.run_sheets("--pilot")["pilot"], 1)
         self.assertEqual(self.run_sheets("--pilot", "6")["pilot"], 6)
         self.assertIsNone(self.run_sheets()["pilot"])
+        self.assertEqual(self.run_sheets()["n_passages"], 4)
 
 
 class RubricReportTests(TempDirTestCase):
