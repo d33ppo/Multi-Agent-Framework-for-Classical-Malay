@@ -19,13 +19,13 @@ sys.path.insert(0, str(ROOT))
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.datastructures import Headers
 
 from document_storage import LocalStorage
-from job_runner import JobRunner, Run
+from job_runner import JobRunner, Run, page_image_key
 from llm_text_runtime import (
     LLMNotConfiguredError,
     LLMTextRuntime,
@@ -306,6 +306,25 @@ def upload_document(file: UploadFile = File(...), model: str | None = Form(None)
 def get_run(run_id: str) -> dict:
     """Status, stage statuses and outputs of one run."""
     return _get_run(run_id).to_dict()
+
+
+@app.get("/api/runs/{run_id}/pages/{page_number}")
+def get_run_page(run_id: str, page_number: int) -> Response:
+    """
+    The rendered PNG of one page of the run's upload (numbered from 1), the same image the OCR
+    read, so a reader can compare the text with the original scan.
+    """
+    record = _get_run(run_id).to_dict()
+    rendered = record.get("stages", {}).get("render", {}).get("pages") or 0
+    key = page_image_key(record.get("document_id", ""), page_number)
+    storage = get_job_runner().storage
+    if not 1 <= page_number <= rendered or not storage.exists(key):
+        raise HTTPException(status_code=404, detail="Page not found.")
+    return Response(
+        storage.load(key),
+        media_type="image/png",
+        headers={"Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 @app.get("/api/runs/{run_id}/events")

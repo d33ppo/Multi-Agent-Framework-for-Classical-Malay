@@ -275,6 +275,25 @@
 
       <div class="stage-line"></div>
 
+      <!-- Original page scan (upload runs only): the rendered page the OCR read, for checking names, places and dates. -->
+      <div id="card-scan" class="hidden fade-in bg-white rounded-2xl shadow-sm border border-slate-200 p-6 mb-0" style="border-left: 4px solid #0f766e;">
+        <h3 class="text-sm font-semibold text-slate-600 uppercase tracking-wide mb-3 flex items-center gap-2">
+          <svg class="w-5 h-5 text-teal-700 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+          </svg>
+          Imej halaman asal
+          <span class="tech-only text-xs text-slate-400 font-normal normal-case ml-1">Rendered page image (GET /api/runs/{run_id}/pages/{n})</span>
+        </h3>
+        <p class="text-xs text-slate-500 mb-3">Imbasan yang dimuat naik, seperti yang dibaca oleh sistem. Gunakan imej ini untuk menyemak nama, tempat dan tarikh dalam teks di bawah. Klik imej untuk membukanya dalam saiz penuh di tab baharu.</p>
+        <div id="scanPages" class="hidden flex flex-wrap gap-1.5 mb-3" role="tablist" aria-label="Halaman imbasan"></div>
+        <a id="scanLink" href="#" target="_blank" rel="noopener" class="block bg-slate-100 rounded-xl p-2 text-center" title="Buka dalam saiz penuh di tab baharu">
+          <img id="scanImage" alt="" class="mx-auto max-w-full object-contain rounded-lg" style="max-height: 75vh;" />
+        </a>
+        <p id="scanError" class="hidden text-xs text-red-700 mt-2">Imej halaman tidak dapat dipaparkan. Fail asal masih disimpan oleh sistem.</p>
+      </div>
+
+      <div id="line-scan" class="hidden stage-line"></div>
+
       <!-- OCR output (upload runs only). The saved OCR text is never changed by later stages. -->
       <div id="card-ocr" class="hidden fade-in bg-white rounded-2xl shadow-sm border border-slate-200 p-6 mb-0" style="border-left: 4px solid #475569;">
         <h3 class="text-sm font-semibold text-slate-600 uppercase tracking-wide mb-3 flex items-center gap-2">
@@ -326,7 +345,7 @@
           <span class="tech-only text-xs text-slate-400 font-normal normal-case ml-1">Summary Agent (LLM)</span>
         </h3>
         <p class="text-xs text-amber-800 bg-amber-50 rounded-lg px-3 py-2 mb-3">Ringkasan bantuan AI, dibuat daripada terjemahan di atas.</p>
-        <p id="summaryText" class="text-slate-700 text-sm leading-relaxed bg-violet-50 rounded-xl p-4"></p>
+        <p id="summaryText" class="text-slate-700 text-sm leading-relaxed whitespace-pre-wrap bg-violet-50 rounded-xl p-4"></p>
       </div>
 
       <div class="stage-line"></div>
@@ -369,6 +388,7 @@
     Multi-Agent Framework for Classical Malay · Final Year Project · Powered by OpenRouter
   </footer>
 
+  <script src="/assets/safe_markdown.js"></script>
   <script>
     // ── Knowledge card config ─────────────────────────────────────
     const KW = {
@@ -484,7 +504,7 @@
           renderReview();
         }
         if (event.agent === 'ocr') renderOcr(event);
-        else if (event.agent === 'render') setRenderTag(event);
+        else if (event.agent === 'render') { setRenderTag(event); showScan(event); }
         else revealResult(event.agent, event.result);
 
       } else if (event.type === 'agent_skipped') {
@@ -559,6 +579,60 @@
       document.getElementById('render-tag').textContent = pages ? pages + dpi : 'PDF → page images';
     }
 
+    // ── Original page scan ────────────────────────────────────────
+    let currentRunId = null;
+
+    function pageUrl(page) {
+      return `/api/runs/${encodeURIComponent(currentRunId)}/pages/${page}`;
+    }
+
+    function showScanPage(page, total) {
+      const url = pageUrl(page);
+      const img = document.getElementById('scanImage');
+      document.getElementById('scanError').classList.add('hidden');
+      img.classList.remove('hidden');
+      img.src = url;
+      img.alt = `Imej halaman ${page} daripada ${total} dalam imbasan asal`;
+      document.getElementById('scanLink').href = url;
+      document.querySelectorAll('#scanPages button').forEach(button => {
+        const active = Number(button.dataset.page) === page;
+        button.setAttribute('aria-selected', active ? 'true' : 'false');
+        button.className = 'text-xs font-medium px-3 py-1 rounded-lg border ' +
+          (active ? 'bg-teal-700 text-white border-teal-700' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50');
+      });
+    }
+
+    function showScan(event) {
+      const total = (event.result || {}).pages || 0;
+      if (!currentRunId || total < 1) return;  // nothing was rendered, so there is no image to show
+      document.getElementById('results').classList.remove('hidden');
+      document.getElementById('card-scan').classList.remove('hidden');
+      document.getElementById('line-scan').classList.remove('hidden');
+      const tabs = document.getElementById('scanPages');
+      tabs.innerHTML = '';
+      for (let page = 1; page <= total; page++) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.setAttribute('role', 'tab');
+        button.dataset.page = String(page);
+        button.textContent = `Halaman ${page}`;
+        button.onclick = () => showScanPage(page, total);
+        tabs.appendChild(button);
+      }
+      tabs.classList.toggle('hidden', total < 2);
+      showScanPage(1, total);
+    }
+
+    function resetScan() {
+      currentRunId = null;
+      document.getElementById('card-scan').classList.add('hidden');
+      document.getElementById('line-scan').classList.add('hidden');
+      document.getElementById('scanPages').innerHTML = '';
+      document.getElementById('scanImage').removeAttribute('src');
+      document.getElementById('scanLink').href = '#';
+      document.getElementById('scanError').classList.add('hidden');
+    }
+
     function renderOcr(event) {
       document.getElementById('results').classList.remove('hidden');
       document.getElementById('card-ocr').classList.remove('hidden');
@@ -595,8 +669,9 @@
       const card = document.getElementById(`card-${agent}`);
       if (card) card.classList.remove('hidden');
       if (agent === 'romanisation')  renderRomanisation(result);
-      if (agent === 'translation')   document.getElementById('translationText').textContent  = result;
-      if (agent === 'summary')       document.getElementById('summaryText').textContent      = result;
+      // The LLM writes some Markdown (**Gambar Kulit:**). Shown as bold or italic, never parsed as HTML.
+      if (agent === 'translation')   SafeMarkdown.renderSafeMarkdown(document.getElementById('translationText'), result);
+      if (agent === 'summary')       SafeMarkdown.renderSafeMarkdown(document.getElementById('summaryText'), result);
       if (agent === 'knowledge')     renderKnowledge(result);
     }
 
@@ -614,6 +689,7 @@
       });
       document.querySelectorAll('.upload-only').forEach(el => el.classList.toggle('hidden', inputMode !== 'upload'));
       document.getElementById('line-ocr').classList.add('hidden');
+      resetScan();
       document.getElementById('render-tag').textContent = 'PDF → page images';
       document.getElementById('ocr-tag').textContent = 'Line detection + TrOCR';
       document.getElementById('metaRunWrap').classList.add('hidden');
@@ -741,6 +817,7 @@
         if (!res.ok) throw new Error(await errorDetail(res));
         const job = await res.json();
         runId = job.run_id;
+        currentRunId = runId;
 
         const events = await fetch(job.events_url);
         if (!events.ok) throw new Error(await errorDetail(events));
@@ -809,7 +886,7 @@
           items.forEach(item => {
             const b = document.createElement('span');
             b.className = `text-xs px-2 py-0.5 rounded-full font-medium ${cfg.badge}`;
-            b.textContent = item;
+            b.textContent = SafeMarkdown.toPlainText(item);
             wrap.appendChild(b);
           });
           card.appendChild(wrap);
@@ -1062,6 +1139,11 @@
     setView(savedView === 'tech');
 
     document.getElementById('fileInput').addEventListener('change', showFileName);
+    document.getElementById('scanImage').addEventListener('error', () => {
+      if (!document.getElementById('scanImage').getAttribute('src')) return;  // cleared by resetScan
+      document.getElementById('scanImage').classList.add('hidden');
+      document.getElementById('scanError').classList.remove('hidden');
+    });
     const dropZone = document.getElementById('dropZone');
     ['dragenter', 'dragover'].forEach(name => dropZone.addEventListener(name, e => {
       e.preventDefault();

@@ -18,6 +18,7 @@ Routes under `/api/` exist in `backend/main.py` today and are marked "implemente
 | `POST /api/documents` | `POST /documents`, `POST /documents/{document_id}/ocr` and `POST /ocr-results/{ocr_result_id}/pipeline` in one call: upload, OCR and the agent pipeline run as one background job. |
 | `GET /api/runs/{run_id}` | `GET /pipeline/{pipeline_id}/status` and the result routes (`GET /ocr-results/...`). |
 | `GET /api/runs/{run_id}/events` | Not in the planned API. |
+| `GET /api/runs/{run_id}/pages/{page_number}` | Not in the planned API. The rendered page image of an upload, so the reader view can show the original scan. |
 
 Uploads and run records are kept in local storage for now. Supabase is not connected yet.
 
@@ -491,6 +492,19 @@ A client may connect at any time, including after the run has finished, and alwa
 Events arrive in stage order: `render`, `ocr`, `orchestrator_decision`, then the agent events as on the text endpoint. A comment line (`: keep-alive`) is sent every 15 seconds while a stage is still working.
 
 **Errors:** `404` when the run does not exist.
+
+### Get Run Page Image (implemented prototype)
+
+| Item | Detail |
+| --- | --- |
+| Method | `GET` |
+| Route | `/api/runs/{run_id}/pages/{page_number}` |
+| Purpose | The rendered PNG of one page of the run's upload, numbered from 1. It is the image the OCR read (`documents/{document_id}/pages/page_NNNN.png` in storage), so the reader view can show the original scan beside the text. Read-only: nothing is rendered or changed by this call. |
+| Success status | `200 OK` (`image/png`, `Cache-Control: private, max-age=3600`, `X-Content-Type-Options: nosniff`) |
+
+The frontend requests page 1 when the `render` stage's `agent_done` event arrives (its `result.pages` gives the page count) and offers one button per page for longer articles.
+
+**Errors:** `404` when the run does not exist, when `page_number` is below 1 or above `stages.render.pages` (also when rendering failed and no page was stored), or when the stored image is missing. `422` when `page_number` is not a whole number.
 
 ### Run Individual Agent
 

@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 import job_runner
 from backend.main import app
 from document_storage import LocalStorage
-from job_runner import STAGES, JobRunner, run_key
+from job_runner import STAGES, JobRunner, page_image_key, run_key
 from llm_text_runtime import DEFAULT_MODEL
 from tests.support import (
     LIVE,
@@ -322,6 +322,47 @@ class UploadRunTests(UploadTestCase):
         self.assertEqual((events[-1]["type"], events[-1]["incomplete_stages"]), ("pipeline_done", []))
 
 
+class RunPageImageTests(UploadTestCase):
+    """GET /api/runs/{run_id}/pages/{n} serves the rendered page the OCR read."""
+
+    def test_each_rendered_page_is_served_as_png(self):
+        self.write_fixture("article_1.txt", PAGE_1)
+        self.write_fixture("article_2.txt", PAGE_2)
+        run = self.finished_run(self.upload(make_pdf(pages=2)))
+        for page in (1, 2):
+            with self.subTest(page=page):
+                response = self.client.get(f"/api/runs/{run['run_id']}/pages/{page}")
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.headers["content-type"], "image/png")
+                self.assertEqual(response.headers["x-content-type-options"], "nosniff")
+                self.assertTrue(response.content.startswith(b"\x89PNG"))
+                self.assertEqual(response.content, self.storage.load(page_image_key(run["document_id"], page)))
+
+    def test_image_upload_is_served_as_its_rendered_page(self):
+        self.write_fixture("scan.txt", PAGE_1)
+        run = self.finished_run(self.upload(make_image("jpeg"), name="scan.jpg"))
+        response = self.client.get(f"/api/runs/{run['run_id']}/pages/1")
+        self.assertEqual((response.status_code, response.headers["content-type"]), (200, "image/png"))
+
+    def test_pages_outside_the_run_are_404(self):
+        self.write_fixture("scan.txt", PAGE_1)
+        run = self.finished_run(self.upload(make_image("png"), name="scan.png"))
+        for page in ("0", "2", "-1", "99999"):
+            with self.subTest(page=page):
+                self.assertEqual(self.client.get(f"/api/runs/{run['run_id']}/pages/{page}").status_code, 404)
+        self.assertEqual(self.client.get(f"/api/runs/{run['run_id']}/pages/abc").status_code, 422)
+        for run_id in ("0" * 32, "not-a-run-id", "..%2F..%2Fsecret"):
+            with self.subTest(run_id=run_id):
+                self.assertEqual(self.client.get(f"/api/runs/{run_id}/pages/1").status_code, 404)
+
+    def test_run_whose_rendering_failed_has_no_page_image(self):
+        self.patch("job_runner.iter_page_pngs", mock.Mock(side_effect=RuntimeError("renderer crashed")))
+        self.write_fixture("scan.txt", PAGE_1)
+        run = self.finished_run(self.upload(make_image("png"), name="scan.png"))
+        self.assertEqual(run["stages"]["render"]["pages"], 0)
+        self.assertEqual(self.client.get(f"/api/runs/{run['run_id']}/pages/1").status_code, 404)
+
+
 class RunLookupTests(UploadTestCase):
     def test_unknown_run_is_404(self):
         for run_id in ("0" * 32, "not-a-run-id", "..%2F..%2Fsecret"):
@@ -434,8 +475,27 @@ class FrontendReaderViewTests(UploadTestCase):
             for flag in stage_flags:
                 self.assertIn(f"{flag['code']}:", block, f"no Malay text for {stage} flag {flag['code']!r}")
 
+    def test_reader_view_shows_the_original_scan_from_the_page_route(self):
+        self.assertIn('id="card-scan"', self.html)
+        self.assertIn('id="scanImage"', self.html)
+        self.assertIn("/pages/${page}", self.html)
+        self.assertIn("showScan(event)", self.html)  # shown as soon as the pages are rendered
+        self.assertIn("Imej halaman asal", self.html)
+
+    def test_llm_text_is_rendered_through_the_safe_markdown_renderer(self):
+        self.assertIn('<script src="/assets/safe_markdown.js"></script>', self.html)
+        script = self.client.get("/assets/safe_markdown.js")
+        self.assertEqual(script.status_code, 200)
+        self.assertIn("renderSafeMarkdown", script.text)
+        self.assertNotIn("innerHTML", script.text)
+        for element in ("translationText", "summaryText"):
+            self.assertIn(f"SafeMarkdown.renderSafeMarkdown(document.getElementById('{element}'), result)", self.html)
+            self.assertNotIn(f"getElementById('{element}').textContent", self.html)
+            self.assertNotIn(f"getElementById('{element}').innerHTML", self.html)
+
     def test_page_has_no_em_dash(self):
         self.assertNotIn("\u2014", self.html)
+        self.assertNotIn("\u2014", self.client.get("/assets/safe_markdown.js").text)
 
 
 if __name__ == "__main__":
