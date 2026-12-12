@@ -1,7 +1,8 @@
 import os
+import shutil
+import tempfile
 import unittest
 from pathlib import Path
-import shutil
 
 from llm_text_runtime import (
     LLMTextRuntime,
@@ -17,8 +18,31 @@ from romanisation_agent import MockNeuralRomaniser, run_romanisation_agent
 
 ROOT = Path(__file__).resolve().parent.parent
 
+# Small synthetic inputs in the formats the loader accepts. The real samples live under
+# data/, which is gitignored, so the tests write these to a temporary folder instead and
+# run on a clean clone. The text is a generic Jawi phrase, not Majalah Qalam text.
+QWEN_SAMPLE = "=== Jawi LLM-OCR Result (Qwen) ===\n\nحکايت ملايو\nدان چريتا لاما\n"
+TESSERACT_OUTPUT = (
+    "=== Jawi OCR Result ===\n\n"
+    "حکايت ملايو\n\n"
+    "=== Metadata ===\n"
+    "Language     : ara\n"
+    "Confidence   : 41.5%\n"
+)
+
+
+def write_fixture(folder: Path, name: str, text: str) -> Path:
+    path = folder / name
+    path.write_text(text, encoding="utf-8")
+    return path
+
 
 class PipelineTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.qwen_sample = write_fixture(self.tmp, "good_qwen_sample.txt", QWEN_SAMPLE)
+
     def test_get_int_env_reads_first_valid_positive_value(self):
         os.environ["PIPELINE_TEST_INT_A"] = "invalid"
         os.environ["PIPELINE_TEST_INT_B"] = "3000"
@@ -94,14 +118,16 @@ class PipelineTests(unittest.TestCase):
         os.environ.pop(env_name, None)
 
     def test_load_plain_text_fixture(self):
-        record = load_ocr_input(str(ROOT / "data" / "input" / "pipeline_inputs" / "good_qwen_sample.txt"))
+        record = load_ocr_input(str(self.qwen_sample))
         self.assertEqual(record.ocr_provider, "qwen-fixture")
         self.assertIn("حکايت", record.ocr_jawi_text)
 
     def test_parse_saved_ocr_output(self):
-        record = load_ocr_input(str(ROOT / "data" / "output" / "jawi_text_llm_&_tesseract" / "jawi_ocr_output-4.txt"))
+        saved = write_fixture(self.tmp, "jawi_ocr_output-4.txt", TESSERACT_OUTPUT)
+        record = load_ocr_input(str(saved))
         self.assertEqual(record.ocr_provider, "tesseract")
-        self.assertIn("confidence", record.metadata)
+        self.assertEqual(record.metadata["confidence"], "41.5%")
+        self.assertEqual(record.ocr_jawi_text, "حکايت ملايو")
 
     def test_mock_romanisation(self):
         outcome = run_romanisation_agent(
@@ -113,25 +139,18 @@ class PipelineTests(unittest.TestCase):
         self.assertIn("MOCK", outcome.method_a.output)
 
     def test_mock_pipeline_generates_artifacts(self):
-        tmpdir = ROOT / "output" / "test_pipeline_temp"
-        if tmpdir.exists():
-            shutil.rmtree(tmpdir)
-        try:
-            artifacts = run_pipeline(
-                str(ROOT / "data" / "input" / "pipeline_inputs" / "good_qwen_sample.txt"),
-                provider="mock",
-                output_dir=str(tmpdir),
-                dictionary=JawiRumiDictionary({}),
-            )
-            json_path = Path(artifacts["json_path"])
-            md_path = Path(artifacts["markdown_path"])
-            self.assertTrue(json_path.exists())
-            self.assertTrue(md_path.exists())
-            self.assertTrue((json_path.parent / "02b_romanized_method_b.txt").exists())
-            self.assertIn("Inter-Method Agreement Gate", md_path.read_text(encoding="utf-8"))
-        finally:
-            if tmpdir.exists():
-                shutil.rmtree(tmpdir)
+        artifacts = run_pipeline(
+            str(self.qwen_sample),
+            provider="mock",
+            output_dir=str(self.tmp / "output"),
+            dictionary=JawiRumiDictionary({}),
+        )
+        json_path = Path(artifacts["json_path"])
+        md_path = Path(artifacts["markdown_path"])
+        self.assertTrue(json_path.exists())
+        self.assertTrue(md_path.exists())
+        self.assertTrue((json_path.parent / "02b_romanized_method_b.txt").exists())
+        self.assertIn("Inter-Method Agreement Gate", md_path.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
