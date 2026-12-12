@@ -12,6 +12,7 @@ import json
 import sys
 import threading
 import time
+import unicodedata
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
@@ -87,6 +88,17 @@ def max_upload_bytes() -> int:
 
 def max_upload_pages() -> int:
     return _get_int_env("MAX_UPLOAD_PAGES") or DEFAULT_MAX_UPLOAD_PAGES
+
+
+def has_jawi_letters(text: str) -> bool:
+    """True when the text has at least one Arabic-script letter (Jawi is written in it).
+
+    Digits, punctuation and Latin letters do not count, so pasted English or Rumi text is refused.
+    """
+    return any(
+        unicodedata.category(ch).startswith("L") and unicodedata.name(ch, "").startswith("ARABIC")
+        for ch in text
+    )
 
 
 def live_events_enabled() -> bool:
@@ -279,6 +291,9 @@ def run_pipeline(request: PipelineRequest) -> StreamingResponse:
     jawi_text = request.jawi_text.strip()
     if not jawi_text:
         raise HTTPException(status_code=400, detail="jawi_text cannot be empty")
+    if not has_jawi_letters(jawi_text):
+        # English or Rumi text would otherwise go to the romanisers and the LLM as if it were Jawi.
+        raise HTTPException(status_code=400, detail="jawi_text has no Jawi letters.")
 
     # Checked before the stream starts so the client gets a real HTTP error status.
     runtime = _build_runtime(_resolve_model(request.model))

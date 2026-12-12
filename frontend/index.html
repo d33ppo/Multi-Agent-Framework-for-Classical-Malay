@@ -741,6 +741,7 @@
       const lines = pages.reduce((sum, page) => sum + (page.lines || 0), 0);
       const parts = [`${pages.length} page(s)`, `${lines} line(s)`];
       if (event.provider) parts.push(`provider ${event.provider}`);
+      if (event.device) parts.push(`device ${event.device}`);
       if (event.mean_confidence != null) parts.push(`mean confidence ${(event.mean_confidence * 100).toFixed(1)}%`);
       const failed = pages.filter(page => page.status !== 'completed').map(page => page.page);
       if (failed.length) parts.push(`failed page(s): ${failed.join(', ')}`);

@@ -14,7 +14,7 @@ from unittest import mock
 from langchain_core.runnables import Runnable, RunnableParallel
 
 import pipeline_runner
-from llm_text_runtime import OPENROUTER_BASE_URL, LLMTextRuntime
+from llm_text_runtime import OPENROUTER_BASE_URL, LLMAccountError, LLMTextRuntime
 from pipeline_runner import build_llm_chain, iter_agent_pipeline
 from tests.support import (
     FAKE_SUMMARY, FAKE_TRANSLATION, LIVE, EnvTestCase, FakeNeural, FakeResponse, fake_openrouter, make_dictionary,
@@ -228,6 +228,40 @@ class ChainTests(EnvTestCase):
         self.assertEqual(final["incomplete_stages"], ["translation"])
         self.assertEqual(final["summary"], FAKE_SUMMARY)
         self.assertEqual(final["knowledge"]["themes"], ["ujian"])
+
+    def test_account_errors_are_not_retried(self):
+        # ERR-15: a bad key (401), no credit (402) or a refused key (403) fails the same way every time.
+        os.environ.update(LIVE)
+        for status_code in (401, 402, 403):
+            with self.subTest(status_code=status_code):
+                self.post.reset_mock()
+
+                def translation_refused(url, **kwargs):
+                    if "translator" in kwargs["json"]["messages"][0]["content"]:
+                        return FakeResponse("Insufficient credits", status_code=status_code)
+                    return fake_openrouter(url, **kwargs)
+
+                self.answer_with(translation_refused)
+                final = run_events(LLMTextRuntime())[-1]
+                translation_calls = [
+                    call for call in self.post.call_args_list
+                    if "translator" in call.kwargs["json"]["messages"][0]["content"]
+                ]
+                self.assertEqual(len(translation_calls), 1)
+                status = final["stage_status"]["translation"]
+                self.assertEqual((status["status"], status["attempts"], status["used_fallback"]),
+                                 ("failed_exception", 1, True))
+                self.assertEqual(status["error"],
+                                 f"LLMAccountError: OpenRouter API error {status_code}: Insufficient credits")
+                self.assertEqual(final["incomplete_stages"], ["translation"])
+
+    def test_account_error_is_still_a_runtime_error_with_the_same_message(self):
+        os.environ.update(LIVE)
+        self.answer_with(lambda _url, **kwargs: FakeResponse("Insufficient credits", status_code=402))
+        with self.assertRaises(RuntimeError) as ctx:
+            LLMTextRuntime().generate_text(system_prompt="system", user_prompt="user")
+        self.assertIsInstance(ctx.exception, LLMAccountError)
+        self.assertEqual(str(ctx.exception), "OpenRouter API error 402: Insufficient credits")
 
     def test_live_chain_completes_all_three_llm_stages(self):
         os.environ.update(LIVE)

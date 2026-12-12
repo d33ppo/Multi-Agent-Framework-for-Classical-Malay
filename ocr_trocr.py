@@ -339,6 +339,10 @@ class TrOCROCRProvider:
                               f"{reference['detector']['imgsz']}")
         return {**info, "evaluated": not mismatches, "mismatches": mismatches}
 
+    def device_in_use(self) -> str | None:
+        """The device TrOCR runs on ("cuda" or "cpu"), or None before the model is loaded."""
+        return getattr(self._recogniser, "device", None)
+
     def load(self, detector: bool = True) -> None:
         """Load the models now instead of on the first page. detector=False loads only TrOCR."""
         with self._lock:

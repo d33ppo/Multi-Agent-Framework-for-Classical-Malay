@@ -60,6 +60,15 @@ def job_workers() -> int:
     return _get_int_env("JOB_WORKERS") or DEFAULT_JOB_WORKERS
 
 
+# OCR of one page (YOLO + TrOCR on every line) can take minutes on a CPU-only laptop, longer than
+# the fault handler's default stage limit, so a page gets its own limit (OCR_PAGE_TIMEOUT_SECONDS).
+DEFAULT_OCR_PAGE_TIMEOUT_SECONDS = 600
+
+
+def ocr_page_timeout() -> int:
+    return _get_int_env("OCR_PAGE_TIMEOUT_SECONDS") or DEFAULT_OCR_PAGE_TIMEOUT_SECONDS
+
+
 def document_key(document_id: str, file_type: str) -> str:
     return f"documents/{document_id}/original.{file_type}"
 
@@ -442,7 +451,9 @@ class JobRunner:
 
         pages, texts = [], []
         for number, key in enumerate(page_keys, start=1):
-            outcome = run_stage(f"ocr_page_{number}", recognise, number, key, fallback=[])
+            outcome = run_stage(
+                f"ocr_page_{number}", recognise, number, key, fallback=[], timeout=ocr_page_timeout(),
+            )
             lines = [line.to_dict() for line in outcome.output]
             page = {
                 "page": number,
@@ -471,6 +482,8 @@ class JobRunner:
             self._mark_incomplete(run, ["ocr"])
         # Which weights produced this text (hashes cached by path, size and mtime); None for fixture/Tesseract.
         model_info = provider.model_info() if hasattr(provider, "model_info") else None
+        # "cuda" or "cpu" for TrOCR, so page timings (NFR03) can be read with the hardware; None otherwise.
+        device = provider.device_in_use() if hasattr(provider, "device_in_use") else None
         confidences = [line["confidence"] for page in pages for line in page["lines"] if line["confidence"] is not None]
         mean_confidence = _mean(confidences)
         # Recorded for the reviewer only: the threshold is not calibrated yet, so it does not change the run status.
@@ -486,13 +499,14 @@ class JobRunner:
             # The resolution the provider saw; None for an image upload, which keeps its own resolution.
             render_dpi=record["stages"]["render"].get("dpi"),
             model=model_info,
+            device=device,
         )
         run.update(outputs={"ocr_text": ocr_text, "ocr_mean_confidence": mean_confidence, "ocr_pages": pages})
         run.emit({
             "type": "agent_done", "agent": "ocr", "label": "OCR",
             "result": ocr_text,
             "duration": duration, "incomplete": bool(failed), "error": error,
-            "provider": provider.name, "mean_confidence": mean_confidence, "model": model_info,
+            "provider": provider.name, "mean_confidence": mean_confidence, "model": model_info, "device": device,
             "pages": [
                 {"page": page["page"], "status": page["status"], "lines": len(page["lines"]),
                  "mean_confidence": page["mean_confidence"]}

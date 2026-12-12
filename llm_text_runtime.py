@@ -42,6 +42,23 @@ class LLMNotConfiguredError(EnvironmentError):
     """Live calls to an external provider are not possible with the current configuration."""
 
 
+# OpenRouter statuses a retry cannot fix: bad key (401), no credit left (402), key not allowed (403).
+ACCOUNT_ERROR_STATUSES = (401, 402, 403)
+
+
+class LLMAccountError(RuntimeError):
+    """OpenRouter refused the key or the account (401, 402, 403). The Runtime Fault Handler does
+    not retry it: a retry would fail the same way and only waste time."""
+
+
+def _api_error(exc) -> RuntimeError:
+    """The error raised for an OpenRouter API status error, keeping the message format."""
+    message = f"OpenRouter API error {exc.status_code}: {exc.response.text[:500]}"
+    if exc.status_code in ACCOUNT_ERROR_STATUSES:
+        return LLMAccountError(message)
+    return RuntimeError(message)
+
+
 def _load_env_file(env_file: Path = ENV_FILE) -> None:
     """Load .env variables with a stdlib fallback when python-dotenv is absent."""
     if load_dotenv(env_file):
@@ -195,9 +212,7 @@ class LLMTextRuntime:
                 extra_body={"max_tokens": _get_int_env("OPENROUTER_MAX_TOKENS") or max_tokens},
             )
         except APIStatusError as exc:
-            raise RuntimeError(
-                f"OpenRouter API error {exc.status_code}: {exc.response.text[:500]}"
-            ) from exc
+            raise _api_error(exc) from exc
 
         data = _as_openai_response(reply)
         self.response_models.add(data["model"])
@@ -226,9 +241,7 @@ class LLMTextRuntime:
                 extra_body={"max_tokens": PREFLIGHT_MAX_TOKENS},
             )
         except APIStatusError as exc:
-            raise RuntimeError(
-                f"OpenRouter API error {exc.status_code}: {exc.response.text[:500]}"
-            ) from exc
+            raise _api_error(exc) from exc
         return _as_openai_response(reply)["model"]
 
     def _chat_model(self):

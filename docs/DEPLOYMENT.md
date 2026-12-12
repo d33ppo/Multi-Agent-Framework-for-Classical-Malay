@@ -95,7 +95,8 @@ These variables are read by the document upload route and the background job run
 | `OCR_NUM_BEAMS` | `1` | TrOCR decoding. `1` is greedy, the decoding behind the reported test CER. |
 | `OCR_BATCH_SIZE` | `4` | Line crops decoded together. Lower it if the machine runs out of memory. |
 | `OCR_TORCH_THREADS` | torch default | CPU threads used by torch for TrOCR. |
-| `OCR_DEVICE` | `auto` | `auto` (CUDA when available, otherwise CPU), `cpu` or `cuda`. |
+| `OCR_DEVICE` | `auto` | `auto` (CUDA when available, otherwise CPU), `cpu` or `cuda`. The device used is saved in each run (`stages.ocr.device`). |
+| `OCR_PAGE_TIMEOUT_SECONDS` | `600` | Time limit for the OCR of one page. A page over it is marked failed and the other pages still count. The fault handler's 180 s default is too short for a dense page on a CPU. |
 | `OCR_CONFIDENCE_THRESHOLD` | `0.60` | Lines with a TrOCR confidence below this are flagged `low_confidence`. Not calibrated yet (task 3.6): the flag is a hint for the reviewer and does not change the run status. |
 | `OCR_BOX_PAD_X` | `0` | Padding added to the left and right of each detected line box before cropping, as a fraction of the box height. The usual 0.12 x height crop margin is added after it. Given boxes (`--gold-boxes`) are not padded. |
 | `OCR_BOX_PAD_Y` | `0` | The same, at the top and bottom of the box. |
@@ -348,5 +349,7 @@ Demo flow:
 | Browser blocks the request (CORS) | The frontend origin is not in `CORS_ALLOWED_ORIGINS`. | Add the origin and restart the backend. |
 | "Tesseract executable not found" | Tesseract is not on PATH and `TESSERACT_CMD` is empty. | Set `TESSERACT_CMD` in `.env`. |
 | LLM/API call fails during a run | Rate limit or provider outage. | The stage is retried up to 2 times. If it still fails, the stage is marked incomplete; run the pipeline again later. |
+| "Kredit perkhidmatan AI telah habis" or "OpenRouter API error 402/401/403" | No OpenRouter credit left, or the key is wrong or revoked. | Not retried. Top up the credit or fix `OPENROUTER_API_KEY` in `.env`, restart the server, and upload again. |
+| An OCR page is marked failed with "Stage exceeded ... timeout" | The page took longer than `OCR_PAGE_TIMEOUT_SECONDS` (default 600), usually on a CPU-only laptop. | Raise `OCR_PAGE_TIMEOUT_SECONDS` in `.env`, or run OCR on a GPU (`stages.ocr.device` shows which one ran). |
 | Knowledge extraction JSON invalid | LLM output did not follow schema. | One repair call is made automatically. If it still fails, the stage is marked incomplete for human review. |
 | Supabase write fails | Invalid key, table missing, network issue. | Check Supabase URL, keys, schema, and logs. |
