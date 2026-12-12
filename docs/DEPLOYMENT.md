@@ -142,19 +142,21 @@ Method A runs `mesolitica/jawi-nanot5-small-malaysian-cased` (~358MB) locally wi
 
 ## Frontend Setup
 
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-Expected local URL:
+The frontend is a static page (`frontend/index.html`) served by the FastAPI backend, so there is no separate frontend server and no install step. Start the backend and open:
 
 ```text
-http://localhost:5173
+http://localhost:8000
 ```
 
-The exact port may change depending on the React tooling used.
+Since 12 Dec 2026 the page needs no internet for its own look: the Tailwind CSS it uses is built into `frontend/vendor/tailwind.css` and the Inter and Scheherazade New fonts are in `frontend/vendor/fonts/` (SIL Open Font License, licence files beside them). Only the LLM stages (OpenRouter) and the optional Supabase copy go online.
+
+After adding or changing a class name in `index.html`, `login.html` or the frontend scripts, rebuild the CSS (needs Node.js, for this step only) and commit the result:
+
+```bash
+npx tailwindcss@3.4.19 -c frontend/tailwind.config.js -i frontend/tailwind.input.css -o frontend/vendor/tailwind.css --minify
+```
+
+`tests/test_frontend_assets.py` fails if the page uses a class that is not in the built file.
 
 ## Backend Setup
 
