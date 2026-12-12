@@ -10,6 +10,7 @@ import csv
 import hashlib
 import importlib.util
 import json
+from pathlib import Path
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -171,15 +172,17 @@ class SheetTests(HarnessCase):
         self.assertEqual(sorted(p.name for p in self.sheets.iterdir()), [
             "hasnoor_rating.xlsx", "zaba_rating.xlsx"])  # one sheet per rater (amendment of 10 Dec 2026)
 
-    def test_default_is_four_passages_about_twelve_minutes(self):
-        self.assertEqual((ev.RUBRIC_PASSAGES, ev.MINUTES_PER_ITEM), (4, 1.5))
+    def test_default_is_four_passages_about_ten_minutes(self):
+        self.assertEqual((ev.RUBRIC_PASSAGES, ev.MINUTES_PER_ITEM), (4, 1.2))
         self.assertLessEqual(2 * ev.RUBRIC_PASSAGES * ev.MINUTES_PER_ITEM, 15)  # supervisor's limit
 
-    def test_raters_must_be_two_different_people(self):
+    def test_raters_must_be_two_different_primary_people(self):
         run_dir = self.tmp / "runs" / "other"
-        for bad in (("zaba",), ("zaba", "zaba"), ("a", "b", "c")):
+        for bad in (("zaba",), ("zaba", "zaba"), ("a", "b", "c"), ("Zaba", "b"), ("a b", "c")):
             with self.assertRaises(SystemExit):
                 ev.make_sheets(run_dir, raters=bad)
+        with self.assertRaises(SystemExit):  # a backup cannot share a primary rater's name
+            ev.make_sheets(run_dir, raters=("a", "b"), backups=("a",))
 
     def test_sheets_are_blind_and_split_into_halves(self):
         passages = {v["passage_id"] for v in self.key.values()}
@@ -209,21 +212,20 @@ class SheetTests(HarnessCase):
         self.assertEqual(zaba, hasnoor)
         self.assertEqual(sorted(zaba), sorted(self.key))
         self.assertEqual(self.result["items_per_rater"], {"zaba": len(self.key), "hasnoor": len(self.key)})
-        self.assertEqual(self.result["minutes_per_rater"], len(self.key) * ev.MINUTES_PER_ITEM)
+        self.assertEqual(self.result["minutes_per_rater"], round(len(self.key) * ev.MINUTES_PER_ITEM, 1))
 
-    def test_xlsx_has_malay_headers_dropdowns_and_tag_cells(self):
+    def test_xlsx_has_one_score_and_one_tick(self):
         from openpyxl import load_workbook
         ws = load_workbook(self.sheets / "zaba_rating.xlsx").active
         headers = [c.value for c in ws[1]]
-        # fluency before the source, so it can be scored before the source is read
-        self.assertEqual(headers[:5], ["ID Item", "Terjemahan", "Kelancaran (1-5)", "Teks Sumber (Rumi Za'ba)",
-                                       "Ketepatan Makna (1-5)"])
-        self.assertIn("Nama/Nombor/Tarikh Berubah (NAME)", headers)
+        # amendment of 12 Dec 2026: source, translation, one meaning score, one NAME tick
+        self.assertEqual(headers, ["ID Item", "Teks Sumber (Rumi)", "Terjemahan", "Ketepatan Makna (1-5)",
+                                   "Nama/Nombor/Tarikh Salah (NAME)", "Catatan"])
         lists = {dv.formula1: str(dv.sqref) for dv in ws.data_validations.dataValidation}
         last = ws.max_row
-        self.assertEqual(lists['"1,2,3,4,5"'], f"C2:C{last} E2:E{last}")
-        self.assertIn('"TRUE,FALSE"', lists)
-        self.assertIs(ws.cell(row=2, column=headers.index("Tertinggal (OMIT)") + 1).value, False)
+        self.assertEqual(lists['"1,2,3,4,5"'], f"D2:D{last}")
+        self.assertEqual(lists['"TRUE,FALSE"'], f"E2:E{last}")
+        self.assertIs(ws.cell(row=2, column=5).value, False)
 
     def test_reading_a_sheet_closes_the_file(self):
         # Windows cannot delete or move a file that is still open (WinError 32).
@@ -244,48 +246,58 @@ class SheetTests(HarnessCase):
         with self.assertRaises(SystemExit):
             ev.make_sheets(self.run_dir)
 
-    def fill(self, name, column, value, tags=None):
+    def fill(self, name, column, value, tags=None, rows=None):
         from openpyxl import load_workbook
         path = self.sheets / name
         wb = load_workbook(path)
         ws = wb.active
         headers = [c.value for c in ws[1]]
-        for row in range(2, ws.max_row + 1):
+        for row in rows or range(2, ws.max_row + 1):
             ws.cell(row=row, column=headers.index(ev.HEADERS_MS[column]) + 1, value=value)
             for tag, tag_value in (tags or {}).items():
                 ws.cell(row=row, column=headers.index(ev.HEADERS_MS[tag]) + 1, value=tag_value)
         wb.save(path)
 
-    def test_merge_refuses_blank_ratings_then_writes_the_rubric(self):
+    def test_merge_refuses_when_nothing_is_returned_then_writes_the_rubric(self):
         with self.assertRaises(SystemExit):
             ev.merge_ratings(self.run_dir)
         for rater in self.raters:
-            self.fill(f"{rater}_rating.xlsx", "fluency", 4)
             self.fill(f"{rater}_rating.xlsx", "adequacy", 5.0, {"NAME": True})  # Excel may store 5.0
         result = ev.merge_ratings(self.run_dir)
         with open(self.run_dir / "rubric.csv", encoding="utf-8", newline="") as handle:
             rows = list(csv.DictReader(handle))
         self.assertEqual(result["ratings"], len(rows))
-        self.assertEqual({r["rater"] for r in rows}, {"zaba", "hasnoor"})
-        self.assertEqual({r["condition"] for r in rows}, {"C1", "C2"})
+        self.assertEqual((result["returned"], result["not_returned"]), (["zaba", "hasnoor"], []))
+        self.assertEqual(list(rows[0]), ["item_id", "passage_id", "condition", "rater", "group", "adequacy", "NAME"])
+        self.assertEqual({r["group"] for r in rows}, {"primary"})
         self.assertEqual({r["NAME"] for r in rows}, {"1"})
-        self.assertEqual({r["OMIT"] for r in rows}, {"0"})  # left FALSE
         report = sm.rubric_report(rows)
+        self.assertEqual((report["criteria"], report["tags"]), (["adequacy"], ["NAME"]))
+        self.assertNotIn("fluency", report["conditions"]["C1"])  # not rated, so absent, not zero
         self.assertEqual(report["conditions"]["C1"]["adequacy"]["mean"], 5)
-        self.assertEqual(report["conditions"]["C1"]["tag_rates"]["NAME"], 1)
+        self.assertEqual(report["conditions"]["C1"]["tag_rates"], {"NAME": 1})
         self.assertEqual(report["agreement"]["raters"], ["hasnoor", "zaba"])
+        targets = ev.targets_report(report, {}, {})
+        self.assertIsNone(targets["translation_c1_mean_fluency"])  # not judged
+        self.assertTrue(targets["translation_c1_mean_adequacy"])
+
+    def test_a_blank_sheet_is_not_returned_but_a_partly_filled_one_stops_the_merge(self):
+        self.fill("zaba_rating.xlsx", "adequacy", 4)
+        result = ev.merge_ratings(self.run_dir)
+        self.assertEqual((result["returned"], result["not_returned"]), (["zaba"], ["hasnoor"]))
+        self.fill("hasnoor_rating.xlsx", "adequacy", 4, rows=[2])
+        with self.assertRaises(SystemExit):
+            ev.merge_ratings(self.run_dir)
 
     def test_merge_refuses_out_of_range(self):
         for rater in self.raters:
-            self.fill(f"{rater}_rating.xlsx", "fluency", 6)
-            self.fill(f"{rater}_rating.xlsx", "adequacy", 3)
+            self.fill(f"{rater}_rating.xlsx", "adequacy", 6)
         with self.assertRaises(SystemExit):
             ev.merge_ratings(self.run_dir)
 
     def test_merge_refuses_a_sheet_with_a_row_missing(self):
         from openpyxl import load_workbook
         for rater in self.raters:
-            self.fill(f"{rater}_rating.xlsx", "fluency", 4)
             self.fill(f"{rater}_rating.xlsx", "adequacy", 4)
         path = self.sheets / "zaba_rating.xlsx"
         wb = load_workbook(path)
@@ -293,6 +305,92 @@ class SheetTests(HarnessCase):
         wb.save(path)
         with self.assertRaises(SystemExit):
             ev.merge_ratings(self.run_dir)
+
+    def make_old_sheets(self):
+        """Turn the sheets into the layout of 10 Dec 2026, with the header edited by hand on 12 Dec."""
+        old_columns = ("item_id", "translation", "fluency", "source_rumi", "adequacy", *sm.RUBRIC_TAGS, "comment")
+        rows = ev._sheet_rows(self.run_dir, self.key)
+        for rater in self.raters:
+            ev._write_xlsx(self.sheets / f"{rater}_rating.xlsx", old_columns, rows)
+        from openpyxl import load_workbook
+        path = self.sheets / "hasnoor_rating.xlsx"
+        wb = load_workbook(path)
+        wb.active.cell(row=1, column=4, value="Teks Sumber (Rumi Ground Truth)")
+        wb.save(path)
+        key_path = self.run_dir / "rating_key.json"
+        record = json.loads(key_path.read_text(encoding="utf-8"))
+        for field in ("design", "groups", "added"):
+            record.pop(field)
+        key_path.write_text(json.dumps(record), encoding="utf-8")
+        return record
+
+    def test_unrated_old_sheets_are_replaced_and_kept(self):
+        old = self.make_old_sheets()
+        result = ev.make_sheets(self.run_dir, replace_unrated=True, backups=("zaba2",))
+        archive = Path(result["replaced_unrated_sheets"])
+        self.assertTrue((archive / "rating_key.json").exists())
+        self.assertEqual(sorted(p.name for p in (archive / "sheets").iterdir()),
+                         ["hasnoor_rating.xlsx", "zaba_rating.xlsx"])
+        record = json.loads((self.run_dir / "rating_key.json").read_text(encoding="utf-8"))
+        self.assertEqual(record["items"], old["items"])  # the same items in the same order
+        self.assertEqual(record["groups"], {"zaba": "primary", "hasnoor": "primary", "zaba2": "backup"})
+        new = ev._read_xlsx(self.sheets / "zaba2_rating.xlsx")
+        self.assertEqual(list(new[0]), list(ev.RATING_COLUMNS))  # the new layout
+        self.assertEqual([r["item_id"] for r in new], sorted(old["items"]))
+
+    def test_rated_old_sheets_are_never_replaced(self):
+        self.make_old_sheets()
+        self.fill("hasnoor_rating.xlsx", "fluency", 3, rows=[2])
+        with self.assertRaises(SystemExit):
+            ev.make_sheets(self.run_dir, replace_unrated=True)
+        self.assertTrue((self.sheets / "hasnoor_rating.xlsx").exists())
+        self.assertFalse((self.run_dir / "superseded_sheets").exists())
+
+    def test_replacing_refuses_other_items(self):
+        self.make_old_sheets()
+        with self.assertRaises(SystemExit):
+            ev.make_sheets(self.run_dir, replace_unrated=True, n_passages=1)
+
+    def test_add_raters_gives_the_same_items_and_records_the_group(self):
+        result = ev.add_raters(self.run_dir, ("friend1",), "peer")
+        self.assertEqual(result["raters"]["friend1"], "peer")
+        self.assertEqual([r["item_id"] for r in self.read("friend1_rating.xlsx")],
+                         [r["item_id"] for r in self.read("zaba_rating.xlsx")])
+        for bad in ((("friend1",), "peer"), (("zaba",), "backup"), (("x",), "primary")):
+            with self.assertRaises(SystemExit):
+                ev.add_raters(self.run_dir, *bad)
+
+
+class RaterRuleTests(TempDirTestCase):
+    GROUPS = {"zaba": "primary", "hasnoor": "primary", "zaba2": "backup", "friend1": "peer"}
+
+    def test_primary_pair_and_backup(self):
+        rule = ev.primary_raters
+        self.assertEqual(rule(["hasnoor", "zaba", "zaba2", "friend1"], self.GROUPS), ["zaba", "hasnoor"])
+        self.assertEqual(rule(["zaba", "zaba2", "friend1"], self.GROUPS), ["zaba", "zaba2"])  # backup steps in
+        self.assertEqual(rule(["zaba", "friend1"], self.GROUPS), ["zaba"])  # a peer never steps in
+        self.assertEqual(rule(["friend1"], self.GROUPS), [])
+
+    def rows(self, raters):
+        out = []
+        for rater in raters:
+            for n, (passage, condition) in enumerate([("p1", "C1"), ("p1", "C2"), ("p2", "C1"), ("p2", "C2")]):
+                out.append({"item_id": f"T{n}", "passage_id": passage, "condition": condition, "rater": rater,
+                            "group": self.GROUPS[rater], "adequacy": str(4 + (n + len(rater)) % 2), "NAME": "0"})
+        return out
+
+    def test_every_returned_sheet_is_reported(self):
+        result = ev.rubric_by_rule(self.rows(["zaba", "zaba2", "hasnoor", "friend1"]), self.GROUPS)
+        self.assertEqual(result["primary_raters"], ["zaba", "hasnoor"])
+        self.assertEqual(result["agreement"]["raters"], ["hasnoor", "zaba"])
+        self.assertEqual(result["all_experts"]["ratings"], 12)  # the backup's ratings are reported too
+        self.assertEqual(result["peers_only"]["ratings"], 4)
+        self.assertEqual(result["not_returned"], [])
+        late = ev.rubric_by_rule(self.rows(["zaba", "zaba2", "friend1"]), self.GROUPS)
+        self.assertEqual((late["primary_raters"], late["not_returned"], late["all_experts"]),
+                         (["zaba", "zaba2"], ["hasnoor"], None))
+        with self.assertRaises(SystemExit):
+            ev.rubric_by_rule(self.rows(["friend1"]), self.GROUPS)
 
 
 class PilotSheetTests(HarnessCase):

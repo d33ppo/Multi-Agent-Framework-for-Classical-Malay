@@ -51,7 +51,7 @@ Runtime Fault Handler wraps every stage: on exception/timeout/empty output it lo
 |---|---|---|
 | OCR | `jawi_corrected` annotations | CER ≤10%, character accuracy ≥90% (RO2 target) |
 | Romanisation | Za'ba Rumi transcription sheets (article CSVs) | CER, BLEU / chrF |
-| Translation | Blind human rubric by two raters who are not the developer (Dr Hasnoor, suggested by the supervisor on 27 Nov 2026, and one staff member of the UM Za'ba library, the collaborator; the developer does not rate, to avoid self-rating bias); 4 test passages x C1, C2 = 8 items in one sheet, at most 15 minutes per rater (supervisor's limit, QATD amendment of 10 Dec 2026) | Adequacy + fluency, 1–5, error tags, quadratic kappa (indicative on 8 items) with exact and within-1 agreement |
+| Translation | Blind human rubric by two raters who are not the developer (Dr Hasnoor, suggested by the supervisor on 27 Nov 2026, and one staff member of the UM Za'ba library, the collaborator; the developer does not rate, to avoid self-rating bias); 4 test passages x C1, C2 = 8 items in one sheet, about 10 minutes per rater (supervisor's limits, QATD amendments of 10 and 12 Dec 2026); a second Za'ba staff member is the backup expert, peers are reported apart | Adequacy 1–5 and a NAME tick (fluency no longer rated, 12 Dec 2026), quadratic kappa (indicative on 8 items) with exact and within-1 agreement |
 | Summarisation | 20 human-written reference summaries (6 test articles + 14 train articles drawn with seed 42), locked by SHA-256 | ROUGE, chrF, lead-3 baseline |
 | Knowledge extraction | Manually tagged gold entities | F1 |
 

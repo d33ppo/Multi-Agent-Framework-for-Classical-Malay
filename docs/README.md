@@ -101,8 +101,9 @@ python scripts/eval_downstream.py generate --split validation --overwrite   # dr
 python scripts/eval_downstream.py generate --split test                     # once, from a clean checkout
 python scripts/eval_downstream.py generate --split train --articles <ids> --conditions C1,C2 --no-passages
 python scripts/eval_downstream.py sheets --run-dir data/downstream_eval/validation --pilot   # layout check only (raters do no pilot)
-python scripts/eval_downstream.py sheets --run-dir data/downstream_eval/test   # one blind .xlsx sheet per rater: 4 passages, 8 items, about 12 minutes (zaba, hasnoor)
-python scripts/eval_downstream.py merge --run-dir data/downstream_eval/test    # after both raters finish
+python scripts/eval_downstream.py sheets --run-dir data/downstream_eval/test --raters zaba,hasnoor --backup zaba2   # one blind .xlsx sheet per rater: 8 items, one meaning score + NAME tick, about 10 minutes
+python scripts/eval_downstream.py add-raters --run-dir data/downstream_eval/test --names friend1 --group peer   # more raters later, same items
+python scripts/eval_downstream.py merge --run-dir data/downstream_eval/test    # once, after the deadline (QATD amendment of 12 Dec 2026)
 python scripts/eval_downstream.py report --run-dir data/downstream_eval/test --run-dir data/downstream_eval/train
 # A live generate run uses only the pinned model (llm_config.DEFAULT_MODEL, so leave OPENROUTER_MODEL unset or equal
 # to it), first checks that OpenRouter answers with that model id, and stops without saving anything at the first

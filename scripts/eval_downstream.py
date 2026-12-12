@@ -38,15 +38,18 @@ Steps:
   sheets    Blind rating sheets (.xlsx, Malay headers, 1-5 dropdowns, TRUE/FALSE tag cells)
             from translations.jsonl: random item ids, a fixed-seed shuffle, the condition
             hidden, the C1 and C2 outputs of a passage in different halves and never next to
-            each other. One sheet per rater (amendment of 10 Dec 2026, 15 minutes per rater):
-            the translation and its fluency score come first, then the gold Rumi source, the
-            adequacy score and the error tags. Two raters, neither of them the developer
-            (--raters, default zaba,hasnoor), both rate every item: both outputs of 4 passages
-            (--passages) chosen by article in proportion to each article's passage count.
+            each other. One sheet per rater with, per item, the gold Rumi source, the
+            translation, one meaning score (adequacy 1-5) and one NAME tick (amendment of
+            12 Dec 2026; about 10 minutes). Every rater, none of them the developer, rates every
+            item: both outputs of 4 passages (--passages) chosen by article in proportion to
+            each article's passage count. Two primary raters (--raters, default zaba,hasnoor),
+            backup experts (--backup) and peers (--peers); add-raters adds backups or peers
+            later. --replace-unrated swaps sheets nobody has rated for this layout.
             rating_key.json (next to, not inside, the sheets folder) maps items to passages
             and conditions: raters must not open it.
-  merge     Joins the filled sheets with rating_key.json into rubric.csv, refusing blank or
-            out-of-range ratings.
+  merge     Joins the returned sheets with rating_key.json into rubric.csv, refusing partly
+            filled or out-of-range sheets and listing the ones not returned. The primary pair
+            follows the pre-registered rule of 12 Dec 2026 (primary_raters).
   report    Scores everything into report.json: the rubric (stage_metrics.rubric_report),
             the automatic translation checks, summary ROUGE and chrF against the locked
             references with a lead-3 baseline, entity F1 (strict and normalised; empty gold
@@ -59,7 +62,8 @@ Usage (from the repo root):
     python scripts/eval_downstream.py generate --split test
     python scripts/eval_downstream.py generate --split train --articles 1950_11_002,... --conditions C1,C2 --no-passages
     python scripts/eval_downstream.py sheets --run-dir data/downstream_eval/validation --pilot   # layout check only
-    python scripts/eval_downstream.py sheets --run-dir data/downstream_eval/test
+    python scripts/eval_downstream.py sheets --run-dir data/downstream_eval/test --raters zaba,hasnoor --backup zaba2
+    python scripts/eval_downstream.py add-raters --run-dir data/downstream_eval/test --names friend1 --group peer
     python scripts/eval_downstream.py merge --run-dir data/downstream_eval/test
     python scripts/eval_downstream.py report --run-dir data/downstream_eval/test [--run-dir data/downstream_eval/train]
 
@@ -86,6 +90,15 @@ Amendment of 10 Dec 2026 (made before any test output was generated; also in doc
   pilot: the worked example in the rater guide takes its place, and --pilot is kept only for
   the developer to check the sheet layout on validation outputs. Prompts, model, conditions
   and targets are unchanged; kappa on 8 items is reported as indicative only.
+
+Amendment of 12 Dec 2026 (made after the test outputs and the sheets of 10 Dec were generated,
+before anyone rated; also in docs/QATD.md):
+  The supervisor asked for a simpler task. Each item now asks one meaning score (adequacy 1-5)
+  and one NAME tick; fluency and the other four tags are dropped, so the fluency target is not
+  judged. Same 4 passages and 8 items, same order. The unrated sheets of 10 Dec are kept under
+  superseded_sheets/, not deleted. Raters: two primary raters, backup experts who replace a
+  primary rater who has not returned a sheet when merge is run, and peers who are reported
+  apart and never decide a target. Every returned sheet is reported.
 """
 
 from __future__ import annotations
@@ -121,17 +134,19 @@ PASSAGE_MAX_WORDS = 150
 RUBRIC_CONDITIONS = ("C1", "C2")
 ALL_CONDITIONS = ("C1", "C2", "C3")
 SEED = 42
-# The two raters: hasnoor (Dr Hasnoor) and zaba (one staff member of the UM Za'ba library,
-# the same person throughout). Neither is the developer (to avoid self-rating bias; see the
-# amendment of 6 Dec 2026 in docs/QATD.md). Override with --raters.
+# The two primary raters: hasnoor (Dr Hasnoor) and zaba (one staff member of the UM Za'ba
+# library, the same person throughout). Neither is the developer (to avoid self-rating bias;
+# amendment of 6 Dec 2026). Backup experts and peers are named with --backup and --peers
+# (amendment of 12 Dec 2026). Override with --raters.
 RATERS = ("zaba", "hasnoor")
 # Passages each rater scores on a non-pilot run: both raters rate both outputs (C1, C2) of
 # the same passages, chosen by article in proportion to its passage count (amendment of
-# 6 Dec 2026). 4 passages = 8 items per rater, about 12 minutes, inside the supervisor's
-# limit of 15 minutes per rater (amendment of 10 Dec 2026; was 15 passages, 30 items).
+# 6 Dec 2026). 4 passages = 8 items per rater, about 10 minutes with one score and one tick
+# per item, inside the supervisor's limit of 15 minutes per rater (amendments of 10 and
+# 12 Dec 2026; was 15 passages, 30 items).
 RUBRIC_PASSAGES = 4
 PILOT_PASSAGES = 1  # --pilot with no number: a layout check by the developer; raters do no pilot
-MINUTES_PER_ITEM = 1.5  # planning estimate only (one sheet, both scores), reported with the sheets
+MINUTES_PER_ITEM = 1.2  # planning estimate only (one score and one tick per item, 12 Dec 2026)
 LEAD_SENTENCES = 3
 
 OUTPUT_FILES = ("passages.jsonl", "translations.jsonl", "articles.jsonl", "provenance.json")
@@ -672,22 +687,42 @@ def verify_manifest(run_dir: Path) -> None:
 
 # ── Rating sheets ─────────────────────────────────────────────────────
 
-# One sheet per rater (amendment of 10 Dec 2026). The translation and its fluency score come
-# before the source, so the rater can score fluency before reading the source.
-RATING_COLUMNS = ("item_id", "translation", "fluency", "source_rumi", "adequacy", *sm.RUBRIC_TAGS, "comment")
+# Sheet design of the amendment of 12 Dec 2026: the supervisor asked for a simpler task, so
+# each item asks one meaning score (adequacy 1-5) and one tick (NAME: a name, number or date
+# wrong, missing or replaced). Source first, then the translation. Fluency and the other four
+# tags are no longer rated. Sheets made on 10 Dec 2026 (LEGACY_DESIGN) can still be merged.
+SHEET_DESIGN = "adequacy_name_v3"
+RATING_COLUMNS = ("item_id", "source_rumi", "translation", "adequacy", "NAME", "comment")
+DESIGNS = {
+    SHEET_DESIGN: {"criteria": ("adequacy",), "tags": ("NAME",)},
+    "two_scores_five_tags_v2": {"criteria": ("adequacy", "fluency"), "tags": sm.RUBRIC_TAGS},
+}
+LEGACY_DESIGN = "two_scores_five_tags_v2"  # a rating_key.json without "design"
+# Rater roles (pre-registered in the amendment of 12 Dec 2026): the two primary raters give the
+# primary result; a backup expert replaces a primary rater who has not returned a sheet when
+# merge is run after the deadline; peers (other eligible readers) are only reported apart.
+RATER_GROUPS = ("primary", "backup", "peer")
+EXPERT_GROUPS = ("primary", "backup")
+RATER_NAME = re.compile(r"[a-z][a-z0-9_]{0,31}")
 # Malay column headers shown to the raters; the code in brackets keeps each column unambiguous.
 HEADERS_MS = {
     "item_id": "ID Item",
     "translation": "Terjemahan",
-    "source_rumi": "Teks Sumber (Rumi Za'ba)",
+    "source_rumi": "Teks Sumber (Rumi)",
     "fluency": "Kelancaran (1-5)",
     "adequacy": "Ketepatan Makna (1-5)",
     "OMIT": "Tertinggal (OMIT)",
     "ADD": "Tambahan (ADD)",
-    "NAME": "Nama/Nombor/Tarikh Berubah (NAME)",
+    "NAME": "Nama/Nombor/Tarikh Salah (NAME)",
     "MEAN": "Salah Makna (MEAN)",
     "OLD": "Ejaan Lama Kekal (OLD)",
     "comment": "Catatan",
+}
+# Headers of earlier sheets (and one edited by hand on 12 Dec 2026), read as the same columns.
+HEADER_ALIASES = {
+    "Teks Sumber (Rumi Za'ba)": "source_rumi",
+    "Teks Sumber (Rumi Ground Truth)": "source_rumi",
+    "Nama/Nombor/Tarikh Berubah (NAME)": "NAME",
 }
 COLUMN_WIDTHS = {"item_id": 9, "translation": 60, "source_rumi": 60, "comment": 30}
 SCORE_COLUMNS = ("fluency", "adequacy")
@@ -733,22 +768,32 @@ def _write_xlsx(path: Path, columns: tuple[str, ...], rows: list[dict]) -> None:
     wb.save(path)
 
 
-def _read_xlsx(path: Path) -> list[dict]:
-    """A filled rating sheet, keyed by the internal column names."""
+def _sheet_columns(path: Path) -> tuple[object, list[str]]:
+    """Open a sheet (read only) and map its header to internal column names."""
     from openpyxl import load_workbook
 
-    # read_only keeps the file open until close(); on Windows an open file cannot be
-    # moved or deleted, so close it on every path, the refusal included.
     wb = load_workbook(path, read_only=True, data_only=True)
     try:
-        ws = wb.active
-        rows = ws.iter_rows(values_only=True)
-        by_header = {v: k for k, v in HEADERS_MS.items()}
-        header = next(rows)
-        unknown = [h for h in header if h not in by_header]
-        if unknown:
-            raise SystemExit(f"{path.name}: unexpected column headers {unknown}")
-        names = [by_header[h] for h in header]
+        header = next(wb.active.iter_rows(values_only=True))
+    except BaseException:
+        wb.close()
+        raise
+    by_header = {**{v: k for k, v in HEADERS_MS.items()}, **HEADER_ALIASES}
+    unknown = [h for h in header if h not in by_header]
+    if unknown:
+        wb.close()
+        raise SystemExit(f"{path.name}: unexpected column headers {unknown}")
+    return wb, [by_header[h] for h in header]
+
+
+def _read_xlsx(path: Path) -> list[dict]:
+    """A filled rating sheet, keyed by the internal column names."""
+    # read_only keeps the file open until close(); on Windows an open file cannot be
+    # moved or deleted, so close it on every path, the refusal included.
+    wb, names = _sheet_columns(path)
+    try:
+        rows = wb.active.iter_rows(values_only=True)
+        next(rows)
         out = []
         for values in rows:
             if all(v is None for v in values):
@@ -759,27 +804,45 @@ def _read_xlsx(path: Path) -> list[dict]:
     return out
 
 
-def make_sheets(run_dir: Path, seed: int = SEED, raters: tuple[str, ...] = RATERS, pilot: int | None = None,
-                n_passages: int = RUBRIC_PASSAGES) -> dict:
+def sheet_is_unrated(path: Path) -> bool:
+    """True when no score, tag or comment has been filled in (tags still FALSE or blank)."""
+    for row in _read_xlsx(path):
+        for column, value in row.items():
+            value = value.strip()
+            if column in SCORE_COLUMNS or column == "comment":
+                if value:
+                    return False
+            elif column in sm.RUBRIC_TAGS and value.lower() not in sm.TAG_FALSE:
+                return False
+    return True
+
+
+def rating_sheet_name(rater: str) -> str:
+    return f"{rater}_rating.xlsx"
+
+
+def _check_rater_names(names: list[str], taken: set[str] = frozenset()) -> None:
+    bad = [n for n in names if not RATER_NAME.fullmatch(n)]
+    if bad:
+        raise SystemExit(f"Rater names are lower-case letters, digits and _ (e.g. zaba1): {bad}")
+    clash = sorted({n for n in names if names.count(n) > 1} | (set(names) & set(taken)))
+    if clash:
+        raise SystemExit(f"Each rater needs a name of their own; repeated or already used: {clash}")
+
+
+def _sheet_rows(run_dir: Path, items: dict[str, dict]) -> list[dict]:
+    """The rows every rater sees, in item order, rebuilt from the run files and the key."""
+    passages = {p["passage_id"]: p for p in read_jsonl(run_dir / "passages.jsonl")}
+    outputs = {(t["passage_id"], t["condition"]): t for t in read_jsonl(run_dir / "translations.jsonl")}
+    return [{"item_id": item_id, "translation": outputs[(v["passage_id"], v["condition"])]["output"],
+             "source_rumi": passages[v["passage_id"]]["rumi"]} for item_id, v in sorted(items.items())]
+
+
+def _item_key(run_dir: Path, seed: int, pilot: int | None, n_passages: int) -> tuple[dict, dict]:
     """
-    Both raters rate every item: both outputs (C1, C2) of n_passages passages chosen by
-    select_rubric_passages, in one sheet each (rating_sheet_name).
-    pilot=N makes a layout check instead: N random passages, both outputs of each. Not allowed
-    on the test split, whose outputs raters see only once. Raters do no pilot (amendment of
-    10 Dec 2026); the worked example in the rater guide takes its place.
+    Which passages are rated and in what order: item id -> passage and condition. The C1 and
+    C2 outputs of a passage go to different halves and are never next to each other.
     """
-    raters = tuple(raters)
-    if len(raters) != 2 or len(set(raters)) != 2:
-        raise SystemExit(f"The rubric needs exactly two different raters (kappa); got {list(raters)}.")
-    run_dir = Path(run_dir)
-    verify_manifest(run_dir)
-    split = json.loads((run_dir / "provenance.json").read_text(encoding="utf-8"))["split"]
-    if pilot is not None and split == "test":
-        raise SystemExit("The pilot uses validation passages, never the test split.")
-    sheet_dir = run_dir / "sheets"
-    key_path = run_dir / "rating_key.json"
-    if key_path.exists():
-        raise SystemExit(f"{key_path} exists: the sheets are made once, before anyone rates.")
     passages = {p["passage_id"]: p for p in read_jsonl(run_dir / "passages.jsonl")}
     outputs = [t for t in read_jsonl(run_dir / "translations.jsonl") if t["condition"] in RUBRIC_CONDITIONS]
     by_passage: dict[str, dict[str, dict]] = {}
@@ -805,35 +868,113 @@ def make_sheets(run_dir: Path, seed: int = SEED, raters: tuple[str, ...] = RATER
         rng.shuffle(half)
     if len(halves[1]) > 1 and halves[0][-1]["passage_id"] == halves[1][0]["passage_id"]:
         halves[1].append(halves[1].pop(0))  # the two outputs of a passage are never next to each other
-    ordered = halves[0] + halves[1]
-
-    key = {}
-    items = []
-    for n, t in enumerate(ordered, start=1):
-        item_id = f"T{n:03d}"
-        key[item_id] = {"passage_id": t["passage_id"], "condition": t["condition"]}
-        items.append({"item_id": item_id, "passage_id": t["passage_id"], "translation": t["output"],
-                      "source_rumi": passages[t["passage_id"]]["rumi"]})
-
-    sheet_dir.mkdir(parents=True, exist_ok=True)
-    counts = {}
-    for rater in raters:  # both raters get every item, in the same order
-        _write_xlsx(sheet_dir / rating_sheet_name(rater), RATING_COLUMNS, items)
-        counts[rater] = len(items)
+    items = {f"T{n:03d}": {"passage_id": t["passage_id"], "condition": t["condition"]}
+             for n, t in enumerate(halves[0] + halves[1], start=1)}
     per_article: dict[str, int] = {}
     for passage_id in by_passage:
         article = passages[passage_id]["article_id"]
         per_article[article] = per_article.get(article, 0) + 1
-    key_path.write_text(json.dumps({"raters": list(raters), "pilot": pilot is not None,
-                                    "passages": sorted(by_passage), "passages_per_article": dict(sorted(per_article.items())),
-                                    "items": key}, indent=1), encoding="utf-8")
-    return {"sheet_dir": str(sheet_dir), "key": str(key_path), "passages": len(by_passage), "items": len(items),
-            "items_per_rater": counts, "passages_per_article": dict(sorted(per_article.items())),
-            "minutes_per_rater": len(items) * MINUTES_PER_ITEM, "pilot": pilot is not None}
+    return items, dict(sorted(per_article.items()))
 
 
-def rating_sheet_name(rater: str) -> str:
-    return f"{rater}_rating.xlsx"
+def _retire_unrated_sheets(run_dir: Path, new_items: dict) -> str:
+    """
+    Moves the old key and sheets into superseded_sheets/<time>/ when nobody has rated them and
+    the new sheets ask about exactly the same items. Refuses otherwise; nothing is deleted.
+    """
+    key_path, sheet_dir = run_dir / "rating_key.json", run_dir / "sheets"
+    old = json.loads(key_path.read_text(encoding="utf-8"))
+    if old["items"] != new_items:
+        raise SystemExit("The new sheets would rate other items than the old ones (another --passages or "
+                         "--pilot?). Replacing is only for a new layout of the same items.")
+    rated = [p.name for p in sorted(sheet_dir.glob("*.xlsx")) if not sheet_is_unrated(p)] if sheet_dir.exists() else []
+    if rated:
+        raise SystemExit(f"These sheets already hold ratings, so they cannot be replaced: {rated}")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    archive = run_dir / "superseded_sheets" / stamp
+    archive.mkdir(parents=True)
+    shutil.move(str(key_path), str(archive / "rating_key.json"))
+    if sheet_dir.exists():
+        shutil.move(str(sheet_dir), str(archive / "sheets"))
+    return str(archive)
+
+
+def make_sheets(run_dir: Path, seed: int = SEED, raters: tuple[str, ...] = RATERS, pilot: int | None = None,
+                n_passages: int = RUBRIC_PASSAGES, backups: tuple[str, ...] = (), peers: tuple[str, ...] = (),
+                replace_unrated: bool = False) -> dict:
+    """
+    Every rater gets the same sheet: both outputs (C1, C2) of n_passages passages chosen by
+    select_rubric_passages, in the same order (amendment of 12 Dec 2026: one adequacy score and
+    a NAME tick per item). raters are the two primary raters, backups the backup experts in the
+    order they step in, peers the peer group. More backups or peers can be added later with
+    add_raters.
+    pilot=N makes a layout check instead: N random passages. Not allowed on the test split.
+    replace_unrated=True swaps an earlier set of sheets for this layout, only while nobody
+    has rated them and only for the same items; the old files are kept, not deleted.
+    """
+    raters, backups, peers = tuple(raters), tuple(backups), tuple(peers)
+    names = [*raters, *backups, *peers]
+    _check_rater_names(names)
+    if len(raters) != 2:
+        raise SystemExit(f"The rubric needs exactly two primary raters (agreement); got {list(raters)}. "
+                         "Name others with --backup or --peers.")
+    run_dir = Path(run_dir)
+    verify_manifest(run_dir)
+    split = json.loads((run_dir / "provenance.json").read_text(encoding="utf-8"))["split"]
+    if pilot is not None and split == "test":
+        raise SystemExit("The pilot uses validation passages, never the test split.")
+    key_path = run_dir / "rating_key.json"
+    items, per_article = _item_key(run_dir, seed, pilot, n_passages)
+    archived = None
+    if key_path.exists():
+        if not replace_unrated:
+            raise SystemExit(f"{key_path} exists: the sheets are made once, before anyone rates "
+                             "(--replace-unrated swaps unrated sheets for a new layout of the same items).")
+        archived = _retire_unrated_sheets(run_dir, items)
+
+    rows = _sheet_rows(run_dir, items)
+    sheet_dir = run_dir / "sheets"
+    sheet_dir.mkdir(parents=True, exist_ok=True)
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    groups = {**{r: "primary" for r in raters}, **{b: "backup" for b in backups}, **{p: "peer" for p in peers}}
+    for name in names:  # every rater gets every item, in the same order
+        _write_xlsx(sheet_dir / rating_sheet_name(name), RATING_COLUMNS, rows)
+    key_path.write_text(json.dumps({
+        "design": SHEET_DESIGN, "raters": names, "groups": groups, "added": {n: now for n in names},
+        "pilot": pilot is not None, "passages": sorted({v["passage_id"] for v in items.values()}),
+        "passages_per_article": per_article, "items": items, "replaced_unrated_sheets": archived,
+    }, indent=1), encoding="utf-8")
+    return {"sheet_dir": str(sheet_dir), "key": str(key_path), "passages": len(items) // 2,
+            "items": len(items), "items_per_rater": {n: len(items) for n in names}, "groups": groups,
+            "passages_per_article": per_article, "minutes_per_rater": round(len(items) * MINUTES_PER_ITEM, 1),
+            "pilot": pilot is not None, "replaced_unrated_sheets": archived}
+
+
+def add_raters(run_dir: Path, names: tuple[str, ...], group: str) -> dict:
+    """
+    Adds backup or peer raters to existing sheets: the same items in the same order, recorded
+    with the time. The two primary raters are fixed when the sheets are made.
+    """
+    if group not in ("backup", "peer"):
+        raise SystemExit(f"Added raters are 'backup' or 'peer'; got {group!r}.")
+    run_dir = Path(run_dir)
+    key_path = run_dir / "rating_key.json"
+    if not key_path.exists():
+        raise SystemExit("Make the sheets first (sheets --run-dir ...).")
+    key = json.loads(key_path.read_text(encoding="utf-8"))
+    if key.get("design") != SHEET_DESIGN:
+        raise SystemExit("These sheets use an earlier layout; replace them first with sheets --replace-unrated.")
+    names = list(names)
+    _check_rater_names(names, set(key["raters"]))
+    rows = _sheet_rows(run_dir, key["items"])
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    for name in names:
+        _write_xlsx(run_dir / "sheets" / rating_sheet_name(name), RATING_COLUMNS, rows)
+        key["raters"].append(name)
+        key["groups"][name] = group
+        key["added"][name] = now
+    key_path.write_text(json.dumps(key, indent=1), encoding="utf-8")
+    return {"added": names, "group": group, "raters": key["groups"]}
 
 
 def select_rubric_passages(passage_articles: dict[str, str], n: int, seed: int = SEED) -> list[str]:
@@ -862,32 +1003,56 @@ def select_rubric_passages(passage_articles: dict[str, str], n: int, seed: int =
     return sorted(chosen)
 
 
+
+
 def _read_csv(path: Path) -> list[dict]:
     with open(path, encoding="utf-8-sig", newline="") as handle:
         return list(csv.DictReader(handle))
 
 
 def merge_ratings(run_dir: Path) -> dict:
-    """Joins the filled sheets of the raters named in rating_key.json into rubric.csv."""
-    sheet_dir = Path(run_dir) / "sheets"
-    record = json.loads((Path(run_dir) / "rating_key.json").read_text(encoding="utf-8"))
+    """
+    Joins the returned sheets of the raters named in rating_key.json into rubric.csv. A sheet
+    that is missing or still blank counts as not returned and is listed; a sheet that is only
+    partly filled, or holds an out-of-range score, stops the merge.
+    """
+    run_dir = Path(run_dir)
+    sheet_dir = run_dir / "sheets"
+    record = json.loads((run_dir / "rating_key.json").read_text(encoding="utf-8"))
     raters, key = record["raters"], record["items"]
+    design = DESIGNS[record.get("design", LEGACY_DESIGN)]
+    groups = record.get("groups") or {r: "primary" for r in raters}
     low, high = sm.RUBRIC_SCALE
-    merged, problems = [], []
+    merged, problems, returned, not_returned = [], [], [], []
     for rater in raters:
-        sheet = {r["item_id"]: r for r in _read_xlsx(sheet_dir / rating_sheet_name(rater))}
+        path = sheet_dir / rating_sheet_name(rater)
+        if not path.exists():
+            if not (sheet_dir / f"{rater}_pass1_fluency.xlsx").exists():
+                not_returned.append(rater)
+                continue
+            path = None  # two-pass sheets of before 10 Dec 2026
+        if path is not None and sheet_is_unrated(path):
+            not_returned.append(rater)
+            continue
+        if path is None:
+            fluency = {r["item_id"]: r for r in _read_xlsx(sheet_dir / f"{rater}_pass1_fluency.xlsx")}
+            sheet = {r["item_id"]: {**r, **fluency.get(r["item_id"], {})}
+                     for r in _read_xlsx(sheet_dir / f"{rater}_pass2_adequacy.xlsx")}
+        else:
+            sheet = {r["item_id"]: r for r in _read_xlsx(path)}
         if set(sheet) != set(key):
             problems.append(f"{rater}: the sheet does not list exactly the items in rating_key.json")
+        returned.append(rater)
         for item_id in sorted(set(sheet) & set(key)):
-            row = {"item_id": item_id, **key[item_id], "rater": rater}
-            for criterion in ("fluency", "adequacy"):
+            row = {"item_id": item_id, **key[item_id], "rater": rater, "group": groups[rater]}
+            for criterion in design["criteria"]:
                 value = sheet[item_id].get(criterion, "").strip()
                 if re.fullmatch(r"\d+\.0+", value):  # Excel may store a picked 4 as 4.0
                     value = value.split(".")[0]
                 if not value.isdigit() or not low <= int(value) <= high:
                     problems.append(f"{rater} {item_id}: {criterion} must be {low}-{high}, got {value!r}")
                 row[criterion] = value
-            for tag in sm.RUBRIC_TAGS:
+            for tag in design["tags"]:
                 try:
                     row[tag] = sm.parse_tag(sheet[item_id].get(tag))
                 except ValueError as exc:
@@ -895,13 +1060,52 @@ def merge_ratings(run_dir: Path) -> dict:
             merged.append(row)
     if problems:
         raise SystemExit("Fix the sheets first:\n  " + "\n  ".join(problems))
-    out = Path(run_dir) / "rubric.csv"
-    columns = ("item_id", "passage_id", "condition", "rater", "adequacy", "fluency", *sm.RUBRIC_TAGS)
+    if not returned:
+        raise SystemExit(f"No sheet has been filled in yet ({', '.join(not_returned)}).")
+    out = run_dir / "rubric.csv"
+    columns = ("item_id", "passage_id", "condition", "rater", "group", *design["criteria"], *design["tags"])
     with open(out, "w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=columns)
         writer.writeheader()
         writer.writerows(merged)
-    return {"rubric_csv": str(out), "ratings": len(merged)}
+    return {"rubric_csv": str(out), "ratings": len(merged), "returned": returned, "not_returned": not_returned}
+
+
+def primary_raters(returned: list[str], groups: dict[str, str]) -> list[str]:
+    """
+    The pre-registered rule of 12 Dec 2026: the primary pair is the two primary raters; a
+    primary rater who has not returned a sheet is replaced by the first backup expert who has.
+    Peers never enter the pair. Fewer than two returned experts give a smaller primary set.
+    """
+    ordered = list(groups)  # the order the raters were named in
+    chosen = [r for r in ordered if groups[r] == "primary" and r in returned]
+    for backup in [r for r in ordered if groups[r] == "backup" and r in returned]:
+        if len(chosen) < 2:
+            chosen.append(backup)
+    return chosen
+
+
+def rubric_by_rule(rows: list[dict], groups: dict[str, str] | None = None) -> dict:
+    """
+    Every returned sheet is reported. The primary result (the one the targets are judged on)
+    uses the pair from primary_raters; every returned expert (backup included) and the peers
+    are also reported, each on their own.
+    """
+    returned = sorted({r["rater"] for r in rows})
+    groups = groups or {r: "primary" for r in returned}
+    chosen = primary_raters(returned, groups)
+    if not chosen:
+        raise SystemExit("No primary or backup rater has returned a sheet; peers alone do not give the result.")
+    result = sm.rubric_report([r for r in rows if r["rater"] in chosen])
+    experts = [r for r in returned if groups.get(r) in EXPERT_GROUPS]
+    peers = [r for r in returned if groups.get(r) == "peer"]
+    result["primary_raters"] = chosen
+    result["returned"] = {r: groups.get(r) for r in returned}
+    result["not_returned"] = sorted(set(groups) - set(returned))
+    result["all_experts"] = (sm.rubric_report([r for r in rows if r["rater"] in experts])
+                             if set(experts) != set(chosen) else None)
+    result["peers_only"] = sm.rubric_report([r for r in rows if r["rater"] in peers]) if peers else None
+    return result
 
 
 # ── Scoring ───────────────────────────────────────────────────────────
@@ -1025,13 +1229,15 @@ def targets_report(rubric: dict | None, summary: dict, entities: dict) -> dict:
     if rubric and "C1" in rubric.get("conditions", {}):
         c1 = rubric["conditions"]["C1"]
         out["translation_c1_mean_adequacy"] = _passes(c1["adequacy"]["mean"], TARGETS["translation_c1_mean_adequacy"])
-        out["translation_c1_mean_fluency"] = _passes(c1["fluency"]["mean"], TARGETS["translation_c1_mean_fluency"])
+        # Fluency is not rated on the sheets of 12 Dec 2026: that target is then not judged (None).
+        out["translation_c1_mean_fluency"] = (
+            _passes(c1["fluency"]["mean"], TARGETS["translation_c1_mean_fluency"]) if "fluency" in c1 else None)
         out["translation_c1_share_adequacy_4_plus"] = _passes(
             c1["share_adequacy_4_plus"], TARGETS["translation_c1_share_adequacy_4_plus"])
         out["translation_c1_name_tag_rate"] = _passes(
             c1["tag_rates"]["NAME"], TARGETS["translation_c1_name_tag_rate_max"], higher_is_better=False)
         agreement = rubric.get("agreement", {})
-        kappas = [agreement.get(c, {}).get("kappa_quadratic") for c in ("adequacy", "fluency")]
+        kappas = [agreement.get(c, {}).get("kappa_quadratic") for c in rubric.get("criteria", ("adequacy", "fluency"))]
         out["rubric_kappa"] = None if None in kappas else all(k >= TARGETS["rubric_kappa_min"] for k in kappas)
         drop = rubric.get("c2_minus_c1", {}).get("adequacy", {}).get("mean")
         out["propagation_adequacy_drop_above_0_5"] = None if drop is None else -drop > 0.5
@@ -1072,7 +1278,11 @@ def report(run_dirs: list[Path], root: Path = PROJECT_DIR) -> dict:
     out: dict = {"run_dirs": [str(r["dir"]) for r in runs], "references_used": sorted(references), "by_split": {}}
     for run in runs:
         rubric_csv = run["dir"] / "rubric.csv"
-        rubric = sm.rubric_report(_read_csv(rubric_csv)) if rubric_csv.exists() else None
+        rubric = None
+        if rubric_csv.exists():
+            key_path = run["dir"] / "rating_key.json"
+            groups = json.loads(key_path.read_text(encoding="utf-8")).get("groups") if key_path.exists() else None
+            rubric = rubric_by_rule(_read_csv(rubric_csv), groups)
         out["by_split"][run["split"]] = {
             "translation_checks": translation_checks(run["translations"], run["passages"]),
             "rubric": rubric if rubric else (
@@ -1113,7 +1323,7 @@ def main(argv: list[str] | None = None) -> int:
     gen.add_argument("--model", default=None)
     gen.add_argument("--overwrite", action="store_true", help="Replace an earlier run (never for the test split)")
 
-    for name in ("sheets", "merge", "report"):
+    for name in ("sheets", "add-raters", "merge", "report"):
         p = sub.add_parser(name)
         p.add_argument("--run-dir", action="append", required=True)
         if name == "sheets":
@@ -1121,9 +1331,16 @@ def main(argv: list[str] | None = None) -> int:
                            help=f"Layout check on the validation split, not a rater pilot: N random passages "
                                 f"(--pilot alone: {PILOT_PASSAGES})")
             p.add_argument("--raters", default=",".join(RATERS),
-                           help=f"The two raters, comma separated (default: {','.join(RATERS)})")
+                           help=f"The two primary raters, comma separated (default: {','.join(RATERS)})")
+            p.add_argument("--backup", default="", help="Backup experts, comma separated, in the order they step in")
+            p.add_argument("--peers", default="", help="Peer raters (reported apart), comma separated")
             p.add_argument("--passages", type=int, default=RUBRIC_PASSAGES,
-                           help=f"Passages both raters rate, stratified by article (default: {RUBRIC_PASSAGES})")
+                           help=f"Passages every rater rates, stratified by article (default: {RUBRIC_PASSAGES})")
+            p.add_argument("--replace-unrated", action="store_true",
+                           help="Swap earlier sheets nobody has rated for this layout (same items; old files kept)")
+        if name == "add-raters":
+            p.add_argument("--names", required=True, help="New raters, comma separated")
+            p.add_argument("--group", required=True, choices=("backup", "peer"))
 
     args = parser.parse_args(argv)
     if args.command == "generate":
@@ -1147,8 +1364,13 @@ def main(argv: list[str] | None = None) -> int:
             gold_dir=Path(args.gold_dir), ocr_predictions=Path(args.ocr_predictions), overwrite=args.overwrite,
         )
     elif args.command == "sheets":
-        raters = tuple(r.strip() for r in args.raters.split(",") if r.strip())
-        result = make_sheets(Path(args.run_dir[0]), raters=raters, pilot=args.pilot, n_passages=args.passages)
+        names = lambda text: tuple(r.strip() for r in text.split(",") if r.strip())  # noqa: E731
+        result = make_sheets(Path(args.run_dir[0]), raters=names(args.raters), pilot=args.pilot,
+                             n_passages=args.passages, backups=names(args.backup), peers=names(args.peers),
+                             replace_unrated=args.replace_unrated)
+    elif args.command == "add-raters":
+        result = add_raters(Path(args.run_dir[0]), tuple(r.strip() for r in args.names.split(",") if r.strip()),
+                            args.group)
     elif args.command == "merge":
         result = merge_ratings(Path(args.run_dir[0]))
     else:
