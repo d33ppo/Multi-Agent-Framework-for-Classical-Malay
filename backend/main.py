@@ -17,15 +17,31 @@ from pathlib import Path
 ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT))
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.datastructures import Headers
 
+from backend.access_gate import (
+    COOKIE_MAX_AGE_SECONDS,
+    COOKIE_NAME,
+    LOGIN_PAGE,
+    LOGIN_ROUTE,
+    LOGOUT_ROUTE,
+    AccessGate,
+    LoginThrottle,
+    access_password,
+    access_token,
+    client_key,
+    gate_enabled,
+    has_access,
+    is_https,
+    password_matches,
+)
 from document_storage import LocalStorage
 from job_runner import REVIEW_DECISIONS, JobRunner, Run, RunNotFinishedError, page_image_key
 from llm_text_runtime import (
@@ -51,6 +67,7 @@ DEFAULT_MAX_UPLOAD_PAGES = 30
 UPLOAD_FORM_OVERHEAD_BYTES = 64 * 1024  # multipart boundaries and the other form fields
 UPLOAD_ROUTE = "/api/documents"
 SSE_KEEPALIVE_SECONDS = 15
+MAX_POLL_WAIT_SECONDS = 25  # well under the 100 s a Cloudflare proxy waits for a response
 MOCK_MODEL = "mock"
 
 
@@ -70,6 +87,15 @@ def max_upload_bytes() -> int:
 
 def max_upload_pages() -> int:
     return _get_int_env("MAX_UPLOAD_PAGES") or DEFAULT_MAX_UPLOAD_PAGES
+
+
+def live_events_enabled() -> bool:
+    """
+    False when LIVE_EVENTS=false: the frontend then follows runs with the polling route instead
+    of the event stream, and hides the pasted-text mode (which only streams). Cloudflare quick
+    tunnels do not carry Server-Sent Events, so `run_server.py --tunnel` sets it to false.
+    """
+    return env_value("LIVE_EVENTS", "true").lower() not in ("0", "false", "no", "off")
 
 
 def _file_too_large() -> str:
@@ -94,8 +120,11 @@ class UploadSizeLimit:
 
 app = FastAPI(title="Classical Malay Pipeline API", version="0.1.0")
 
-# The last middleware added runs first, so CORS headers are also set on the 413 above.
+# The last middleware added runs first: CORS, then the access gate (ACCESS_PASSWORD), then the
+# upload size check, so CORS headers are also set on a 401 or 413 and nobody can upload without
+# the password.
 app.add_middleware(UploadSizeLimit)
+app.add_middleware(AccessGate)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins(),
@@ -105,6 +134,7 @@ app.add_middleware(
 
 _job_runner: JobRunner | None = None
 _job_runner_lock = threading.Lock()
+_login_throttle = LoginThrottle()
 
 
 def get_job_runner() -> JobRunner:
@@ -132,6 +162,10 @@ class ReviewRequest(BaseModel):
     reviewer: str = Field(..., max_length=100)
     note: str = Field("", max_length=2000)
     corrections: ReviewCorrections | None = None
+
+
+class LoginRequest(BaseModel):
+    password: str = Field(..., max_length=200)
 
 
 class PipelineRequest(BaseModel):
@@ -199,7 +233,39 @@ def config() -> dict:
         "default_model": _server_default_model(),
         "demo_mock": demo_mock_enabled(),
         "max_text_chars": max_text_chars(),
+        "live_events": live_events_enabled(),
+        "access_gate": gate_enabled(),
     }
+
+
+@app.post(LOGIN_ROUTE, status_code=204)
+def login(request: LoginRequest, connection: Request) -> Response:
+    """Check the shared session password and set the access cookie (only while ACCESS_PASSWORD is set)."""
+    if not gate_enabled():
+        raise HTTPException(status_code=404, detail="The access gate is off on this server.")
+    key = client_key(connection)
+    if _login_throttle.blocked(key):
+        raise HTTPException(
+            status_code=429,
+            detail="Terlalu banyak cubaan. Cuba lagi selepas 10 minit. (Too many attempts. Try again in 10 minutes.)",
+        )
+    if not password_matches(request.password):
+        _login_throttle.record_failure(key)
+        raise HTTPException(status_code=401, detail="Kata laluan salah. (Wrong password.)")
+    _login_throttle.clear(key)
+    response = Response(status_code=204)
+    response.set_cookie(
+        COOKIE_NAME, access_token(access_password()), max_age=COOKIE_MAX_AGE_SECONDS,
+        httponly=True, samesite="lax", secure=is_https(connection), path="/",
+    )
+    return response
+
+
+@app.post(LOGOUT_ROUTE, status_code=204)
+def logout() -> Response:
+    response = Response(status_code=204)
+    response.delete_cookie(COOKIE_NAME, path="/")
+    return response
 
 
 @app.post("/api/pipeline/run")
@@ -417,6 +483,20 @@ def export_run(run_id: str, format: str = "docx") -> Response:
     )
 
 
+@app.get("/api/runs/{run_id}/events/poll")
+def poll_run_events(run_id: str, after: int = 0, wait: float = 10) -> dict:
+    """
+    The run's events after the first `after` ones, as plain JSON, for clients that cannot read
+    the event stream (a Cloudflare quick tunnel does not carry it). Waits up to `wait` seconds
+    for a new event, so a client calls it again at once until `finished` is true.
+    """
+    if after < 0:
+        raise HTTPException(status_code=400, detail="after cannot be negative.")
+    wait = min(max(wait, 0.0), MAX_POLL_WAIT_SECONDS)
+    events, finished = _get_run(run_id).events_since(after, timeout=wait)
+    return {"events": events, "next": after + len(events), "finished": finished}
+
+
 @app.get("/api/runs/{run_id}/events")
 def stream_run_events(run_id: str) -> StreamingResponse:
     """Replay the run's stage events from the start, then follow it until it finishes."""
@@ -445,6 +525,13 @@ def stream_run_events(run_id: str) -> StreamingResponse:
 _frontend = ROOT / "frontend"
 if _frontend.exists():
     app.mount("/assets", StaticFiles(directory=str(_frontend)), name="assets")
+
+    @app.get(LOGIN_PAGE, include_in_schema=False)
+    def serve_login(connection: Request) -> Response:
+        """The session password page; straight to the app when the gate is off or already passed."""
+        if not gate_enabled() or has_access(connection):
+            return RedirectResponse("/", status_code=303)
+        return FileResponse(str(_frontend / "login.html"), headers={"Cache-Control": "no-store"})
 
     @app.get("/")
     def serve_frontend() -> FileResponse:

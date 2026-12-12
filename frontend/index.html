@@ -79,6 +79,8 @@
             <input id="techToggle" type="checkbox" class="accent-blue-300" onchange="setView(this.checked)" />
             Butiran teknikal (untuk penyemak dan pembangun)
           </label>
+          <button id="logoutBtn" type="button" onclick="logout()"
+            class="hidden mt-4 ml-2 text-xs bg-white/10 hover:bg-white/20 rounded-full px-3 py-1.5">Log keluar</button>
         </div>
       </div>
     </div>
@@ -114,6 +116,8 @@
           <p id="fileName" class="hidden text-sm font-semibold text-blue-700 mt-3"></p>
         </label>
       </div>
+
+      <p id="textModeOff" class="hidden text-xs text-slate-500 -mt-2 mb-3">Mod tampal teks tidak tersedia dalam sesi ini. Sila muat naik imbasan.</p>
 
       <div id="panel-text" class="hidden">
       <textarea id="jawiInput" rows="7"
@@ -775,7 +779,7 @@
       try {
         // The copy runs in the background, so give it a moment before asking.
         await new Promise(resolve => setTimeout(resolve, 1500));
-        const db = (await (await fetch('/api/health')).json()).database || {};
+        const db = (await (await apiFetch('/api/health')).json()).database || {};
         if (!db.enabled) { el.textContent = 'local storage only (Supabase not configured)'; return; }
         const failedLast = db.last_error_at && (!db.last_success || db.last_error_at > db.last_success);
         el.textContent = failedLast
@@ -791,7 +795,7 @@
     async function loadHistory() {
       let runs = [];
       try {
-        const res = await fetch('/api/runs?limit=20');
+        const res = await apiFetch('/api/runs?limit=20');
         if (!res.ok) return;
         runs = (await res.json()).runs || [];
       } catch (_) { return; }
@@ -836,10 +840,8 @@
       startRun();
       currentRunId = runId;
       try {
-        const events = await fetch(`/api/runs/${encodeURIComponent(runId)}/events`);
-        if (!events.ok) throw new Error(await errorDetail(events));
-        await readEventStream(events);
-        const res = await fetch(`/api/runs/${encodeURIComponent(runId)}`);
+        await followRun(runId);
+        const res = await apiFetch(`/api/runs/${encodeURIComponent(runId)}`);
         if (!res.ok) throw new Error(await errorDetail(res));
         const reviews = (await res.json()).reviews || [];
         if (reviews.length) {
@@ -964,9 +966,11 @@
       const reader  = res.body.getReader();
       const decoder = new TextDecoder();
       let   buffer  = '';
+      let   handled = 0;
       const handle = part => {
         const line = part.trim();
         if (!line.startsWith('data: ')) return;  // keep-alive comments start with ':'
+        handled += 1;
         try { handleSSEEvent(JSON.parse(line.slice(6))); } catch (_) {}
       };
       while (true) {
@@ -978,6 +982,65 @@
         parts.forEach(handle);
       }
       handle(buffer);
+      return handled;
+    }
+
+    // ── API calls: a 401 means the session password is needed (ACCESS_PASSWORD on the server) ──
+    async function apiFetch(url, options) {
+      const res = await fetch(url, options);
+      if (res.status === 401 && accessGate !== false) {
+        window.location.href = '/login';
+        throw new Error('Sila log masuk semula.');
+      }
+      return res;
+    }
+
+    async function logout() {
+      try { await fetch('/api/logout', { method: 'POST' }); } catch (_) {}
+      window.location.href = '/login';
+    }
+
+    const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const POLL_RETRIES = 5;
+
+    // GET /api/runs/{id}/events/poll: the same events as the stream, as JSON batches. Used when
+    // the server says live events are off (Cloudflare quick tunnel) or the stream breaks off.
+    async function pollRunEvents(runId, after) {
+      let failures = 0;
+      while (true) {
+        let batch;
+        try {
+          const res = await apiFetch(`/api/runs/${encodeURIComponent(runId)}/events/poll?after=${after}&wait=10`);
+          if (!res.ok) throw new Error(await errorDetail(res));
+          batch = await res.json();
+          failures = 0;
+        } catch (err) {
+          // A dropped connection (flaky Wi-Fi) is retried; the run keeps going on the server.
+          failures += 1;
+          if (failures > POLL_RETRIES || !(err instanceof TypeError)) throw err;
+          await sleep(2000 * failures);
+          continue;
+        }
+        (batch.events || []).forEach(event => { try { handleSSEEvent(event); } catch (_) {} });
+        after = batch.next;
+        if (batch.finished) return;
+      }
+    }
+
+    // Follow a run to its end: the live stream when it is on, then polling for anything it missed.
+    async function followRun(runId) {
+      let seen = 0;
+      if (liveEvents) {
+        try {
+          const res = await apiFetch(`/api/runs/${encodeURIComponent(runId)}/events`);
+          if (!res.ok) throw new Error(await errorDetail(res));
+          seen = await readEventStream(res);
+        } catch (err) {
+          if (!(err instanceof TypeError)) throw err;  // a refused request is a real error
+        }
+        if (pipelineDone) return;
+      }
+      await pollRunEvents(runId, seen);
     }
 
     async function errorDetail(res) {
@@ -1018,15 +1081,13 @@
         const form = new FormData();
         form.append('file', file);
         if (model) form.append('model', model);
-        const res = await fetch('/api/documents', { method: 'POST', body: form });
+        const res = await apiFetch('/api/documents', { method: 'POST', body: form });
         if (!res.ok) throw new Error(await errorDetail(res));
         const job = await res.json();
         runId = job.run_id;
         currentRunId = runId;
 
-        const events = await fetch(job.events_url);
-        if (!events.ok) throw new Error(await errorDetail(events));
-        await readEventStream(events);
+        await followRun(runId);
         if (!pipelineDone) {
           throw new Error(`The connection closed before the run finished. Run ID ${runId}: ` +
                           `its status is at /api/runs/${runId}.`);
@@ -1046,6 +1107,7 @@
       const jawi  = document.getElementById('jawiInput').value.trim();
       const model = document.getElementById('modelSelect').value;
       if (!jawi) { showError('Sila masukkan teks Jawi dahulu.'); return; }
+      if (!liveEvents) { showError('Mod tampal teks tidak tersedia dalam sesi ini. Sila muat naik imbasan.'); return; }
       if (maxTextChars && jawi.length > maxTextChars) {
         showError(`Teks terlalu panjang (${jawi.length} aksara). Had maksimum ialah ${maxTextChars}.`);
         return;
@@ -1053,7 +1115,7 @@
 
       startRun();
       try {
-        const res = await fetch('/api/pipeline/run', {
+        const res = await apiFetch('/api/pipeline/run', {
           method:  'POST',
           headers: { 'Content-Type': 'application/json' },
           body:    JSON.stringify({ jawi_text: jawi, model }),
@@ -1250,7 +1312,7 @@
     async function openCorrection() {
       setReviewError('');
       try {
-        const res = await fetch(`/api/runs/${encodeURIComponent(currentRunId)}`);
+        const res = await apiFetch(`/api/runs/${encodeURIComponent(currentRunId)}`);
         if (!res.ok) throw new Error(await errorDetail(res));
         const outputs = (await res.json()).outputs || {};
         const rumi = outputs.romanisation || '';
@@ -1287,7 +1349,7 @@
       document.querySelectorAll('.review-btn').forEach(button => button.disabled = true);
       setReviewError('');
       try {
-        const res = await fetch(`/api/runs/${encodeURIComponent(currentRunId)}/reviews`, {
+        const res = await apiFetch(`/api/runs/${encodeURIComponent(currentRunId)}/reviews`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
@@ -1423,13 +1485,21 @@
 
     // ── Model list and limits (from the server) ───────────────────
     let maxTextChars = null;
+    let liveEvents = true;
+    let accessGate = null;  // unknown until /api/config answers
 
     async function loadConfig() {
       try {
-        const res = await fetch('/api/config');
+        const res = await apiFetch('/api/config');
         if (!res.ok) return;
         const cfg = await res.json();
         maxTextChars = cfg.max_text_chars || null;
+        liveEvents = cfg.live_events !== false;
+        accessGate = !!cfg.access_gate;
+        document.getElementById('logoutBtn').classList.toggle('hidden', !accessGate);
+        document.getElementById('tab-text').classList.toggle('hidden', !liveEvents);
+        document.getElementById('textModeOff').classList.toggle('hidden', liveEvents);
+        if (!liveEvents) setMode('upload');
 
         const select = document.getElementById('modelSelect');
         select.innerHTML = '';

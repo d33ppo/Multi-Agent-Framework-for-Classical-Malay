@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Log masuk: Classical Malay Pipeline</title>
+  <!-- Self-contained on purpose: no CDN, so the page loads before anyone has logged in. -->
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+      background: #f8fafc; color: #1e293b; padding: 1.5rem;
+      font-family: 'Inter', 'Segoe UI', Roboto, Arial, sans-serif; font-size: 16px; line-height: 1.5;
+    }
+    main {
+      width: 100%; max-width: 26rem; background: #fff; border: 1px solid #e2e8f0;
+      border-radius: 1rem; padding: 2rem; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+    }
+    h1 { font-size: 1.25rem; margin: 0 0 0.25rem; }
+    p { margin: 0 0 1.25rem; color: #475569; font-size: 0.95rem; }
+    label { display: block; font-weight: 600; font-size: 0.95rem; margin-bottom: 0.4rem; }
+    input {
+      width: 100%; font-size: 1rem; padding: 0.7rem 0.85rem; border: 1px solid #cbd5e1;
+      border-radius: 0.6rem; background: #f8fafc;
+    }
+    input:focus { outline: 3px solid #93c5fd; border-color: #2563eb; }
+    button {
+      width: 100%; margin-top: 1rem; font-size: 1rem; font-weight: 600; color: #fff;
+      background: #2563eb; border: 0; border-radius: 0.6rem; padding: 0.75rem; cursor: pointer;
+    }
+    button:hover { background: #1d4ed8; }
+    button:disabled { opacity: 0.6; cursor: wait; }
+    .error {
+      margin-top: 1rem; padding: 0.6rem 0.8rem; border-radius: 0.6rem; font-size: 0.95rem;
+      background: #fef2f2; color: #991b1b; border: 1px solid #fecaca;
+    }
+    .hidden { display: none; }
+    small { display: block; margin-top: 1.25rem; color: #64748b; font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Pembaca Majalah Qalam</h1>
+    <p>Prototaip Projek Tahun Akhir. Masukkan kata laluan sesi yang diberi oleh pengkaji.</p>
+    <form id="loginForm" novalidate>
+      <label for="password">Kata laluan sesi</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required autofocus />
+      <button id="submitBtn" type="submit">Masuk</button>
+      <div id="error" class="error hidden" role="alert"></div>
+    </form>
+    <small>Session password from the researcher. The page is for the user acceptance test only.</small>
+  </main>
+  <script>
+    const form = document.getElementById('loginForm');
+    const errorBox = document.getElementById('error');
+    const button = document.getElementById('submitBtn');
+
+    function showError(message) {
+      errorBox.textContent = message;
+      errorBox.classList.remove('hidden');
+    }
+
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const password = document.getElementById('password').value;
+      if (!password) { showError('Sila masukkan kata laluan.'); return; }
+      errorBox.classList.add('hidden');
+      button.disabled = true;
+      try {
+        const res = await fetch('/api/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password }),
+        });
+        if (res.ok) { window.location.replace('/'); return; }
+        const data = await res.json().catch(() => ({}));
+        showError(data.detail || `Ralat ${res.status}. Cuba lagi.`);
+      } catch (_) {
+        showError('Tiada sambungan ke pelayan. Semak internet anda dan cuba lagi.');
+      } finally {
+        button.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

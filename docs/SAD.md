@@ -376,6 +376,15 @@ The planned `extracted_knowledge` table uses different field names (`entities`, 
 - The client cannot choose an arbitrary model. `OPENROUTER_ALLOWED_MODELS` is the server-side allowlist, and `GET /api/config` exposes it so the frontend offers only those models.
 - CORS origins come from `CORS_ALLOWED_ORIGINS`, and `jawi_text` is limited by `MAX_TEXT_CHARS`.
 
+## Remote Access for the Hands-on UAT
+
+The prototype is not deployed. For the hands-on UAT, participants reach the server on the developer's laptop through a Cloudflare quick tunnel (`cloudflared tunnel --url http://127.0.0.1:8000`), which gives a random public `https://...trycloudflare.com` address for as long as the tunnel runs. Setup steps: `docs/UAT_TUNNEL.md`.
+
+- **Session password.** `ACCESS_PASSWORD` turns on an ASGI middleware (`backend/access_gate.py`) that runs before the upload size check and every route. Without the access cookie, `/api/...` answers `401` and pages redirect to `/login`. `POST /api/login` compares the password in constant time, allows 10 wrong attempts per visitor per 10 minutes, and sets an HttpOnly, SameSite=Lax cookie (Secure over HTTPS) that holds an HMAC of the password, never the password. Unset, the gate is off and nothing changes.
+- **No live event stream.** Quick tunnels do not carry Server-Sent Events. `run_server.py --tunnel` sets `LIVE_EVENTS=false`, and the page follows each run with `GET /api/runs/{run_id}/events/poll`, a long poll of at most 25 seconds that returns the same events. The page also falls back to polling when a stream breaks off before `pipeline_done`, and retries a dropped connection up to 5 times. The pasted-text mode streams only, so it is hidden in this mode.
+- **No reload, local address only.** `--tunnel` turns off uvicorn's reload (an edited file would otherwise restart the server and fail the running job) and listens on `127.0.0.1`, so the tunnel is the only way in from outside. It refuses to start without a password of at least 8 characters.
+- **Boundary.** Page images and outputs travel to participants through Cloudflare over HTTPS. Storage, OCR and the OpenRouter setting are unchanged: uploads stay under `STORAGE_DIR` on the laptop. A quick tunnel has no uptime guarantee and at most 200 requests in flight, which a session of about 6 participants stays well under.
+
 ## Retry Strategy
 
 | Step | Retry Rule |

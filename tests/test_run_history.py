@@ -75,5 +75,5 @@ class RunHistoryTests(UploadTestCase):
 class FrontendHistoryTests(UploadTestCase):
     def test_page_has_the_history_list(self):
         html = self.client.get("/").text
-        for marker in ('id="historyCard"', "fetch('/api/runs?limit=20')", "openRun(run.run_id)", "Dokumen terdahulu"):
+        for marker in ('id="historyCard"', "apiFetch('/api/runs?limit=20')", "openRun(run.run_id)", "Dokumen terdahulu"):
             self.assertIn(marker, html)

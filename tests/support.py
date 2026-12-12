@@ -55,6 +55,8 @@ CONTROLLED_ENV = (
     "OCR_BOX_PAD_Y",
     "STORAGE_DIR",
     "JOB_WORKERS",
+    "ACCESS_PASSWORD",  # a real session password in .env must not lock the tests out
+    "LIVE_EVENTS",
     "LANGSMITH_TRACING",  # LangChain tracing would upload chain inputs, so it is always off in tests
     "LANGCHAIN_TRACING_V2",
 )
