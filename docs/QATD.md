@@ -289,6 +289,10 @@ Earlier sheets: pilot sheets made from the validation run before this change (tw
 | ERR-09 | Model not on the server allowlist | Return `400`. No LLM call is made. |  |
 | ERR-10 | Input text over `MAX_TEXT_CHARS` | Return `413`. |  |
 | ERR-11 | VLM OCR baseline without `ALLOW_EXTERNAL_MANUSCRIPT_API=true` | `ocr_llm.py` refuses to run and the image is not read or sent. |  |
+| ERR-14 | No session password while `ACCESS_PASSWORD` is set | Every `/api/...` route answers `401` and every page (including `/docs` and `/assets/...`) redirects to `/login`; an upload is refused before anything is stored. A forged cookie, or one made with an older password, is refused. With the variable unset, everything stays open and `/api/login` answers `404` (`tests/test_access_gate.py`). |  |
+| ERR-15 | Wrong session password, many times | `401` "Kata laluan salah"; after 10 wrong attempts from one visitor in 10 minutes, `429` even for the right password; other visitors behind the tunnel (`CF-Connecting-IP`) are not blocked (`tests/test_access_gate.py`). |  |
+| ERR-16 | Event stream not available or broken off (Cloudflare quick tunnel, dropped Wi-Fi) | With `LIVE_EVENTS=false` the page follows the run with `GET /api/runs/{id}/events/poll`, which returns the same events as the stream; a stream that ends before `pipeline_done` is continued by polling from the last event; a dropped connection is retried up to 5 times; the run itself keeps going on the server (`tests/test_access_gate.py`, browser check of 12 Dec 2026). |  |
+| ERR-17 | `run_server.py --tunnel` without a usable password | Refuses to start when `ACCESS_PASSWORD` is unset or shorter than 8 characters; otherwise no reload, `127.0.0.1` only, `LIVE_EVENTS=false` (`tests/test_access_gate.py`). |  |
 
 ## Usability Test Cases
 
@@ -304,21 +308,33 @@ Earlier sheets: pilot sheets made from the validation run before this change (tw
 | UX-08 | LLM Markdown shown safely | `**bold**`, `*italic*`, headings and bullets in the translation, summary and knowledge chips are shown as formatting, never as asterisks. Model text is never parsed as HTML: `<script>` or `<img onerror>` in an output is shown as text (`tests/test_safe_markdown.js`). The stored outputs and the prompts are unchanged. |  |
 | UX-10 | Earlier uploads | "Dokumen terdahulu" lists recent uploads newest first with date, file name, Malay status and the latest librarian decision; "Buka" shows the saved run (scan, text, status, review) without running it again, also after a server restart (`tests/test_run_history.py`). |  |
 | DB-01 | Supabase copy | With `SUPABASE_URL` and `SUPABASE_SECRET_KEY` set and `supabase/schema.sql` run, `scripts/supabase_check.py` prints "Connection OK"; one upload adds 1 `documents` row, 1 `pipeline_runs` row with the final status and 7 `stage_results` rows; a review adds 1 `reviews` row. With the network off, the run still finishes and `/api/health` shows the copy error (`tests/test_supabase_sync.py`; schema checked on PostgreSQL 16). |  |
+| UX-11 | Hands-on access from another device | With `python run_server.py --tunnel` and `cloudflared tunnel --url http://127.0.0.1:8000`, a phone on mobile data opens the `trycloudflare.com` address, sees the Malay password page, logs in, uploads `1950_07_003.pdf`, sees each stage tick and the result, downloads the Word file, and "Log keluar" returns to the password page. The "Tampal teks Jawi" tab is hidden. To be checked by the developer in the rehearsal before the session. |  |
 | UX-09 | Save the result | After an upload run finishes, "Simpan hasil" downloads a Word (.docx) and a text (.txt) file with the Jawi OCR text, Rumi, translation, summary, knowledge, the Malay status and the AI-assisted warning, and "Cetak / Simpan PDF" prints only the results. The stored run is unchanged (`tests/test_run_export.py`). |  |
 
-## User Acceptance Test (14 Dec 2026, Za'ba librarians)
+## Feedback Session (14 Dec 2026, Za'ba librarians)
 
-A moderated remote UAT with staff of Perpustakaan Peringatan Za'ba over Google Meet. The developer shares the screen and clicks only what the participant says; participants do not operate the system themselves. The Malay pack (consent text, task script, SUS form, acceptance question, result sheet) is a separate printable document, kept with the report appendix. The page is a 1950_07 page other than the demo page 1950_07_002; issue 1950_07 is outside the dataset, so no locked test article is shown.
+A demonstration over Google Meet: the developer shares the screen and runs the system while staff of Perpustakaan Peringatan Za'ba watch and ask for what they want to see. Each person then fills a short Google Form (name, role, consent, whether each function shown would help their work, and three open questions). There is no SUS and no acceptance question, because nobody uses the system themselves. The answers are reported as stakeholder feedback that shaped the system before the UAT; they are not UAT evidence and are not counted in the acceptance rule below.
 
-| ID | Task (participant leads) | Expected result | Covers | Pass/Fail |
-| --- | --- | --- | --- | --- |
-| UAT-01 | Upload the scan and run it | Upload, "Jalankan", every stage ticked, final status read out | UX-01, UX-02 |  |
-| UAT-02 | Say what the article is about, one person and one place | Uses "Ringkasan" or "Terjemahan" and the "Tokoh" and "Tempat" cards; names match the run | UX-03 |  |
-| UAT-03 | Can the result be quoted as it is, and why | Reads "Status semakan" and gives a reason that matches one of its sentences | UX-06 |  |
-| UAT-04 | Check one name to verify against the page image; explain a highlighted Rumi word | Finds the name on the page image; says the word was not in the dictionary | UX-03, UX-06 |  |
-| UAT-05 | Find the model and OCR confidence, then go back | Ticks "Butiran teknikal", finds both, unticks it | UX-06 |  |
+## User Acceptance Test (hands-on, Za'ba librarians, date to be set)
 
-Result per task: Lulus (done unaided within 3 minutes), Dibantu (one hint given), Gagal. Each participant then fills the 10 SUS items (Brooke 1996, Malay wording; scored 0 to 100) and one acceptance question (yes / yes with improvements / no). Acceptance rule, fixed before the session: at least 4 of 5 tasks Lulus and a majority answering yes or yes with improvements. SUS is reported per participant with mean and range and compared with the average of 68 (Lewis and Sauro 2018), not used as a pass mark, because about 5 participants who steered rather than used the system give indicative results only. UX-04 (submit review) is not tested: the prototype has no approve or correct action and no export.
+Moved on 12 Dec 2026 from a screen-share survey to a hands-on test, so that the UAT measures whether librarians can complete the tasks, not only what they think of a demonstration. Each participant uses the system on their own device: the developer's laptop runs `python run_server.py --tunnel` and a Cloudflare quick tunnel, and participants open the `trycloudflare.com` address and enter the session password (`docs/UAT_TUNNEL.md`). The page is `1950_07_003` (`data/uat/1950_07_003.pdf`), not the demo page 1950_07_002; issue 1950_07 is outside the dataset, so no locked test article is shown. Participants receive the PDF before the session. The server uses a fresh `STORAGE_DIR`. The Malay pack (run sheet, task script, task cards, the Apps Script that builds the Form, result spreadsheet) is kept outside the repository with the report appendix.
+
+| ID | Task (participant does it alone) | Lulus when | Covers |
+| --- | --- | --- | --- |
+| UAT-01 | Upload the scan and run it; say when it is done | Uploads `1950_07_003.pdf`, presses "Jalankan" and reads out the final status | UX-01, UX-02, UX-07, UX-11 |
+| UAT-02 | Say what the article is about, one person and one place | Uses "Ringkasan" or "Terjemahan" and the "Tokoh" and "Tempat" cards; names match the run | UX-03, UX-08 |
+| UAT-03 | Can the result be quoted as it is, and why | Reads "Status semakan" and gives a reason that matches one of its sentences | UX-06 |
+| UAT-04 | Check one name to verify against the page image; explain a highlighted Rumi word | Opens the page image, says whether the name is spelt right, and says the word was not in the dictionary | UX-03, UX-06, UX-07 |
+| UAT-05 | Record a review decision under their participant code | "Semakan pustakawan": a correction saved with "Simpan pembetulan", or "Sahkan hasil"; the card shows the decision and the code | UX-04 |
+| UAT-06 | Save the result as Word | Downloads the .docx from "Simpan hasil"; it contains the UAT-05 decision | UX-09 |
+
+Result per task and participant, recorded by the developer while watching: **Lulus** (done without help within 3 minutes of the participant's own actions; time spent waiting for the run is not counted), **Dibantu** (done after one hint), **Gagal** (not done, more than one hint, or given up). A task passes when more than half of the participants get Lulus. The server keeps evidence for UAT-01 and UAT-05 (the run and the review record with the participant code).
+
+Each participant then fills the Google Form alone: consent, name, role, Jawi reading and device; the 10 items of the Malay-SUS (SKAMA, Mohamad Marzuki, Yaacob and Yaacob 2018, JMIR Human Factors 5(2):e10308; "aplikasi mudah alih" changed to "sistem"; scored 0 to 100 as in Brooke 1996); whether each of the six functions meets their needs (yes / yes with improvements / no / not sure); and one overall acceptance question (yes / yes with improvements / no) with three open questions. Names are collected to match each form with the task results and are replaced by P1 to P6 in the report.
+
+Acceptance rule, chosen by the developer on 11 Dec 2026 and restored on 12 Dec 2026 for the hands-on session, fixed before that session: the UAT passes if **at least 5 of the 6 tasks pass** and **a majority answer yes or yes with improvements** to the overall acceptance question. SUS and the per-function answers are reported as indicative: SUS per participant with mean and range, compared with the average of 68 (Lewis and Sauro 2018), not used as a pass mark.
+
+Limitations to report: about 5 or 6 participants and one page, so every figure is indicative; the developer is the observer, so Lulus / Dibantu / Gagal is one person's judgement against the criteria above; SKAMA was validated for mobile apps and one phrase was adapted; the acceptance rule is a judgement, not a cited standard; participants use different devices and networks, and the tunnel adds delay that a deployed system would not have.
 
 ## Acceptance Criteria
 

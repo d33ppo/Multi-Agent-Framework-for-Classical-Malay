@@ -19,9 +19,13 @@ Routes under `/api/` exist in `backend/main.py` today and are marked "implemente
 | `GET /api/runs` | Not in the planned API. Recent upload runs, newest first, for the history list. |
 | `GET /api/runs/{run_id}` | `GET /pipeline/{pipeline_id}/status` and the result routes (`GET /ocr-results/...`). |
 | `GET /api/runs/{run_id}/events` | Not in the planned API. |
+| `GET /api/runs/{run_id}/events/poll` | Not in the planned API. The same events as JSON batches, for a Cloudflare quick tunnel, which does not carry Server-Sent Events. |
+| `POST /api/login`, `POST /api/logout`, `GET /login` | Not in the planned API. The shared session password for the hands-on UAT (`ACCESS_PASSWORD`); off when it is unset. |
 | `GET /api/runs/{run_id}/pages/{page_number}` | Not in the planned API. The rendered page image of an upload, so the reader view can show the original scan. |
 | `GET /api/runs/{run_id}/export` | Not in the planned API. Download a finished run as Word (.docx) or plain text (.txt). |
 | `POST /api/runs/{run_id}/reviews` | `POST /documents/{document_id}/reviews`: a librarian approves, corrects or rejects a finished run. |
+
+**Session password.** When `ACCESS_PASSWORD` is set, every route except `GET /login`, `POST /api/login` and `POST /api/logout` needs the access cookie that `POST /api/login` sets. Without it, routes under `/api/` answer `401` and every other path (the page, `/assets/...`, `/docs`) redirects to `/login` with `303`. When `ACCESS_PASSWORD` is unset, nothing changes and the login routes answer `404`. Setup for a session: `docs/UAT_TUNNEL.md`.
 
 Uploads and run records are kept in local storage, which the API reads. When Supabase is configured, each run is also copied to the 4 tables in `DATABASE_SCHEMA.md` in the background; no route reads from Supabase.
 
@@ -53,9 +57,11 @@ The routes implemented today (all under `/api/`) use the FastAPI default error b
 | 201 | Resource created. |
 | 202 | Processing accepted. |
 | 400 | Invalid request. |
+| 401 | The session password is needed (`ACCESS_PASSWORD` is set and the access cookie is missing or wrong), or `POST /api/login` got the wrong password. |
 | 404 | Resource not found. |
 | 413 | Request text is longer than the configured limit. |
 | 422 | Valid request format but file/content cannot be processed. |
+| 429 | Too many wrong passwords on `POST /api/login` (10 in 10 minutes from one visitor). |
 | 500 | Internal server error. |
 | 503 | External OCR/LLM/API provider unavailable or not configured. |
 
@@ -324,11 +330,38 @@ A failure inside a stage after the stream has started does not change the HTTP s
   "allowed_models": ["google/gemini-3.8-flash"],
   "default_model": "google/gemini-3.8-flash",
   "demo_mock": false,
-  "max_text_chars": 50000
+  "max_text_chars": 50000,
+  "live_events": true,
+  "access_gate": false
 }
 ```
 
-The frontend builds its model list from `allowed_models` and adds a mock option only when `demo_mock` is true.
+The frontend builds its model list from `allowed_models` and adds a mock option only when `demo_mock` is true. When `live_events` is false (`LIVE_EVENTS=false`, set by `run_server.py --tunnel`), it follows upload runs with `GET /api/runs/{run_id}/events/poll` and hides the pasted-text mode, which only streams. When `access_gate` is true it shows a "Log keluar" button.
+
+### Session Password (implemented prototype)
+
+| Item | Detail |
+| --- | --- |
+| Method | `POST` |
+| Route | `/api/login` (and `/api/logout`) |
+| Purpose | Check the shared session password and set the access cookie, only while `ACCESS_PASSWORD` is set. `GET /login` serves the password page, or redirects to `/` when the gate is off or already passed. |
+| Success status | `204 No Content` with `Set-Cookie: qalam_access=...; HttpOnly; SameSite=Lax; Path=/; Max-Age=43200`, plus `Secure` when the request came over HTTPS (the tunnel sets `X-Forwarded-Proto: https`). |
+
+**Request body**
+
+```json
+{ "password": "the session password" }
+```
+
+The cookie holds an HMAC-SHA256 of a fixed message keyed with the password, never the password itself. A server restart keeps people signed in; changing `ACCESS_PASSWORD` signs everyone out. `POST /api/logout` clears the cookie and always answers `204`.
+
+**Errors**
+
+| Status | When |
+| --- | --- |
+| `401` | Wrong password. |
+| `404` | `ACCESS_PASSWORD` is not set, so there is nothing to log in to. |
+| `429` | 10 wrong passwords in 10 minutes from one visitor (`CF-Connecting-IP` behind the tunnel, otherwise the client address). Even the right password waits until the window ends. |
 
 ### Upload Document and Start Run (implemented prototype)
 
@@ -524,6 +557,25 @@ A client may connect at any time, including after the run has finished, and alwa
 Events arrive in stage order: `render`, `ocr`, `orchestrator_decision`, then the agent events as on the text endpoint. A comment line (`: keep-alive`) is sent every 15 seconds while a stage is still working.
 
 **Errors:** `404` when the run does not exist.
+
+### Poll Run Events (implemented prototype)
+
+| Item | Detail |
+| --- | --- |
+| Method | `GET` |
+| Route | `/api/runs/{run_id}/events/poll?after=0&wait=10` |
+| Purpose | The same events as `/api/runs/{run_id}/events`, as plain JSON, for a connection that cannot carry Server-Sent Events (a Cloudflare quick tunnel). |
+| Success status | `200 OK` |
+
+`after` is how many events the client already has. The call waits up to `wait` seconds (0 to 25, default 10) for a new event, then answers:
+
+```json
+{ "events": [ { "type": "agent_start", "agent": "render" } ], "next": 1, "finished": false }
+```
+
+The client calls again with `after` set to `next` until `finished` is true; the last event is then `pipeline_done`. The frontend uses this route when `/api/config` says `live_events: false`, and also when the event stream breaks off before `pipeline_done` (it carries on from the events it already has, and retries a dropped connection up to 5 times).
+
+**Errors:** `400` when `after` is negative; `404` when the run does not exist.
 
 ### Get Run Page Image (implemented prototype)
 

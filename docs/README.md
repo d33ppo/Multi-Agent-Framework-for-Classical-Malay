@@ -77,6 +77,8 @@ project-root/
 # Backend
 cd backend
 uvicorn main:app --reload
+# or, from the repository root: python run_server.py (reload), --no-reload (live session),
+# --tunnel (hands-on UAT through a Cloudflare quick tunnel, needs ACCESS_PASSWORD; see UAT_TUNNEL.md)
 
 # Frontend
 cd frontend
@@ -129,6 +131,7 @@ The current repository also contains an earlier lightweight Python pipeline. For
 | [DEVIATIONS.md](DEVIATIONS.md) | Where the built system differs from the Academic Project 1 report, and why. |
 | [TASKS.md](TASKS.md) | Implementation task breakdown. |
 | [DEPLOYMENT.md](DEPLOYMENT.md) | Local deployment and demo checklist. |
+| [UAT_TUNNEL.md](UAT_TUNNEL.md) | Hands-on UAT: start the server with a session password and a Cloudflare quick tunnel on Windows (Malay and English). |
 
 ## Testing Guide
 

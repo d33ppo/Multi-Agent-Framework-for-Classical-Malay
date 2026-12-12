@@ -159,7 +159,7 @@ class ApiHardeningTests(EnvTestCase):
         self.assertEqual(
             self.client.get("/api/config").json(),
             {"allowed_models": ["a/b", "c/d"], "default_model": "c/d", "demo_mock": False,
-             "max_text_chars": DEFAULT_MAX_TEXT_CHARS},
+             "max_text_chars": DEFAULT_MAX_TEXT_CHARS, "live_events": True, "access_gate": False},
         )
         os.environ["OPENROUTER_MODEL"] = "not/allowed"
         os.environ["APP_MODE"] = "demo_mock"

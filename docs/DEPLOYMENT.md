@@ -70,6 +70,8 @@ These variables are read by the code today. A variable that is set but empty cou
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:5173,http://localhost:8000` | Comma-separated browser origins allowed to call the API. |
 | `MAX_TEXT_CHARS` | `50000` | Longest `jawi_text` accepted by `POST /api/pipeline/run`. Longer text is rejected with `413`. |
 | `TESSERACT_CMD` | empty | Full path to the Tesseract executable. When empty, `tesseract` is looked up on PATH. |
+| `ACCESS_PASSWORD` | empty | Shared session password for the hands-on UAT. When set, every page and API route needs it (login at `/login`); when empty, the app is open as before. Use at least 8 characters and change it after the session. |
+| `LIVE_EVENTS` | `true` | `false` makes the page follow upload runs by polling instead of the event stream, and hides the pasted-text mode. `python run_server.py --tunnel` sets it, because Cloudflare quick tunnels do not carry Server-Sent Events. |
 
 To run the live pipeline, set both `OPENROUTER_API_KEY` and `ALLOW_EXTERNAL_MANUSCRIPT_API=true`. Set the flag to `true` only if manuscript data is allowed to leave the machine.
 
@@ -99,6 +101,8 @@ These variables are read by the document upload route and the background job run
 | `OCR_BOX_PAD_Y` | `0` | The same, at the top and bottom of the box. |
 | `STORAGE_DIR` | `storage` | Folder for uploads, rendered pages, OCR output and run records. It is listed in `.gitignore`. |
 | `JOB_WORKERS` | `1` | Number of uploaded documents processed at the same time. Extra uploads wait. |
+
+`python run_server.py` reloads when a file changes, which fails a running job. Use `python run_server.py --no-reload` for a live session, and `python run_server.py --tunnel` for the hands-on UAT through a Cloudflare quick tunnel (no reload, `127.0.0.1` only, `LIVE_EVENTS=false`, refuses to start without `ACCESS_PASSWORD`). `--port` and `--host` change the address. Step-by-step guide for Windows: [UAT_TUNNEL.md](UAT_TUNNEL.md).
 
 Run the backend as a single process (the default for `python run_server.py` and plain `uvicorn`). Runs are kept in the memory of the process that started them, so several worker processes would not see each other's runs. A run that is in progress when the server stops or reloads is reported as `failed`.
 

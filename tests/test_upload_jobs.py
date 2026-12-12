@@ -419,8 +419,9 @@ class FrontendUploadTests(UploadTestCase):
         self.assertEqual(page.status_code, 200)
         html = page.text
         self.assertIn('id="fileInput" type="file"', html)
-        self.assertIn("fetch('/api/documents'", html)
-        self.assertIn("fetch(job.events_url)", html)  # follows the run through its event stream
+        self.assertIn("apiFetch('/api/documents'", html)
+        self.assertIn("await followRun(runId)", html)  # the event stream, or polling when it is off or breaks
+        self.assertIn("/events/poll?after=", html)
 
     def test_page_has_a_row_for_every_stage_an_upload_run_reports(self):
         self.write_fixture("article_1.txt", PAGE_1)
