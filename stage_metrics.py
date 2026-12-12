@@ -5,7 +5,7 @@ Stage Evaluation Metrics (offline, for thesis reporting — NOT a runtime gate).
 |----------------------|----------------------------------------------------|
 | OCR (page level)     | Matched-line CER and page CER vs jawi_corrected    |
 | Romanisation         | BLEU + chrF vs Majalah Qalam romanised gold text   |
-| Translation          | Human rubric (adequacy + fluency, 1-5), aggregated |
+| Translation          | Human rubric (adequacy, and fluency where rated, 1-5) |
 | Summarisation        | ROUGE-1/2/L vs human-written reference summaries   |
 | Knowledge extraction | Precision/recall/F1 vs manually tagged gold entities |
 
@@ -20,7 +20,8 @@ Inputs:
   romanisation : JSONL, one {"id", "hypothesis", "reference"} per line
   summary      : JSONL, one {"id", "hypothesis", "reference"?} per line
   knowledge    : JSONL, one {"id", "prediction": {...}, "gold"?: {...}} per line
-  rubric       : CSV with columns item_id, rater, adequacy, fluency
+  rubric       : CSV with columns item_id, rater, adequacy and, where rated, fluency
+                 (the sheets of 12 Dec 2026 rate adequacy and the NAME tag only)
   OCR page metrics : run scripts/eval_page_cer.py, which calls the functions below
 
 For summary and knowledge, a row without "reference"/"gold" is scored against the
@@ -326,16 +327,37 @@ def _mean_stdev(values: list[int]) -> dict:
     }
 
 
-def rubric_summary(rows: list[dict]) -> dict:
+RUBRIC_CRITERIA = ("adequacy", "fluency")
+
+
+def rated_criteria(rows: list[dict]) -> tuple[str, ...]:
+    """
+    The criteria the rows carry: adequacy always, fluency only where it was rated (the
+    sheets of the amendment of 12 Dec 2026 rate adequacy alone).
+    """
+    present = tuple(c for c in RUBRIC_CRITERIA if rows and c in rows[0])
+    if "adequacy" not in present:
+        raise ValueError("Rubric rows need an adequacy column.")
+    return present
+
+
+def rated_tags(rows: list[dict]) -> tuple[str, ...]:
+    """The error tags the rows carry (all five before 12 Dec 2026, NAME alone after)."""
+    return tuple(t for t in RUBRIC_TAGS if rows and t in rows[0])
+
+
+def rubric_summary(rows: list[dict], criteria: tuple[str, ...] | None = None) -> dict:
     """
     Aggregate human adequacy/fluency ratings (1-5) for the translation stage: mean and
     sample stdev overall and per rater, and quadratic weighted Cohen's kappa when there
-    are exactly two raters (computed on the items both rated).
+    are exactly two raters (computed on the items both rated). Only the criteria the
+    rows carry are aggregated.
     """
     low, high = RUBRIC_SCALE
+    criteria = criteria or rated_criteria(rows)
     raters = sorted({r["rater"] for r in rows})
     result = {"ratings": len(rows), "items": len({r["item_id"] for r in rows}), "raters": raters}
-    for criterion in ("adequacy", "fluency"):
+    for criterion in criteria:
         values = [int(r[criterion]) for r in rows]
         bad = [v for v in values if not low <= v <= high]
         if bad:
@@ -425,20 +447,21 @@ def cohen_kappa_binary(a: list[int], b: list[int]) -> float | None:
     return round((observed - expected) / (1 - expected), 4)
 
 
-def _item_level(rows: list[dict], tags: tuple[str, ...]) -> dict[str, dict]:
+def _item_level(rows: list[dict], tags: tuple[str, ...],
+                criteria: tuple[str, ...] = RUBRIC_CRITERIA) -> dict[str, dict]:
     """Per item: the mean of the raters' scores and tags, plus the passage and condition."""
     items: dict[str, dict] = {}
     for r in rows:
         item = items.setdefault(r["item_id"], {"passage_id": r.get("passage_id"), "condition": r.get("condition"),
-                                               "adequacy": [], "fluency": [], **{t: [] for t in tags}})
-        item["adequacy"].append(int(r["adequacy"]))
-        item["fluency"].append(int(r["fluency"]))
+                                               **{c: [] for c in criteria}, **{t: [] for t in tags}})
+        for c in criteria:
+            item[c].append(int(r[c]))
         for t in tags:
             item[t].append(parse_tag(r.get(t)))
-    return {k: {**v, **{c: mean(v[c]) for c in ("adequacy", "fluency", *tags)}} for k, v in items.items()}
+    return {k: {**v, **{c: mean(v[c]) for c in (*criteria, *tags)}} for k, v in items.items()}
 
 
-def _agreement(rows: list[dict], tags: tuple[str, ...]) -> dict:
+def _agreement(rows: list[dict], tags: tuple[str, ...], criteria: tuple[str, ...] = RUBRIC_CRITERIA) -> dict:
     """Agreement between exactly two raters on the items both rated."""
     raters = sorted({r["rater"] for r in rows})
     if len(raters) != 2:
@@ -446,7 +469,7 @@ def _agreement(rows: list[dict], tags: tuple[str, ...]) -> dict:
     by_rater = [{r["item_id"]: r for r in rows if r["rater"] == rater} for rater in raters]
     shared = sorted(set(by_rater[0]) & set(by_rater[1]))
     out: dict = {"raters": raters, "shared_items": len(shared)}
-    for criterion in ("adequacy", "fluency"):
+    for criterion in criteria:
         a = [int(by_rater[0][i][criterion]) for i in shared]
         b = [int(by_rater[1][i][criterion]) for i in shared]
         out[criterion] = {
@@ -465,10 +488,13 @@ def _agreement(rows: list[dict], tags: tuple[str, ...]) -> dict:
     return out
 
 
-def rubric_report(rows: list[dict], tags: tuple[str, ...] = RUBRIC_TAGS) -> dict:
+def rubric_report(rows: list[dict], tags: tuple[str, ...] | None = None,
+                  criteria: tuple[str, ...] | None = None) -> dict:
     """
     The pre-registered translation rubric result. Rows carry item_id, passage_id, condition,
-    rater, adequacy, fluency and the error tags (blank/0/1).
+    rater, adequacy, fluency and the error tags (blank/0/1). By default only the criteria and
+    tags the rows carry are reported: the sheets of 12 Dec 2026 rate adequacy and NAME only, so
+    fluency and the other tags are then absent from the report, not zero.
 
     An item's score is the mean of the raters who rated it; a tag's value on an item is the
     share of its raters who ticked it, and a tag rate is the mean over items. Per condition:
@@ -477,28 +503,31 @@ def rubric_report(rows: list[dict], tags: tuple[str, ...] = RUBRIC_TAGS) -> dict
     is reported on all shared items, and C2 minus C1 is a paired difference by passage.
     """
     low, high = RUBRIC_SCALE
+    criteria = criteria or rated_criteria(rows)
+    tags = rated_tags(rows) if tags is None else tags
     for r in rows:
-        for criterion in ("adequacy", "fluency"):
+        for criterion in criteria:
             if not low <= int(r[criterion]) <= high:
                 raise ValueError(f"{criterion} rating outside {low}-{high} for item {r['item_id']}: {r[criterion]}")
-    items = _item_level(rows, tags)
+    items = _item_level(rows, tags, criteria)
     conditions = sorted({i["condition"] for i in items.values()})
-    report: dict = {"ratings": len(rows), "items": len(items), "conditions": {}, "agreement": _agreement(rows, tags)}
+    report: dict = {"ratings": len(rows), "items": len(items), "criteria": list(criteria), "tags": list(tags),
+                    "conditions": {}, "agreement": _agreement(rows, tags, criteria)}
     for condition in conditions:
         chosen = [i for i in items.values() if i["condition"] == condition]
         block: dict = {"items": len(chosen)}
-        for criterion in ("adequacy", "fluency"):
+        for criterion in criteria:
             values = [i[criterion] for i in chosen]
             block[criterion] = {"mean": round(mean(values), 3), "ci95": bootstrap_ci(values, mean)}
         block["share_adequacy_4_plus"] = round(sum(i["adequacy"] >= 4 for i in chosen) / len(chosen), 4)
         block["tag_rates"] = {t: round(mean(i[t] for i in chosen), 4) for t in tags}
-        block["per_rater"] = rubric_summary([r for r in rows if r.get("condition") == condition])
+        block["per_rater"] = rubric_summary([r for r in rows if r.get("condition") == condition], criteria)
         report["conditions"][condition] = block
     if {"C1", "C2"} <= set(conditions):
         by_passage = {c: {i["passage_id"]: i for i in items.values() if i["condition"] == c} for c in ("C1", "C2")}
         paired = sorted(set(by_passage["C1"]) & set(by_passage["C2"]))
         report["c2_minus_c1"] = {"passages": len(paired)}
-        for criterion in ("adequacy", "fluency"):
+        for criterion in criteria:
             diffs = [by_passage["C2"][p][criterion] - by_passage["C1"][p][criterion] for p in paired]
             report["c2_minus_c1"][criterion] = {
                 "mean": round(mean(diffs), 3) if diffs else None, "ci95": bootstrap_ci(diffs, mean)}
