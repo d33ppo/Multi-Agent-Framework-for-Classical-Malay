@@ -10,6 +10,7 @@ import csv
 import hashlib
 import importlib.util
 import json
+import unittest
 from types import SimpleNamespace
 from unittest import mock
 
@@ -459,6 +460,11 @@ class BootstrapAndEntityTests(TempDirTestCase):
         self.assertEqual((lost["numbers_kept"], lost["names_kept"]), (0, 0))
 
 
+# The summary report scores ROUGE with rouge-score (in requirements.txt). Without it the two
+# report tests that score summaries are skipped with that reason instead of failing.
+HAS_ROUGE = importlib.util.find_spec("rouge_score") is not None
+
+
 class ReportTests(HarnessCase):
     def write_reference(self, article, summary, **entities):
         folder = self.tmp / sm.REFERENCES_DIR
@@ -476,6 +482,7 @@ class ReportTests(HarnessCase):
             f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.relative_to(self.tmp).as_posix()}\n" for p in paths),
             encoding="utf-8")
 
+    @unittest.skipUnless(HAS_ROUGE, "rouge-score not installed (pip install -r requirements.txt); summary scoring needs it")
     def test_report_scores_locked_references_and_targets(self):
         self.generate()
         run_dir = self.tmp / "runs" / "test"
@@ -494,6 +501,7 @@ class ReportTests(HarnessCase):
         self.assertIn("entities_c1_strict_micro_f1", result["pre_registered_targets"])
         self.assertNotIn("all_runs", result)
 
+    @unittest.skipUnless(HAS_ROUGE, "rouge-score not installed (pip install -r requirements.txt); summary scoring needs it")
     def test_report_keeps_splits_apart_and_judges_targets_on_test(self):
         self.generate()
         self.generate("train", conditions=("C1", "C2"), passages=False)
