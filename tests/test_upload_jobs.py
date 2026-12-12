@@ -9,6 +9,7 @@ dictionary. Nothing touches the network or the real storage folder.
 import json
 import os
 import re
+import threading
 import unittest
 from unittest import mock
 
@@ -19,6 +20,7 @@ from backend.main import app
 from document_storage import LocalStorage
 from job_runner import STAGES, JobRunner, page_image_key, run_key
 from llm_text_runtime import DEFAULT_MODEL
+from ocr_providers import FixtureOCRProvider
 from tests.support import (
     LIVE,
     FakeNeural,
@@ -275,6 +277,64 @@ class UploadRunTests(UploadTestCase):
         self.assertIn("article_2.txt", ocr["error"])
         self.assertEqual(run["outputs"]["ocr_text"], PAGE_1)
         self.assertEqual(run["stages"]["translation"]["status"], "completed")
+
+    def test_ocr_pages_get_their_own_time_limit(self):
+        # ERR-16: a CPU-only page can take longer than the fault handler's 180 s default.
+        self.assertEqual(job_runner.ocr_page_timeout(), 600)
+        os.environ["OCR_PAGE_TIMEOUT_SECONDS"] = "900"
+        self.assertEqual(job_runner.ocr_page_timeout(), 900)
+
+        calls = []
+        real_run_stage = job_runner.run_stage
+
+        def recording_run_stage(stage, *args, **kwargs):
+            calls.append((stage, kwargs.get("timeout")))
+            return real_run_stage(stage, *args, **kwargs)
+
+        self.patch("job_runner.run_stage", recording_run_stage)
+        self.write_fixture("article_1.txt", PAGE_1)
+        self.write_fixture("article_2.txt", PAGE_2)
+        self.finished_run(self.upload(make_pdf(pages=2)))
+        self.assertEqual([call for call in calls if call[0].startswith("ocr_page_")],
+                         [("ocr_page_1", 900), ("ocr_page_2", 900)])
+
+    def test_ocr_page_over_the_time_limit_is_marked_failed_and_the_run_continues(self):
+        os.environ["OCR_PAGE_TIMEOUT_SECONDS"] = "1"
+        self.write_fixture("article_1.txt", PAGE_1)
+        self.write_fixture("article_2.txt", PAGE_2)
+        real_recognise = FixtureOCRProvider.recognise_page
+        done = threading.Event()
+        self.addCleanup(done.set)
+
+        def slow_second_page(provider, page):
+            if page.page_number == 2:
+                done.wait(5)  # longer than the 1 s limit
+            return real_recognise(provider, page)
+
+        self.patch("ocr_providers.FixtureOCRProvider.recognise_page", slow_second_page)
+        run = self.finished_run(self.upload(make_pdf(pages=2)))
+        done.set()
+        ocr = run["stages"]["ocr"]
+        self.assertEqual((ocr["status"], ocr["failed_pages"]), ("incomplete", [2]))
+        self.assertIn("timeout", ocr["error"])
+        self.assertEqual(run["outputs"]["ocr_text"], PAGE_1)
+        self.assertEqual(run["status"], "needs_review")
+
+    def test_ocr_device_is_recorded(self):
+        self.write_fixture("article_1.txt", PAGE_1)
+        self.write_fixture("article_2.txt", PAGE_2)
+        run = self.finished_run(self.upload(make_pdf(pages=2)))
+        self.assertIsNone(run["stages"]["ocr"]["device"])  # the fixture provider runs no model
+
+        patcher = mock.patch.object(FixtureOCRProvider, "device_in_use", lambda provider: "cpu", create=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        response = self.upload(make_pdf(pages=2))
+        run = self.finished_run(response)
+        self.assertEqual(run["stages"]["ocr"]["device"], "cpu")
+        events = self.stream(f"/api/runs/{run['run_id']}/events")
+        ocr_done = [event for event in events if event["type"] == "agent_done" and event["agent"] == "ocr"]
+        self.assertEqual(ocr_done[0]["device"], "cpu")
 
     def test_no_ocr_text_fails_the_run_and_skips_the_agents(self):
         response = self.upload(make_pdf(pages=2))  # no fixtures at all

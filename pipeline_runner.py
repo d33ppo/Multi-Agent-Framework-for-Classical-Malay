@@ -32,7 +32,7 @@ from langchain_core.runnables import Runnable, RunnableAssign, RunnableLambda, R
 from fault_handler import StageOutcome, run_stage
 from knowledge_agent import KnowledgeValidationError, run_knowledge_agent
 from llm_config import run_provenance
-from llm_text_runtime import LLMNotConfiguredError, LLMTextRuntime, live_config_problem
+from llm_text_runtime import LLMAccountError, LLMNotConfiguredError, LLMTextRuntime, live_config_problem
 from ocr_input_adapter import load_ocr_input
 from output_checks import safe_output_checks
 from pipeline_types import PipelineResult
@@ -52,8 +52,9 @@ PIPELINE_VERSION = "v0.2-agreement-gate"
 
 # The three LLM stages call an external API, so a failed call is retried. Local romanisation is not.
 LLM_STAGE_MAX_RETRIES = 2
-# Failures a retry cannot fix. Knowledge extraction already made its one repair call.
-LLM_NO_RETRY_ON = (LLMNotConfiguredError, KnowledgeValidationError)
+# Failures a retry cannot fix: no key or no permission to send text, a key or account OpenRouter
+# refuses (401, 402 no credit, 403), and invalid JSON after Knowledge Extraction's one repair call.
+LLM_NO_RETRY_ON = (LLMNotConfiguredError, LLMAccountError, KnowledgeValidationError)
 LLM_STAGE_RETRY = {"max_retries": LLM_STAGE_MAX_RETRIES, "no_retry_on": LLM_NO_RETRY_ON}
 
 SHORT_TEXT_THRESHOLD = 10  # words — below this, summary is skipped

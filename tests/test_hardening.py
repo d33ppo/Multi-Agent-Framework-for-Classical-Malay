@@ -15,7 +15,7 @@ from unittest import mock
 
 from fastapi.testclient import TestClient
 
-from backend.main import DEFAULT_MAX_TEXT_CHARS, app, cors_origins
+from backend.main import DEFAULT_MAX_TEXT_CHARS, app, cors_origins, has_jawi_letters
 from llm_text_runtime import (
     DEFAULT_MODEL,
     LLMNotConfiguredError,
@@ -152,6 +152,21 @@ class ApiHardeningTests(EnvTestCase):
         response = self.run_pipeline(text="ايبو ڤد ماس")
         self.assertEqual(response.status_code, 413)
         self.assertIn("limit is 5", response.json()["detail"])
+
+    def test_text_without_jawi_letters_returns_400_before_any_agent(self):
+        # ERR-14: English, Rumi or digits only would otherwise reach the romanisers and the LLM.
+        self.answer_with(fake_openrouter)
+        for text in ("The quick brown fox", "Hikayat petang hati karangan", "2026 \u0661\u0662\u0663 ., ! -"):
+            response = self.run_pipeline(text=text)
+            self.assertEqual(response.status_code, 400, text)
+            self.assertEqual(response.json()["detail"], "jawi_text has no Jawi letters.")
+        self.post.assert_not_called()
+
+    def test_jawi_letter_check(self):
+        for text in (JAWI, "ڠ", "ڤ", "ﭺ", "ۏ", "ڽ", "ڬ", "Qalam 1950 ايبو"):
+            self.assertTrue(has_jawi_letters(text), text)
+        for text in ("", "abc", "١٩٥٠", "، ؟ ؛"):
+            self.assertFalse(has_jawi_letters(text), text)
 
     def test_config_endpoint_lists_allowed_models(self):
         os.environ["OPENROUTER_ALLOWED_MODELS"] = "a/b,c/d"

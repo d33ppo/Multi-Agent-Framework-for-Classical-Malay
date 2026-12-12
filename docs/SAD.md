@@ -308,7 +308,7 @@ For this reason, the system:
 | LLM/API response is incomplete | The call raises an error. The Runtime Fault Handler retries it up to 2 times with the same prompt, then passes the last valid output through and marks the stage incomplete. |
 | Agent output contradicts previous agent output | Run consistency check, flag contradiction, store both outputs, and require human review before final approval. |
 | JSON output is invalid | Knowledge Extraction validates its JSON against the schema. Invalid output gets one repair call. If it is still invalid, the stage is marked incomplete and its result is empty. Storing the raw invalid output is planned with Supabase. |
-| External API is unavailable or not configured | Before a run: the API returns `503` when the key is missing or external calls are not allowed. It does not answer with mock text. During a run: the failed call is retried up to 2 times with backoff, then the stage is marked incomplete. A second provider and the `failed_external_api` status are planned, not implemented. |
+| External API is unavailable or not configured | Before a run: the API returns `503` when the key is missing or external calls are not allowed. It does not answer with mock text. During a run: the failed call is retried up to 2 times with backoff (not for 401, 402 or 403, which no retry fixes), then the stage is marked incomplete. A second provider and the `failed_external_api` status are planned, not implemented. |
 
 ## Runtime Fault Handler Behaviour
 
@@ -391,7 +391,7 @@ The prototype is not deployed. For the hands-on UAT, participants reach the serv
 | --- | --- |
 | OCR preprocessing | Retry once with safer preprocessing settings. (Planned.) |
 | OCR model inference | Retry once if runtime fails, not if input is unreadable. (Planned.) |
-| LLM agent call | Implemented in the Runtime Fault Handler. Retry up to 2 times on an exception or a timeout, with exponential backoff and jitter. Same prompt each time. Not retried on empty output. The LangChain client itself does not retry. |
+| LLM agent call | Implemented in the Runtime Fault Handler. Retry up to 2 times on an exception or a timeout, with exponential backoff and jitter. Same prompt each time. Not retried on empty output, nor when OpenRouter refuses the key or the account (401, 402 no credit, 403: `LLMAccountError`, since 12 Dec 2026), because a retry fails the same way. The LangChain client itself does not retry. |
 | JSON parsing (Knowledge Extraction) | Implemented. One repair call that sends the invalid output back and asks for valid JSON only. No further retry. |
 | Romanisation Method A and Method B | No retry. Both run locally. |
 | Supabase write | Retry up to 3 times for temporary network errors. (Planned.) |
