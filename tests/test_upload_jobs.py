@@ -494,9 +494,32 @@ class FrontendReaderViewTests(UploadTestCase):
             self.assertNotIn(f"getElementById('{element}').textContent", self.html)
             self.assertNotIn(f"getElementById('{element}').innerHTML", self.html)
 
+    def test_errors_are_shown_in_malay_through_error_messages_js(self):
+        self.assertIn('<script src="/assets/error_messages.js"></script>', self.html)
+        script = self.client.get("/assets/error_messages.js")
+        self.assertEqual(script.status_code, 200)
+        self.assertIn("toMalay", script.text)
+        self.assertIn("ErrorMessages.toMalay(raw)", self.html)  # inside showError
+        self.assertIn('id="errorBox" role="alert"', self.html)
+        # The server's English wording is not glued onto a Malay sentence any more.
+        self.assertNotIn("Proses gagal: ${event.error}", self.html)
+
+    def test_text_meets_the_contrast_and_size_choices(self):
+        # slate-400 on white is 2.56:1, below WCAG 2.2 AA (4.5:1); slate-500 is 4.76:1.
+        self.assertNotIn("text-slate-400", self.html)
+        # White digits need the 700 shades (5.0:1 or more); the 500 shades are 2.2:1 to 4.2:1.
+        for colour in ("blue", "emerald", "violet", "amber"):
+            self.assertNotIn(f"bg-{colour}-500 text-white", self.html)
+        self.assertNotIn("bg-green-600 text-white", self.html)
+        # The texts a librarian reads are 16 px (text-base), not 14 px.
+        for element in ("romanizedText", "translationText", "summaryText"):
+            tag = re.search(rf'id="{element}" class="([^"]*)"', self.html).group(1)
+            self.assertIn("text-base", tag, element)
+
     def test_page_has_no_em_dash(self):
         self.assertNotIn("\u2014", self.html)
         self.assertNotIn("\u2014", self.client.get("/assets/safe_markdown.js").text)
+        self.assertNotIn("\u2014", self.client.get("/assets/error_messages.js").text)
 
 
 if __name__ == "__main__":
