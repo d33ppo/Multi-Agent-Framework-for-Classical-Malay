@@ -31,7 +31,7 @@ The QA plan verifies the FYP prototype from upload to OCR, agent processing, sto
 
 | Area | Environment |
 | --- | --- |
-| Frontend | React local development server. |
+| Frontend | Static page `frontend/index.html` served by the FastAPI app (not a React app yet). Browser checks with Playwright (Chromium) where stated. |
 | Backend | FastAPI local server. |
 | Database | Supabase project for prototype testing. |
 | OCR training | Google Colab with PyTorch where GPU is required. |
@@ -329,6 +329,27 @@ Effect on targets and reporting:
 | ERR-23 | Server restarted during a run | When the server starts, every saved run left `pending` or `running` is marked `failed` with "The server restarted before this run finished.", no step stays "running", and the history shows it as "Gagal" (`tests/test_queue_and_recovery.py`). With `--tunnel` the laptop is kept awake on Windows (`Keep awake: ON`). |  |
 | ERR-24 | A dependency is broken before a session (no credit, wrong weights, no GPU, gate off, tunnel down) | `python scripts/preflight.py --public-url <address>` reports each item as PASS, WARN or FAIL and exits with 1 on any FAIL, without printing a key or sending manuscript text (`tests/test_preflight.py`). Run every morning of the UAT before giving out the address. |  |
 | ERR-20 | OCR page over its time limit | With `OCR_PAGE_TIMEOUT_SECONDS` set, each page gets that limit (default 600 s, not the 180 s stage default). A page over it is marked failed, the other pages still count, and the run goes to review. The OCR device is saved as `stages.ocr.device` (`tests/test_upload_jobs.py`). |  |
+
+## Test Levels and System Tests
+
+Added 17 Dec 2026. Every automated test file has one level in `tests/levels.py`, and `pytest -m unit`, `-m integration` or `-m system` runs one level. `python scripts/test_summary.py --out docs/test_results.md` runs the whole suite and writes the table per level, with the commit, the machine and whether torch is installed; it is the source of the numbers in the report.
+
+| Level | What it covers | External services |
+| --- | --- | --- |
+| Unit | One module on its own: romanisers and agreement gate, Runtime Fault Handler retries, output checks, stage metrics, OCR preprocessing and decoding, evaluation scripts, Malay error messages and the Markdown renderer (Node). | None, or the module's input made in the test. |
+| Integration | Real modules together: API routes with the job runner and storage, the LangChain chain, the Supabase copy, the password gate, export, review, history, queue and restart recovery, preflight and rehearsal scripts. | OpenRouter answered by a fake at the HTTP request; PostgREST faked; OCR fixtures. |
+| System | The whole system through HTTP as a librarian meets it in the UAT setup (password gate on, polling mode), `tests/test_system.py`. | Same fakes; nothing else replaced. |
+
+| ID | System test | Expected result | Pass/Fail |
+| --- | --- | --- | --- |
+| ST-01 | Librarian journey: refused without the password, log in, upload a 2-page PDF, follow by polling, read the run, open the page image, download Word, save a correction, see it in history and in the text export, log out | Every step answers as specified; the run is "completed"; the stored AI text and status are unchanged by the review; after logging out the API answers `401`. |  |
+| ST-02 | Six librarians upload at the same moment (`JOB_WORKERS=1`) | All six accepted; while the first runs, the other five see places 2 to 6; never two runs at once; all six finish "completed" and each receives every event exactly once. |  |
+| ST-03 | OpenRouter credit runs out between two uploads, then is added | The second run ends "needs_review" (not failed) with OCR text and Rumi kept, translation incomplete with the `402`, each LLM stage called once (no retry), Word export works; after the top-up a new run completes without a restart. |  |
+| ST-04 | Server restarts while a run is in OCR | The run reads "failed" with "The server restarted before this run finished.", no stage left "running", history shows it failed, and a new upload on the restarted server completes. |  |
+| ST-05 | Connection drops mid-run and the page is reloaded | The run carries on in the server; a new page (logged in again) continues polling from the events it had and the two parts together equal the stored events exactly. |  |
+| ST-06 | Refused uploads, then a good one | A Word file named `.pdf` `400`, a damaged PDF `422`, a password-protected PDF `422`, 4 pages over a limit of 3 `413`, a file over 1 MB `413`, a second upload while the queue limit is 1 `503`; nothing is stored for any of them, and the next good uploads finish. |  |
+
+Performance under load is measured on the real laptop, not in the automated suite: `scripts/load_rehearsal.py` sends six simulated users through the tunnel during the rehearsal and records each one's queue wait, processing time and total wait (`docs/UAT_TUNNEL.md`). A dependency check before each session is `scripts/preflight.py` (ERR-24).
 
 ## Usability Test Cases
 

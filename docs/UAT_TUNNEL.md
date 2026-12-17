@@ -57,6 +57,14 @@ Alamat tunnel berubah setiap kali cloudflared dimulakan semula. Jika ia terhenti
    It checks the password, storage and free disk, the page limit, the evaluated OCR weights and the GPU, both romanisation methods, the OpenRouter key and one tiny live call (no manuscript text; a `402` means no credit), the Supabase copy, the running server and the public address. Fix every `FAIL` before giving out the address; read every `WARN`. It takes about a minute because it loads the models. Close window 3 afterwards.
 5. Test it from your own phone on **mobile data**, not the laptop's Wi-Fi: the Malay password page appears, a wrong password is refused, the right one opens the system, an upload of `1950_07_003.pdf` shows each stage ticking, the Word file downloads, and "Log keluar" goes back to the password page. This is QATD UX-11.
 6. Run `1950_07_003.pdf` once yourself, and time it. With `JOB_WORKERS=1` (the default) uploads are processed one at a time, so if one run takes 2 minutes, the sixth participant to press "Jalankan" waits about 10 minutes. Plan the session around the time you measure (see the run sheet).
+
+   **Rehearsal (21 to 23 Dec), not on the UAT day:** with the server on a rehearsal folder (`$env:STORAGE_DIR="data\storage_rehearsal"`), simulate the six participants through the tunnel:
+
+   ```powershell
+   python scripts/load_rehearsal.py --url https://<random words>.trycloudflare.com --users 6 --file data\uat\1950_07_003.pdf --out data\rehearsal\load_6users.csv
+   ```
+
+   Every user is one real run (GPU OCR and three OpenRouter calls). It prints each user's place in the queue, queue wait, processing time and total wait, and saves one CSV row per user: this is the performance evidence for the report. Pass mark for the rehearsal: all 6 runs finish (completed or needs review), no connection error, and the last user's total wait is what you tell participants to expect. Then try `JOB_WORKERS=2` once: keep it only if all 6 still finish and the total time drops (watch for a CUDA out-of-memory error in window 1).
 7. Give participants the address in the chat and the password separately (say it, or write it on the task card). They also need `1950_07_003.pdf` on their device before the session.
 
 ### During the session
