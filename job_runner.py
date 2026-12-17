@@ -259,8 +259,10 @@ class JobRunner:
             self._runs[run_id] = run
             self._drop_old_finished_runs()
             self._save(run)
+            # Queued for Supabase before the job can start, so the "pending" copy never lands
+            # after the final status (the mirror sends its copies in order).
+            self.mirror.submit(run.to_dict())
             self._pool.submit(self._execute, run, runtime, provider)
-        self.mirror.submit(run.to_dict())
         return run
 
     # ── Human review ──────────────────────────────────────────────
