@@ -66,6 +66,12 @@
     .output-col > .box { border-top: 0; }
     #scanImage { max-height: 55vh; }
     .history-scroll { max-height: 20rem; overflow-y: auto; }
+    /* A librarian's correction, compared word by word with the AI text (frontend/text_diff.js). */
+    ins.edit-add { background: #d8f0dc; color: #0b3d17; text-decoration: underline; text-decoration-color: #1e7b34; text-underline-offset: 2px; }
+    del.edit-del { background: #fbe4e4; color: #7a1414; text-decoration: line-through; }
+    del.edit-del + ins.edit-add { margin-left: 0.3em; }
+    .edit-note { background: #eef4fa; border-left: 3px solid var(--navy); color: #1a1a1a; padding: 0.5rem 0.75rem; font-size: 0.9rem; margin-bottom: 0.75rem; }
+    .tab-mark { font-weight: 400; font-size: 0.85em; color: #1e7b34; }
     @media (min-width: 1024px) {
       .results-grid.has-scan { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 1rem; align-items: start; }
       .results-grid.has-scan .scan-col { position: sticky; top: 0.5rem; }
@@ -106,6 +112,8 @@
       .reading-panel { border: 0 !important; padding: 0 !important; max-height: none !important; overflow: visible !important; }
       #romanizedText, #translationText, #summaryText { font-family: Arial, Helvetica, sans-serif; font-size: 11pt; line-height: 1.45; color: #000; }
       #ocrText { font-size: 14pt !important; line-height: 1.9 !important; color: #000; }
+      ins.edit-add, del.edit-del { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      .edit-note { background: none !important; border: 1px solid #a6a6a6 !important; font-size: 9.5pt; padding: 3pt 6pt; }
       .note-ai, #card-romanisation > p { background: none !important; border: 1px solid #a6a6a6 !important; color: #000 !important; font-size: 9.5pt; padding: 3pt 6pt; }
       /* Every output, in reading order, then the page scan as an appendix on its own page. */
       .panel-off { display: block !important; }
@@ -446,9 +454,9 @@
         <div id="outputTabsWrap" class="hidden no-print">
           <div id="outputTabs" class="output-tabs" role="tablist" aria-label="Bahagian hasil" data-en-aria-label="Result sections">
             <button type="button" role="tab" class="out-tab hidden" data-card="ocr" aria-controls="card-ocr" aria-selected="false" onclick="pickOutputTab('ocr')" data-en="Jawi text">Teks Jawi</button>
-            <button type="button" role="tab" class="out-tab hidden" data-card="romanisation" aria-controls="card-romanisation" aria-selected="false" onclick="pickOutputTab('romanisation')" data-en="Rumi text">Teks Rumi</button>
-            <button type="button" role="tab" class="out-tab hidden" data-card="translation" aria-controls="card-translation" aria-selected="false" onclick="pickOutputTab('translation')" data-en="Translation">Terjemahan</button>
-            <button type="button" role="tab" class="out-tab hidden" data-card="summary" aria-controls="card-summary" aria-selected="false" onclick="pickOutputTab('summary')" data-en="Summary">Ringkasan</button>
+            <button type="button" role="tab" class="out-tab hidden" data-card="romanisation" aria-controls="card-romanisation" aria-selected="false" onclick="pickOutputTab('romanisation')"><span data-en="Rumi text">Teks Rumi</span><span id="tabMark-romanisation" class="tab-mark hidden" data-en=" (corrected)"> (diperbetulkan)</span></button>
+            <button type="button" role="tab" class="out-tab hidden" data-card="translation" aria-controls="card-translation" aria-selected="false" onclick="pickOutputTab('translation')"><span data-en="Translation">Terjemahan</span><span id="tabMark-translation" class="tab-mark hidden" data-en=" (corrected)"> (diperbetulkan)</span></button>
+            <button type="button" role="tab" class="out-tab hidden" data-card="summary" aria-controls="card-summary" aria-selected="false" onclick="pickOutputTab('summary')"><span data-en="Summary">Ringkasan</span><span id="tabMark-summary" class="tab-mark hidden" data-en=" (corrected)"> (diperbetulkan)</span></button>
             <button type="button" role="tab" class="out-tab hidden" data-card="knowledge" aria-controls="card-knowledge" aria-selected="false" onclick="pickOutputTab('knowledge')" data-en="Key information">Maklumat penting</button>
           </div>
         </div>
@@ -474,6 +482,7 @@
           <span class="tech-only text-xs text-slate-500 font-normal normal-case ml-1">Romanisation, Method B: Jawi → Rumi (Classical Malay)</span>
         </h3>
         <p class="text-sm text-slate-500 mb-3"><span data-en="Jawi letters are changed into Rumi letters without an AI language model. The words and spelling of the 1950s are kept.">Huruf Jawi ditukar kepada huruf Rumi tanpa AI bahasa. Perkataan dan ejaan tahun 1950-an dikekalkan.</span> <span data-en="Words">Perkataan</span> <span class="unknown-word" data-en="highlighted">berwarna</span> <span data-en="are not in the dictionary and are left in Jawi so you can read them yourself.">tidak dijumpai dalam kamus dan dibiarkan dalam tulisan Jawi supaya tuan/puan boleh membacanya sendiri.</span></p>
+        <p id="editNote-romanisation" class="edit-note hidden"></p>
         <pre id="romanizedText" class="text-slate-700 text-base leading-relaxed whitespace-pre-wrap reading-panel font-sans"></pre>
       </div>
 
@@ -484,6 +493,7 @@
           <span class="tech-only text-xs text-slate-500 font-normal normal-case ml-1">Translation Agent: Classical → Modern Malay (LLM)</span>
         </h3>
         <p class="note-ai text-sm mb-3"><strong data-en="Note:">Nota:</strong> <span data-en="AI-assisted translation. Check it against the Rumi text and the original page before quoting: the AI sometimes changes names or fills in unclear words.">Terjemahan bantuan AI. Semak dengan teks Rumi dan imej asal sebelum dipetik: AI kadangkala mengubah nama atau mengisi perkataan yang tidak jelas.</span></p>
+        <p id="editNote-translation" class="edit-note hidden"></p>
         <pre id="translationText" class="text-slate-700 text-base leading-relaxed whitespace-pre-wrap reading-panel font-sans"></pre>
       </div>
 
@@ -494,6 +504,7 @@
           <span class="tech-only text-xs text-slate-500 font-normal normal-case ml-1">Summary Agent (LLM)</span>
         </h3>
         <p class="note-ai text-sm mb-3"><strong data-en="Note:">Nota:</strong> <span data-en="AI-assisted summary, made from the translation.">Ringkasan bantuan AI, dibuat daripada terjemahan.</span></p>
+        <p id="editNote-summary" class="edit-note hidden"></p>
         <p id="summaryText" class="text-slate-700 text-base leading-relaxed whitespace-pre-wrap reading-panel"></p>
       </div>
 
@@ -555,6 +566,7 @@
 
   <script src="/assets/i18n.js"></script>
   <script src="/assets/safe_markdown.js"></script>
+  <script src="/assets/text_diff.js"></script>
   <script src="/assets/error_messages.js"></script>
   <script>
     // Bahasa Melayu / English: L('Malay', 'English') picks the text for the chosen language (frontend/i18n.js).
@@ -883,6 +895,7 @@
       document.getElementById('results').classList.remove('hidden');
       const card = document.getElementById(`card-${agent}`);
       if (card) card.classList.remove('hidden');
+      if (agent in CORRECTABLE) aiText[agent] = typeof result === 'string' ? result : ((result && result.text) || '');
       if (agent === 'romanisation')  renderRomanisation(result);
       // The LLM writes some Markdown (**Gambar Kulit:**). Shown as bold or italic, never parsed as HTML.
       if (agent === 'translation')   SafeMarkdown.renderSafeMarkdown(document.getElementById('translationText'), result);
@@ -1069,6 +1082,7 @@
       });
       document.querySelectorAll('.upload-only').forEach(el => el.classList.toggle('hidden', inputMode !== 'upload'));
       outputTabPicked = null;
+      clearCorrections();
       resetScan();
       resetExport();
       closeCorrection();
@@ -1570,18 +1584,70 @@
       box.className = `mt-4 border border-slate-300 p-3 text-base ${colours[human.decision] || 'bg-slate-50'}`;
       const lines = [`${reviewedBy(human.decision, human.reviewer)}, ${formatTime(human.created_at)}.`];
       const fixed = Object.keys(human.corrections || {}).map(key => (OUTPUT_NAMES[key] ? L(...OUTPUT_NAMES[key]) : key));
-      if (fixed.length) lines.push(L(`Bahagian yang diperbetulkan: ${fixed.join(', ')}. Kad di bawah memaparkan teks yang diperbetulkan; teks asal AI masih disimpan.`,
-        `Corrected parts: ${fixed.join(', ')}. The cards below show the corrected text; the original AI text is still kept.`));
+      if (fixed.length) lines.push(L(`Bahagian yang diperbetulkan: ${fixed.join(', ')}. Tab bertanda "diperbetulkan" memaparkan teks pustakawan, dengan perkataan yang diubah ditanda. Teks asal AI masih disimpan.`,
+        `Corrected parts: ${fixed.join(', ')}. Tabs marked "corrected" show the librarian's text, with the changed words marked. The original AI text is still kept.`));
       if (human.decision === 'rejected') lines.push(L('Hasil ini tidak sesuai dipetik.', 'This result should not be quoted.'));
       if (human.note) lines.push(`${L('Catatan', 'Note')}: ${human.note}`);
       box.innerHTML = '';
       lines.forEach(text => { const p = document.createElement('p'); p.textContent = text; box.appendChild(p); });
     }
 
+    // ── Librarian corrections, marked against the AI text ─────────
+    // The AI text of each output, as it arrived (revealResult), so a correction can be compared with it.
+    const CORRECTABLE = { romanisation: 'romanizedText', translation: 'translationText', summary: 'summaryText' };
+    let aiText = {};
+    let lastCorrections = null;
+
     function showCorrections(corrections) {
-      if (corrections.romanisation != null) renderRomanisation(corrections.romanisation);
-      if (corrections.translation != null) SafeMarkdown.renderSafeMarkdown(document.getElementById('translationText'), corrections.translation);
-      if (corrections.summary != null) SafeMarkdown.renderSafeMarkdown(document.getElementById('summaryText'), corrections.summary);
+      lastCorrections = corrections;
+      const human = review.human;
+      Object.entries(CORRECTABLE).forEach(([key, id]) => {
+        const corrected = corrections[key];
+        const note = document.getElementById(`editNote-${key}`);
+        document.getElementById(`tabMark-${key}`).classList.toggle('hidden', corrected == null);
+        note.classList.toggle('hidden', corrected == null);
+        if (corrected == null) return;
+        renderCorrected(key, document.getElementById(id), aiText[key] || '', corrected);
+        note.innerHTML = '';
+        const who = human ? `${reviewedBy('corrected', human.reviewer)}, ${formatTime(human.created_at)}. ` : '';
+        note.append(who, legend('add', L('ditambah atau diubah', 'added or changed')), ' ',
+          L('oleh pustakawan; ', 'by the librarian; '), legend('del', L('dibuang', 'removed')), '. ',
+          L('Teks asal AI masih disimpan.', 'The original AI text is still kept.'));
+      });
+    }
+
+    function legend(type, text) {
+      const el = document.createElement(type === 'add' ? 'ins' : 'del');
+      el.className = type === 'add' ? 'edit-add' : 'edit-del';
+      el.textContent = text;
+      return el;
+    }
+
+    // Kept words as they were shown, changed words marked. Markdown marks are left out of the
+    // comparison, so a corrected translation or summary is shown as plain text.
+    function renderCorrected(key, target, before, after) {
+      const plain = key === 'romanisation' ? (text => text) : TextDiff.plainMarkdown;
+      target.innerHTML = '';
+      TextDiff.diffWords(plain(before), plain(after)).forEach(part => {
+        if (part.type === 'same') {
+          if (key === 'romanisation') appendRumi(target, part.text);
+          else target.appendChild(document.createTextNode(part.text));
+          return;
+        }
+        const el = legend(part.type, part.text);
+        el.title = part.type === 'add' ? L('Ditambah atau diubah oleh pustakawan', 'Added or changed by the librarian')
+          : L('Dibuang oleh pustakawan (teks AI)', 'Removed by the librarian (AI text)');
+        target.appendChild(el);
+      });
+    }
+
+    function clearCorrections() {
+      aiText = {};
+      lastCorrections = null;
+      Object.keys(CORRECTABLE).forEach(key => {
+        document.getElementById(`tabMark-${key}`).classList.add('hidden');
+        document.getElementById(`editNote-${key}`).classList.add('hidden');
+      });
     }
 
     function setReviewError(message) {
@@ -1754,6 +1820,11 @@
     function renderRomanisation(text) {
       const target = document.getElementById('romanizedText');
       target.innerHTML = '';
+      appendRumi(target, text);
+    }
+
+    // Rumi text with the words left in Jawi (between ⟦ ⟧) highlighted.
+    function appendRumi(target, text) {
       const pattern = /⟦([^⟧]*)⟧/g;
       let last = 0, match;
       while ((match = pattern.exec(text || '')) !== null) {
@@ -1809,6 +1880,7 @@
       if (lastQueue) showQueue(lastQueue);
       if (lastAttempt) showReconnecting(lastAttempt);
       if (lastKnowledge) renderKnowledge(lastKnowledge);
+      if (lastCorrections) showCorrections(lastCorrections);
       if (!document.getElementById('card-review').classList.contains('hidden')) renderReview();
       const pages = document.querySelectorAll('#scanPages button');
       pages.forEach(button => { button.textContent = `${L('Halaman', 'Page')} ${button.dataset.page}`; });
