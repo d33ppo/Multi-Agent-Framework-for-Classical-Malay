@@ -107,6 +107,11 @@ def page_image_key(document_id: str, page_number: int) -> str:
     return f"documents/{document_id}/pages/page_{page_number:04d}.png"
 
 
+def page_preview_key(document_id: str, page_number: int) -> str:
+    """The smaller JPEG copy of a page shown on screen, made on first request (pdf_render.page_preview_jpeg)."""
+    return f"documents/{document_id}/preview/page_{page_number:04d}.jpg"
+
+
 def run_key(run_id: str) -> str:
     return f"runs/{run_id}/run.json"
 
