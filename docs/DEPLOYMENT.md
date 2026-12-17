@@ -84,7 +84,7 @@ These variables are read by the document upload route and the background job run
 | Variable | Default | Effect |
 | --- | --- | --- |
 | `MAX_UPLOAD_MB` | `25` | Largest file accepted by `POST /api/documents`. Larger files are rejected with `413`. |
-| `MAX_UPLOAD_PAGES` | `30` | Most pages one uploaded document may have. More pages are rejected with `413`. |
+| `MAX_UPLOAD_PAGES` | `30` | Most pages one uploaded document may have. More pages are rejected with `413`. Set it to `3` for a hands-on UAT with a one-page article, so one long PDF cannot hold the queue for everyone. |
 | `PDF_RENDER_DPI` | `400` for `trocr`, `300` otherwise | Resolution used to render PDF pages to PNG images for OCR. When unset it follows the OCR provider: the TrOCR model and the YOLO line detector were trained on 400 DPI pages, so `trocr` gets 400. Setting it overrides this for every provider. The DPI is recorded in `stages.render.dpi` and `stages.ocr.render_dpi`. Image uploads keep their own resolution and record `null`. |
 | `OCR_PROVIDER` | see note | `trocr` runs the fine-tuned TrOCR model, `tesseract` runs the local Tesseract baseline, `fixture` reads saved text instead of running a model. When unset: `trocr` if `OCR_MODEL_PATH` is set, otherwise `tesseract`. |
 | `OCR_FIXTURE_DIR` | `data/ocr_fixtures` | Folder read by the fixture provider. |
@@ -101,11 +101,13 @@ These variables are read by the document upload route and the background job run
 | `OCR_BOX_PAD_X` | `0` | Padding added to the left and right of each detected line box before cropping, as a fraction of the box height. The usual 0.12 x height crop margin is added after it. Given boxes (`--gold-boxes`) are not padded. |
 | `OCR_BOX_PAD_Y` | `0` | The same, at the top and bottom of the box. |
 | `STORAGE_DIR` | `storage` | Folder for uploads, rendered pages, OCR output and run records. It is listed in `.gitignore`. |
-| `JOB_WORKERS` | `1` | Number of uploaded documents processed at the same time. Extra uploads wait. |
+| `JOB_WORKERS` | `1` | Number of uploaded documents processed at the same time. Extra uploads wait, and the page shows each waiting user their place and an estimated wait. |
+| `MAX_QUEUED_RUNS` | `10` | Uploads waiting or running at once. One more is refused with `503` and a Malay "Sistem sedang sibuk" message, and nothing is stored. |
+| `RUN_SECONDS_ESTIMATE` | `150` | Seconds one run is assumed to take for the wait estimate, until this server has finished a run of its own; then the average of the last 10 runs is used. |
 
 `python run_server.py` reloads when a file changes, which fails a running job. Use `python run_server.py --no-reload` for a live session, and `python run_server.py --tunnel` for the hands-on UAT through a Cloudflare quick tunnel (no reload, `127.0.0.1` only, `LIVE_EVENTS=false`, refuses to start without `ACCESS_PASSWORD`). `--port` and `--host` change the address. Step-by-step guide for Windows: [UAT_TUNNEL.md](UAT_TUNNEL.md).
 
-Run the backend as a single process (the default for `python run_server.py` and plain `uvicorn`). Runs are kept in the memory of the process that started them, so several worker processes would not see each other's runs. A run that is in progress when the server stops or reloads is reported as `failed`.
+Run the backend as a single process (the default for `python run_server.py` and plain `uvicorn`). Runs are kept in the memory of the process that started them, so several worker processes would not see each other's runs. A run that is in progress when the server stops or reloads is reported as `failed`: when the server starts again it marks every saved run that was still `pending` or `running` as `failed` ("The server restarted before this run finished."), so "Dokumen terdahulu" does not show it as in progress forever, and copies the final status to Supabase when that is on. With `--tunnel` (or `--keep-awake`), Windows is asked not to sleep while the server runs; closing the lid can still put the laptop to sleep unless the power settings say "Do nothing" on lid close.
 
 **Fixture provider file names.** For an upload named `1950_07_002.pdf`, page 1 is read from `1950_07_002_1.txt` (or `1950_07_002_p1.txt`), page 2 from `1950_07_002_2.txt`, and so on. A one-page upload such as `1950_07_002_1.png` may also use `1950_07_002_1.txt`. Each non-empty line of the file becomes one OCR line.
 

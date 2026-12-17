@@ -36,7 +36,12 @@ const CASES = [
   ['Run not found.', 'tidak dijumpai'],
   ['The run has not finished yet, so it cannot be reviewed.', 'belum selesai'],
   ['Reviewer name cannot be empty.', 'nama anda'],
-  ['HTTP 502', 'Ralat berlaku pada pelayan'],
+  ['HTTP 500', 'Ralat berlaku pada pelayan'],
+  // Cloudflare's own error pages when the tunnel cannot reach the laptop.
+  ['HTTP 502', 'sambungan terowong terputus'],
+  ['HTTP 530', 'sambungan terowong terputus'],
+  ['The system is busy: 10 documents are waiting. Try again in a few minutes.', '10 dokumen sedang menunggu'],
+  ['The connection closed before the run finished.', 'jangan muat naik semula'],
 ];
 
 test('each known server message becomes a Malay sentence', () => {

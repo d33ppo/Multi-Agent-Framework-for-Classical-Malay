@@ -10,8 +10,9 @@ Participants use the system on their own devices while it runs on the developer'
 4. **PowerShell 2:** `cloudflared tunnel --url http://127.0.0.1:8000`. Salin alamat `https://....trycloudflare.com` yang dipaparkan.
 5. Uji dengan telefon sendiri menggunakan **data mudah alih** (bukan Wi-Fi rumah): buka alamat itu, masukkan kata laluan, muat naik `1950_07_003.pdf`, tunggu hingga status akhir, muat turun fail Word, tekan "Log keluar".
 6. Beri alamat kepada peserta dalam chat, dan kata laluan secara berasingan (sebut atau tulis pada kad).
-7. Semasa sesi: jangan tutup kedua-dua tetingkap PowerShell, jangan sunting fail repo, pastikan pengecas disambung dan komputer tidak tidur.
-8. Selepas sesi: tekan `Ctrl+C` dalam kedua-dua tetingkap, kemudian tukar atau padam `ACCESS_PASSWORD` dalam `.env`.
+7. Semasa sesi: jangan tutup kedua-dua tetingkap PowerShell, jangan sunting fail repo, pastikan pengecas disambung dan komputer tidak tidur. `--tunnel` meminta Windows supaya tidak tidur selagi tetingkap 1 berjalan (tertulis `Keep awake: ON`), tetapi menutup penutup komputer riba masih boleh menidurkannya: tetapkan "When I close the lid: Do nothing" (Control Panel > Power Options) untuk "Plugged in".
+8. Jika tetingkap 1 dimulakan semula, alamat tunnel **tidak** berubah (hanya tetingkap 2 yang menentukan alamat). Dokumen yang sedang diproses akan ditanda "Gagal"; peserta perlu memuat naik semula.
+9. Selepas sesi: tekan `Ctrl+C` dalam kedua-dua tetingkap, kemudian tukar atau padam `ACCESS_PASSWORD` dalam `.env`.
 
 Alamat tunnel berubah setiap kali cloudflared dimulakan semula. Jika ia terhenti, mulakan semula langkah 4 dan beri alamat baharu kepada peserta; mereka perlu log masuk semula hanya jika kata laluan ditukar.
 
@@ -53,7 +54,10 @@ Alamat tunnel berubah setiap kali cloudflared dimulakan semula. Jika ia terhenti
 
 - Keep both PowerShell windows open. Closing window 2 ends the address; closing window 1 stops the system and fails any run in progress.
 - Do not edit any repository file. `--tunnel` turns reload off, but a restart still fails running jobs.
-- Keep the charger plugged in and stop the laptop sleeping (Settings > System > Power, or `powercfg /change standby-timeout-ac 0`). Pause Windows Update for the day.
+- Keep the charger plugged in. `--tunnel` asks Windows not to sleep while window 1 runs (it prints `Keep awake: ON`), but closing the lid can still sleep the laptop: set "When I close the lid" to "Do nothing" for "Plugged in" (Control Panel > Power Options > Choose what closing the lid does). As a second guard, `powercfg /change standby-timeout-ac 0`. Pause Windows Update for the day.
+- Restarting window 1 does **not** change the address; only restarting window 2 (cloudflared) does. So if the server needs a restart, restart only window 1. Runs in progress are then marked failed and their owners must upload again.
+- Uploads queue one at a time. Each waiting participant sees their place and an estimated wait. Once `MAX_QUEUED_RUNS` (default 10) are waiting, a new upload is refused with a Malay "Sistem sedang sibuk" message. Set `MAX_UPLOAD_PAGES=3` in `.env` so one long PDF cannot hold the queue.
+- `http://127.0.0.1:8000/api/health` on the laptop shows `queue.unfinished`, the number of runs waiting or running.
 - Window 1 shows every request. A `401` line is someone without the password; many of them in a row means the address has leaked, so stop the tunnel and start a new one (new address).
 
 ### After the session
@@ -91,5 +95,6 @@ Optional extra layer: cloudflared 2026.9.2 or later can also ask visitors for a 
 | cloudflared stops with an error about a configuration file | A named-tunnel `config.yml` in `%USERPROFILE%\.cloudflared` can get in the way of a quick tunnel. Rename it for the session. |
 | "Kata laluan salah" with the right password | Check for spaces or quotes around the value in `.env`, and restart window 1 after changing it. |
 | "Terlalu banyak cubaan" | 10 wrong passwords from that device in 10 minutes. Wait 10 minutes, or restart window 1 to clear it. |
-| Progress stops moving | The page retries a dropped connection 5 times. If it still shows an error, the run carries on in the server: reload the page and open the run from "Dokumen terdahulu". |
-| A participant waits a long time after "Jalankan" | Uploads are queued one at a time. Check window 1; the run starts when the one before it ends. |
+| Progress stops moving | The page shows "Sambungan terputus. Menyambung semula…" and retries for about 3 minutes, also through Cloudflare error pages. If it then shows an error, the run carries on in the server: reloading the page picks the run up again in that browser, or open it from "Dokumen terdahulu". |
+| A participant waits a long time after "Jalankan" | Uploads are queued one at a time and the page shows their place and an estimated wait. Check `queue.unfinished` at `/api/health`; the run starts when the ones before it end. |
+| "Sistem sedang sibuk" | `MAX_QUEUED_RUNS` runs are waiting. Ask participants to try again in 5 to 10 minutes, or raise the limit in `.env` and restart window 1 (the address stays the same). |

@@ -438,6 +438,7 @@ class RunLookupTests(UploadTestCase):
         restarted = JobRunner(self.storage, workers=1)
         self.addCleanup(restarted.shutdown)
         reloaded = restarted.get(run["run_id"])
+        self.assertIsNone(run.pop("queue"))  # the API adds the queue place; it is not part of the record
         self.assertEqual(reloaded.to_dict(), run)
         self.assertEqual(reloaded.events[-1]["type"], "pipeline_done")
 

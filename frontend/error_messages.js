@@ -31,6 +31,8 @@
       () => 'PDF ini tidak mempunyai sebarang halaman.'],
     [/PDF could not be opened|image could not be read/i,
       () => 'Fail tidak dapat dibuka. Fail mungkin rosak. Simpan atau imbas semula dokumen, kemudian muat naik lagi.'],
+    [/The system is busy: (\d+) documents are waiting/i,
+      m => `Sistem sedang sibuk: ${m[1]} dokumen sedang menunggu giliran. Sila cuba muat naik semula dalam 5 hingga 10 minit.`],
     [/OCR is not available|OCR model check failed/i,
       () => 'Model pembacaan Jawi (OCR) tidak tersedia pada pelayan. Sila hubungi pentadbir sistem.'],
 
@@ -60,7 +62,7 @@
     [/server restarted before this run finished/i,
       () => 'Pelayan dimulakan semula sebelum proses selesai. Sila muat naik dokumen sekali lagi.'],
     [/connection closed before the run finished/i,
-      () => 'Sambungan terputus sebelum proses selesai. Proses mungkin masih berjalan: semak senarai "Dokumen terdahulu" sebentar lagi.'],
+      () => 'Sambungan terputus sebelum proses selesai. Dokumen anda masih diproses di pelayan, jadi jangan muat naik semula. Muat semula halaman ini dalam beberapa minit untuk melihat hasilnya, atau buka dokumen itu dari senarai "Dokumen terdahulu".'],
     [/Run not found|Page not found/i,
       () => 'Rekod dokumen ini tidak dijumpai.'],
     [/has not finished yet/i,
@@ -70,6 +72,9 @@
 
     // Anything else, by HTTP status.
     [/HTTP 413/, () => 'Fail atau teks terlalu besar untuk diproses.'],
+    // Cloudflare answers these with its own page when the tunnel cannot reach the laptop.
+    [/HTTP (502|504|52\d|530)\b/,
+      () => 'Pelayan sistem tidak dapat dihubungi buat masa ini (sambungan terowong terputus). Tunggu satu atau dua minit, kemudian muat semula halaman ini.'],
     [/HTTP 5\d\d/, () => 'Ralat berlaku pada pelayan. Sila cuba lagi sebentar lagi.'],
   ];
 
