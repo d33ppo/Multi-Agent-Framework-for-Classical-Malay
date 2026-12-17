@@ -9,6 +9,7 @@ or:
 from __future__ import annotations
 
 import json
+import logging
 import sys
 import threading
 import time
@@ -52,6 +53,7 @@ from job_runner import (
     RunNotFinishedError,
     max_queued_runs,
     page_image_key,
+    page_preview_key,
 )
 from llm_text_runtime import (
     LLMNotConfiguredError,
@@ -66,9 +68,11 @@ from llm_text_runtime import (
 from ocr_providers import build_ocr_provider
 from supabase_sync import SupabaseMirror
 from uat_log import PARTICIPANT_COOKIE, UatLog, clean_participant, uat_log_enabled
-from pdf_render import UnreadableDocumentError, count_pages, detect_file_type
+from pdf_render import UnreadableDocumentError, count_pages, detect_file_type, page_preview_jpeg
 from run_export import EXPORT_FORMATS, ExportNotReadyError, build_export, export_filename
 from pipeline_runner import iter_agent_pipeline, plan_agents
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_CORS_ORIGINS = "http://localhost:5173,http://localhost:8000"
 DEFAULT_MAX_TEXT_CHARS = 50000
@@ -486,24 +490,37 @@ def get_run(run_id: str, connection: Request) -> dict:
     return {**run.to_dict(), "queue": get_job_runner().queue_status(run)}
 
 
+# One preview is made at a time, so two readers opening the same page never write the same file.
+_preview_lock = threading.Lock()
+
+
 @app.get("/api/runs/{run_id}/pages/{page_number}")
-def get_run_page(run_id: str, page_number: int, connection: Request) -> Response:
+def get_run_page(run_id: str, page_number: int, connection: Request, full: bool = False) -> Response:
     """
-    The rendered PNG of one page of the run's upload (numbered from 1), the same image the OCR
-    read, so a reader can compare the text with the original scan.
+    One page of the run's upload (numbered from 1), so a reader can compare the text with the
+    original scan. By default a smaller JPEG copy (made once, then kept beside the page), which
+    loads quickly through the tunnel; with ?full=true the rendered PNG that the OCR read.
     """
     record = _get_run(run_id).to_dict()
     rendered = record.get("stages", {}).get("render", {}).get("pages") or 0
-    key = page_image_key(record.get("document_id", ""), page_number)
+    document_id = record.get("document_id", "")
+    key = page_image_key(document_id, page_number)
     storage = get_job_runner().storage
     if not 1 <= page_number <= rendered or not storage.exists(key):
         raise HTTPException(status_code=404, detail="Page not found.")
-    uat_log().record("page_image", participant_of(connection), once=True, run_id=run_id, page=page_number)
-    return Response(
-        storage.load(key),
-        media_type="image/png",
-        headers={"Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff"},
-    )
+    uat_log().record("page_image", participant_of(connection), once=True, run_id=run_id, page=page_number,
+                     full=full)
+    headers = {"Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff"}
+    if not full:
+        preview = page_preview_key(document_id, page_number)
+        try:
+            with _preview_lock:
+                if not storage.exists(preview):
+                    storage.save(preview, page_preview_jpeg(storage.load(key)), overwrite=True)
+            return Response(storage.load(preview), media_type="image/jpeg", headers=headers)
+        except Exception:  # noqa: BLE001 - a failed copy must not hide the page: send the PNG instead
+            logger.exception("Page preview failed for run %s page %s; sending the full PNG", run_id, page_number)
+    return Response(storage.load(key), media_type="image/png", headers=headers)
 
 
 @app.post("/api/runs/{run_id}/reviews", status_code=201)

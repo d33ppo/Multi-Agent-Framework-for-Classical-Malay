@@ -359,7 +359,7 @@ The frontend builds its model list from `allowed_models` and adds a mock option 
 
 `participant` is optional: the UAT participant code (1 to 12 letters, digits, `-` or `_`; stored in upper case). When given, a second cookie `qalam_participant` (HttpOnly, SameSite=Lax, same lifetime) keeps it; when not, that cookie is cleared. `GET /api/session` answers `{"participant": "P3" or null, "uat_log": true|false}`, and the page uses the code as the reviewer name.
 
-**UAT task log.** With `UAT_LOG=true`, these routes append one line to `<STORAGE_DIR>/uat_log/events.jsonl` with the time, the participant code (`-` when none) and the event: `login`, `logout`, `upload` (run id, file name), `run_end_seen` (the poll route delivered the end of a run to that browser, once per run), `open_run` (`GET /api/runs/{id}`), `page_image` (once per run and page), `review` (decision, review number, corrected fields) and `export` (format, and the number of the latest review it contains). Nothing else about the person is stored: no name, IP address or device. `scripts/uat_log_report.py` turns it into one row of task evidence per participant.
+**UAT task log.** With `UAT_LOG=true`, these routes append one line to `<STORAGE_DIR>/uat_log/events.jsonl` with the time, the participant code (`-` when none) and the event: `login`, `logout`, `upload` (run id, file name), `run_end_seen` (the poll route delivered the end of a run to that browser, once per run), `open_run` (`GET /api/runs/{id}`), `page_image` (once per run, page and `full` flag; page 1 is requested by itself when the run's pages are rendered, so this event alone does not show that the person looked at it), `review` (decision, review number, corrected fields) and `export` (format, and the number of the latest review it contains). Nothing else about the person is stored: no name, IP address or device. `scripts/uat_log_report.py` turns it into one row of task evidence per participant.
 
 The cookie holds an HMAC-SHA256 of a fixed message keyed with the password, never the password itself. A server restart keeps people signed in; changing `ACCESS_PASSWORD` signs everyone out. `POST /api/logout` clears the cookie and always answers `204`.
 
@@ -596,8 +596,9 @@ The client calls again with `after` set to `next` until `finished` is true; the 
 | --- | --- |
 | Method | `GET` |
 | Route | `/api/runs/{run_id}/pages/{page_number}` |
-| Purpose | The rendered PNG of one page of the run's upload, numbered from 1. It is the image the OCR read (`documents/{document_id}/pages/page_NNNN.png` in storage), so the reader view can show the original scan beside the text. Read-only: nothing is rendered or changed by this call. |
-| Success status | `200 OK` (`image/png`, `Cache-Control: private, max-age=3600`, `X-Content-Type-Options: nosniff`) |
+| Purpose | One page of the run's upload, numbered from 1, so the reader view can show the original scan beside the text. By default a smaller JPEG copy (at most 1600 px wide, quality 82), made from the stored PNG on the first request and kept as `documents/{document_id}/preview/page_NNNN.jpg`; a 400 DPI PNG is several megabytes, which loaded slowly through the UAT tunnel (17 Dec 2026). With `?full=true`, the rendered PNG the OCR read (`documents/{document_id}/pages/page_NNNN.png`), unchanged; the page links to it as "open full size". If the copy cannot be made, the PNG is sent instead. |
+| Query | `full` (optional, default `false`) |
+| Success status | `200 OK` (`image/jpeg`, or `image/png` with `full=true`; `Cache-Control: private, max-age=3600`, `X-Content-Type-Options: nosniff`) |
 
 The frontend requests page 1 when the `render` stage's `agent_done` event arrives (its `result.pages` gives the page count) and offers one button per page for longer articles.
 
@@ -647,7 +648,7 @@ The frontend requests page 1 when the `render` stage's `agent_done` event arrive
 | --- | --- |
 | Method | `GET` |
 | Route | `/api/runs/{run_id}/export?format=docx` or `?format=txt` (default `docx`) |
-| Purpose | Download a finished upload run as a file a librarian can keep: header (file name, run id, date, status in Malay, model), the AI-assisted warning, then 1. Jawi OCR text exactly as stored, 2. Rumi (words kept in Jawi between ⟦ ⟧ are highlighted in Word), 3. translation, 4. summary, 5. knowledge. Markdown marks from the LLM become bold and italic in Word and are removed in the text file. Built from the saved run record by `run_export.py`; nothing is re-run and the record is not changed. A stage with no output says "(Tiada hasil untuk peringkat ini.)" instead of being left out. |
+| Purpose | Download a finished upload run as a file a librarian can keep: header (file name, run id, date in Malaysian time, status in Malay, model), the AI-assisted warning, then 1. Jawi OCR text exactly as stored, 2. Rumi (words kept in Jawi between ⟦ ⟧ are highlighted in Word), 3. translation, 4. summary, 5. knowledge. Markdown marks from the LLM become bold and italic in Word and are removed in the text file. Built from the saved run record by `run_export.py`; nothing is re-run and the record is not changed. A stage with no output says "(Tiada hasil untuk peringkat ini.)" instead of being left out. |
 | Success status | `200 OK` with `Content-Disposition: attachment; filename="qalam_<file name>_<first 8 characters of run id>.<format>"` |
 
 The reader view's "Simpan hasil" card links to both formats and has a "Cetak / Simpan PDF" button that prints only the results (browser print, which also shapes the Jawi correctly). Pasted-text runs have no run id, so only the print button is offered for them.

@@ -107,6 +107,21 @@ class DocxExportTests(unittest.TestCase):
         jawi = next(paragraph for paragraph in document.paragraphs if paragraph.text == "ايبو ڤد")
         self.assertIsNotNone(jawi._p.pPr.find("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}bidi"))
 
+    def test_word_file_has_a_plain_report_look(self):
+        data = build_docx(sample_record())
+        document = Document(io.BytesIO(data))
+        self.assertEqual(document.styles["Normal"].font.name, "Arial")
+        for table in document.tables:
+            self.assertEqual(table.style.name, "Table Grid")  # no coloured theme table
+        self.assertEqual(round(document.sections[0].page_width.cm, 1), 21.0)
+        footer = document.sections[0].footer.paragraphs[0]._p.xml
+        self.assertIn("PAGE", footer)
+        self.assertIn("NUMPAGES", footer)
+        knowledge = document.tables[-1]
+        self.assertEqual([cell.text for cell in knowledge.rows[0].cells], ["Jenis", "Butiran"])
+        self.assertEqual([cell.text for cell in knowledge.rows[2].cells], ["Tempat", "Singapura"])
+        self.assertIn("10 Disember 2026, 13:01", docx_text(data))  # Malaysian time, not raw UTC
+
     def test_unknown_words_are_highlighted(self):
         document = Document(io.BytesIO(build_docx(sample_record())))
         highlighted = [run.text for paragraph in document.paragraphs for run in paragraph.runs
@@ -185,6 +200,7 @@ class FrontendExportTests(UploadTestCase):
         self.assertIn('id="card-export"', html)
         self.assertIn("/export?format=${format}", html)
         self.assertIn("window.print()", html)
+        self.assertIn('onclick="printResult()"', html)
         self.assertIn("@media print", html)
 
 

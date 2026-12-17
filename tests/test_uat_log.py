@@ -69,7 +69,7 @@ class TaskLogTests(UatLogTestCase):
         self.assertEqual((export["format"], export["review_number"]), ("docx", 1))
         for line in self.log():
             self.assertLessEqual(set(line), {"time", "participant", "event", "run_id", "file_name", "status",
-                                             "page", "decision", "number", "corrected", "format", "review_number"})
+                                             "page", "full", "decision", "number", "corrected", "format", "review_number"})
 
     def test_report_gives_one_row_per_participant(self):
         p1, p2 = self.participant("P1"), self.participant("P2")

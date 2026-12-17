@@ -55,19 +55,71 @@
     .tab-on { color: var(--navy); font-weight: 700; background: #fff; border-color: #b8b8b8 #b8b8b8 #fff; border-top: 3px solid var(--navy); }
     .tab-off { color: var(--link); text-decoration: underline; background: none; }
     .site-footer { border-top: 2px solid var(--navy); }
+    /* Results in tabs (17 Dec 2026): one output at a time, so the page stays short. On a wide
+       screen the page scan sits beside the text and each text scrolls in its own box. */
+    .output-tabs { display: flex; flex-wrap: wrap; gap: 0.25rem; border-bottom: 1px solid var(--rule); }
+    .out-tab { font-size: 0.95rem; padding: 0.45rem 0.8rem; margin-bottom: -1px; border: 1px solid transparent;
+      background: none; color: var(--link); text-decoration: underline; cursor: pointer; }
+    .out-tab[aria-selected="true"] { color: var(--navy); font-weight: 700; background: #fff; text-decoration: none;
+      border-color: var(--rule) var(--rule) #fff; border-top: 3px solid var(--navy); }
+    .out-tab.hidden, .panel-off { display: none; }
+    .output-col > .box { border-top: 0; }
+    #scanImage { max-height: 55vh; }
+    .history-scroll { max-height: 20rem; overflow-y: auto; }
+    @media (min-width: 1024px) {
+      .results-grid.has-scan { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 1rem; align-items: start; }
+      .results-grid.has-scan .scan-col { position: sticky; top: 0.5rem; }
+      .results-grid.has-scan #scanImage { max-height: calc(100vh - 14rem); }
+      .results-grid.has-scan .output-col .reading-panel { max-height: 65vh; overflow-y: auto; }
+    }
     .agent-row { transition: background-color 0.25s ease; }
     /* Two views: the reader view (default) hides .tech-only; Butiran teknikal hides .reader-only. */
     body.view-reader .tech-only { display: none !important; }
     body.view-tech .reader-only { display: none !important; }
     .unknown-word { background: #fef3c7; border-bottom: 2px solid #f59e0b; border-radius: 3px; padding: 0 2px; cursor: help; }
     .unknown-word .jawi-inline { font-family: 'Scheherazade New', 'Amiri', serif; font-size: 1.15em; }
-    /* Cetak / Simpan PDF: print only the results, with every text box at full height. */
+    /* Cetak / Simpan PDF (17 Dec 2026): printed like a plain report, the same as the Word file.
+       A title block, black text, thin grey rules, every output (not only the open tab), the page
+       scan last as an appendix, page numbers at the foot. Help text for the screen is left out. */
+    .print-only { display: none; }
+    @page {
+      size: A4; margin: 2cm 2cm 2.2cm;
+      @bottom-left { content: "Pembaca Majalah Qalam"; font: 9pt Arial, sans-serif; color: #444; }
+      @bottom-right { content: counter(page) " / " counter(pages); font: 9pt Arial, sans-serif; color: #444; }
+    }
     @media print {
-      header, footer, #inputCard, #pipelineLog, #errorBox, .no-print, .stage-line, .tech-only { display: none !important; }
-      body { background: #fff; }
-      .max-h-96 { max-height: none !important; overflow: visible !important; }
-      #scanImage { max-height: none !important; }
-      #results > div { break-inside: avoid-page; box-shadow: none !important; margin-bottom: 0.75rem; }
+      header, footer, main > h2, main > p, #inputCard, #pipelineLog, #errorBox, .no-print, .stage-line, .tech-only { display: none !important; }
+      body { background: #fff; color: #000; font-size: 11pt; }
+      .print-only { display: block !important; }
+      .print-kicker { font-size: 8.5pt; font-weight: 700; letter-spacing: 0.04em; margin: 0; }
+      .print-title { font-size: 17pt; font-weight: 700; margin: 2pt 0 8pt; padding-bottom: 4pt; border-bottom: 1.5pt solid #000; }
+      .print-meta, #knowledgeGrid { border-collapse: collapse; width: 100%; font-size: 10pt; }
+      .print-meta th, .print-meta td, #knowledgeGrid th, #knowledgeGrid td { border: 1px solid #a6a6a6 !important; padding: 3pt 6pt !important; text-align: left; vertical-align: top; }
+      .print-meta th, #knowledgeGrid th { width: 4.2cm; background: #f2f2f2 !important; font-weight: 700; }
+      .print-meta th, #knowledgeGrid th, .unknown-word { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      #results .box { border: 0 !important; box-shadow: none !important; padding: 0 !important; margin: 0 0 8pt !important; }
+      #results .box-title { font-size: 12.5pt; color: #000; border-bottom: 1px solid #888; padding-bottom: 2pt; margin: 14pt 0 6pt; break-after: avoid; }
+      #reviewBadge { background: none !important; color: #000 !important; padding: 0 !important; border: 0 !important; }
+      #reviewReasons, #reviewDecision { font-size: 10.5pt; }
+      #reviewNames, #reviewDecision { background: none !important; border: 1px solid #a6a6a6 !important; }
+      #reviewNames *, #reviewDecision, #reviewDecision * { color: #000 !important; }
+      .reading-panel { border: 0 !important; padding: 0 !important; max-height: none !important; overflow: visible !important; }
+      #romanizedText, #translationText, #summaryText { font-family: Arial, Helvetica, sans-serif; font-size: 11pt; line-height: 1.45; color: #000; }
+      #ocrText { font-size: 14pt !important; line-height: 1.9 !important; color: #000; }
+      .note-ai, #card-romanisation > p { background: none !important; border: 1px solid #a6a6a6 !important; color: #000 !important; font-size: 9.5pt; padding: 3pt 6pt; }
+      /* Every output, in reading order, then the page scan as an appendix on its own page. */
+      .panel-off { display: block !important; }
+      #outputTabsWrap { display: none !important; }
+      .results-grid { display: flex !important; flex-direction: column; }
+      .output-col { order: 1; }
+      .scan-col { order: 2; position: static !important; break-before: page; }
+      .output-col > .box { border-top: 0 !important; }
+      #scanLink { background: none !important; border: 0 !important; padding: 0 !important; }
+      #scanPages { display: none !important; }
+      #scanImage { max-height: 21cm !important; }
+      #card-scan { break-inside: avoid-page; }
+      #results .box { break-inside: auto; }
+      #card-knowledge, #card-review { break-inside: avoid-page; }
     }
   </style>
 </head>
@@ -171,7 +223,7 @@
         <button type="button" onclick="loadHistory()" class="ml-auto link-btn text-sm" data-en="Refresh">Muat semula</button>
       </div>
       <p id="historyEmpty" class="text-sm text-slate-500">Belum ada dokumen yang dimuat naik.</p>
-      <div class="overflow-x-auto">
+      <div class="overflow-x-auto history-scroll">
         <table id="historyTable" class="hidden w-full text-sm">
           <thead>
             <tr class="text-left text-sm text-slate-800 bg-slate-100 border-b border-slate-300">
@@ -302,6 +354,13 @@
     <!-- ── Pipeline results ────────────────────────────────────── -->
     <div id="results" class="hidden">
 
+      <!-- Printed title block, filled by printResult() just before printing. -->
+      <div id="printHead" class="print-only">
+        <p class="print-kicker" data-en="MAJALAH QALAM READER">PEMBACA MAJALAH QALAM</p>
+        <h1 class="print-title" data-en="Majalah Qalam processing result">Hasil Pemprosesan Majalah Qalam</h1>
+        <table class="print-meta"><tbody id="printMeta"></tbody></table>
+      </div>
+
       <!-- Review status in plain Malay, for librarians. Built from the gate, the output checks and the run status. -->
       <div id="card-review" aria-live="polite" class="hidden box mt-4">
         <h3 class="box-title flex flex-wrap items-baseline gap-x-2">
@@ -362,29 +421,45 @@
 
       <div class="stage-line"></div>
 
+      <!-- Scan beside the outputs on a wide screen (has-scan), above them on a phone. -->
+      <div id="resultsBody" class="results-grid">
+      <div class="scan-col">
+
       <!-- Original page scan (upload runs only): the rendered page the OCR read, for checking names, places and dates. -->
       <div id="card-scan" class="hidden box">
         <h3 class="box-title flex flex-wrap items-baseline gap-x-2">
           <span data-en="Original page image">Imej halaman asal</span>
           <span class="tech-only text-xs text-slate-500 font-normal normal-case ml-1">Rendered page image (GET /api/runs/{run_id}/pages/{n})</span>
         </h3>
-        <p class="text-sm text-slate-500 mb-3" data-en="The uploaded scan, as the system read it. Use it to check names, places and dates in the text below. Click the image to open it full size in a new tab.">Imbasan yang dimuat naik, seperti yang dibaca oleh sistem. Gunakan imej ini untuk menyemak nama, tempat dan tarikh dalam teks di bawah. Klik imej untuk membukanya dalam saiz penuh di tab baharu.</p>
+        <p class="no-print text-sm text-slate-500 mb-3" data-en="The uploaded scan, as the system read it. Use it to check names, places and dates in the text. Click the image to open it full size in a new tab.">Imbasan yang dimuat naik, seperti yang dibaca oleh sistem. Gunakan imej ini untuk menyemak nama, tempat dan tarikh dalam teks. Klik imej untuk membukanya dalam saiz penuh di tab baharu.</p>
         <div id="scanPages" class="hidden flex flex-wrap gap-1.5 mb-3" role="tablist" aria-label="Halaman imbasan" data-en-aria-label="Scan pages"></div>
         <a id="scanLink" href="#" target="_blank" rel="noopener" class="block bg-slate-100 border border-slate-300 p-2 text-center" title="Buka dalam saiz penuh di tab baharu" data-en-title="Open full size in a new tab">
-          <img id="scanImage" alt="" class="mx-auto max-w-full object-contain" style="max-height: 75vh;" />
+          <img id="scanImage" alt="" class="mx-auto max-w-full object-contain" />
         </a>
         <p id="scanError" class="hidden text-sm text-red-700 mt-2" data-en="The page image cannot be shown. The original file is still kept by the system.">Imej halaman tidak dapat dipaparkan. Fail asal masih disimpan oleh sistem.</p>
       </div>
 
-      <div id="line-scan" class="hidden stage-line"></div>
+      </div>
+
+      <div class="output-col">
+        <!-- One tab per output. Tabs appear as each output arrives; print shows them all. -->
+        <div id="outputTabsWrap" class="hidden no-print">
+          <div id="outputTabs" class="output-tabs" role="tablist" aria-label="Bahagian hasil" data-en-aria-label="Result sections">
+            <button type="button" role="tab" class="out-tab hidden" data-card="ocr" aria-controls="card-ocr" aria-selected="false" onclick="pickOutputTab('ocr')" data-en="Jawi text">Teks Jawi</button>
+            <button type="button" role="tab" class="out-tab hidden" data-card="romanisation" aria-controls="card-romanisation" aria-selected="false" onclick="pickOutputTab('romanisation')" data-en="Rumi text">Teks Rumi</button>
+            <button type="button" role="tab" class="out-tab hidden" data-card="translation" aria-controls="card-translation" aria-selected="false" onclick="pickOutputTab('translation')" data-en="Translation">Terjemahan</button>
+            <button type="button" role="tab" class="out-tab hidden" data-card="summary" aria-controls="card-summary" aria-selected="false" onclick="pickOutputTab('summary')" data-en="Summary">Ringkasan</button>
+            <button type="button" role="tab" class="out-tab hidden" data-card="knowledge" aria-controls="card-knowledge" aria-selected="false" onclick="pickOutputTab('knowledge')" data-en="Key information">Maklumat penting</button>
+          </div>
+        </div>
 
       <!-- OCR output (upload runs only). The saved OCR text is never changed by later stages. -->
-      <div id="card-ocr" class="hidden box">
+      <div id="card-ocr" class="hidden box" role="tabpanel">
         <h3 class="box-title flex flex-wrap items-baseline gap-x-2">
           <span data-en="Jawi text from the scan">Teks Jawi daripada imbasan</span>
           <span class="tech-only text-xs text-slate-500 font-normal normal-case ml-1">OCR output: scanned page → Jawi text</span>
         </h3>
-        <p class="reader-only text-sm text-slate-500 mb-3" data-en="The original text the system read. Later steps never change it. Names of people and places are misread most often, so compare them with the original page.">Teks asal yang dibaca oleh sistem. Peringkat seterusnya tidak mengubah teks ini. Nama orang dan tempat paling kerap tersilap baca, jadi bandingkan dengan imej asal.</p>
+        <p class="reader-only no-print text-sm text-slate-500 mb-3" data-en="The original text the system read. Later steps never change it. Names of people and places are misread most often, so compare them with the original page.">Teks asal yang dibaca oleh sistem. Peringkat seterusnya tidak mengubah teks ini. Nama orang dan tempat paling kerap tersilap baca, jadi bandingkan dengan imej asal.</p>
         <p id="ocrMeta" class="tech-only text-xs text-slate-500 mb-3"></p>
         <!-- Shown in both views: the reported OCR results do not apply to text from other weights. -->
         <p id="ocrModelWarning" class="hidden text-sm font-semibold text-red-700 bg-red-50 border border-red-300 px-3 py-2 mb-3"></p>
@@ -392,10 +467,8 @@
         <p class="tech-only text-xs text-slate-500 mt-2">TrOCR confidence is the model's own certainty, not accuracy, and the threshold is not calibrated yet. Measured accuracy: 8.68% matched-line CER on the 641 locked test lines.</p>
       </div>
 
-      <div id="line-ocr" class="hidden stage-line"></div>
-
       <!-- Romanisation -->
-      <div id="card-romanisation" class="hidden box">
+      <div id="card-romanisation" class="hidden box" role="tabpanel">
         <h3 class="box-title flex flex-wrap items-baseline gap-x-2">
           <span data-en="Rumi text (original spelling)">Teks Rumi (ejaan asal)</span>
           <span class="tech-only text-xs text-slate-500 font-normal normal-case ml-1">Romanisation, Method B: Jawi → Rumi (Classical Malay)</span>
@@ -404,10 +477,8 @@
         <pre id="romanizedText" class="text-slate-700 text-base leading-relaxed whitespace-pre-wrap reading-panel font-sans"></pre>
       </div>
 
-      <div class="stage-line"></div>
-
       <!-- Translation -->
-      <div id="card-translation" class="hidden box">
+      <div id="card-translation" class="hidden box" role="tabpanel">
         <h3 class="box-title flex flex-wrap items-baseline gap-x-2">
           <span data-en="Modern Malay translation">Terjemahan Bahasa Melayu moden</span>
           <span class="tech-only text-xs text-slate-500 font-normal normal-case ml-1">Translation Agent: Classical → Modern Malay (LLM)</span>
@@ -416,27 +487,25 @@
         <pre id="translationText" class="text-slate-700 text-base leading-relaxed whitespace-pre-wrap reading-panel font-sans"></pre>
       </div>
 
-      <div class="stage-line"></div>
-
       <!-- Summary -->
-      <div id="card-summary" class="hidden box">
+      <div id="card-summary" class="hidden box" role="tabpanel">
         <h3 class="box-title flex flex-wrap items-baseline gap-x-2">
           <span data-en="Summary">Ringkasan</span>
           <span class="tech-only text-xs text-slate-500 font-normal normal-case ml-1">Summary Agent (LLM)</span>
         </h3>
-        <p class="note-ai text-sm mb-3"><strong data-en="Note:">Nota:</strong> <span data-en="AI-assisted summary, made from the translation above.">Ringkasan bantuan AI, dibuat daripada terjemahan di atas.</span></p>
+        <p class="note-ai text-sm mb-3"><strong data-en="Note:">Nota:</strong> <span data-en="AI-assisted summary, made from the translation.">Ringkasan bantuan AI, dibuat daripada terjemahan.</span></p>
         <p id="summaryText" class="text-slate-700 text-base leading-relaxed whitespace-pre-wrap reading-panel"></p>
       </div>
 
-      <div class="stage-line"></div>
-
       <!-- Knowledge Extraction -->
-      <div id="card-knowledge" class="hidden box">
+      <div id="card-knowledge" class="hidden box" role="tabpanel">
         <h3 class="box-title flex flex-wrap items-baseline gap-x-2">
           <span data-en="Key information">Maklumat penting</span>
           <span class="tech-only text-xs text-slate-500 font-normal normal-case ml-1">Knowledge Extraction (LLM): structured entities &amp; facts</span>
         </h3>
         <table class="w-full text-base border border-slate-300"><tbody id="knowledgeGrid"></tbody></table>
+      </div>
+      </div>
       </div>
 
       <!-- Save the result: Word / text download (upload runs) and print or save as PDF (any run). -->
@@ -449,7 +518,7 @@
         <div class="flex flex-wrap gap-2">
           <a id="exportDocx" href="#" class="upload-export btn" data-en="Download Word (.docx)">Muat turun Word (.docx)</a>
           <a id="exportTxt" href="#" class="upload-export btn-plain" data-en="Download text (.txt)">Muat turun teks (.txt)</a>
-          <button type="button" onclick="window.print()" class="btn-plain" data-en="Print / Save as PDF">Cetak / Simpan PDF</button>
+          <button type="button" onclick="printResult()" class="btn-plain" data-en="Print / Save as PDF">Cetak / Simpan PDF</button>
         </div>
         <p id="exportTextNote" class="hidden text-sm text-slate-500 mt-3" data-en="Word and text downloads are for uploaded documents only. For pasted text, use &quot;Print / Save as PDF&quot;.">Muat turun Word dan teks hanya untuk dokumen yang dimuat naik. Untuk teks yang ditampal, gunakan "Cetak / Simpan PDF".</p>
       </div>
@@ -709,7 +778,7 @@
       img.classList.remove('hidden');
       img.src = url;
       img.alt = L(`Imej halaman ${page} daripada ${total} dalam imbasan asal`, `Original scan, page ${page} of ${total}`);
-      document.getElementById('scanLink').href = url;
+      document.getElementById('scanLink').href = `${url}?full=true`;  // the image itself is the small copy
       document.querySelectorAll('#scanPages button').forEach(button => {
         const active = Number(button.dataset.page) === page;
         button.setAttribute('aria-selected', active ? 'true' : 'false');
@@ -722,7 +791,7 @@
       if (!currentRunId || total < 1) return;  // nothing was rendered, so there is no image to show
       document.getElementById('results').classList.remove('hidden');
       document.getElementById('card-scan').classList.remove('hidden');
-      document.getElementById('line-scan').classList.remove('hidden');
+      document.getElementById('resultsBody').classList.add('has-scan');
       const tabs = document.getElementById('scanPages');
       tabs.innerHTML = '';
       for (let page = 1; page <= total; page++) {
@@ -741,7 +810,7 @@
     function resetScan() {
       currentRunId = null;
       document.getElementById('card-scan').classList.add('hidden');
-      document.getElementById('line-scan').classList.add('hidden');
+      document.getElementById('resultsBody').classList.remove('has-scan');
       document.getElementById('scanPages').innerHTML = '';
       document.getElementById('scanImage').removeAttribute('src');
       document.getElementById('scanLink').href = '#';
@@ -751,7 +820,6 @@
     function renderOcr(event) {
       document.getElementById('results').classList.remove('hidden');
       document.getElementById('card-ocr').classList.remove('hidden');
-      document.getElementById('line-ocr').classList.remove('hidden');
       document.getElementById('ocrText').textContent = event.result || '(no text was recognised)';
       const pages = event.pages || [];
       const lines = pages.reduce((sum, page) => sum + (page.lines || 0), 0);
@@ -779,6 +847,36 @@
         : '';
       document.getElementById('ocr-tag').textContent = `${lines} line(s)`;
     }
+
+    // ── Result tabs ───────────────────────────────────────────────
+    // A tab appears when its card is shown (the cards' "hidden" class, set as each output
+    // arrives). Until the reader picks a tab, the translation is open once it exists, otherwise
+    // the newest output. Cards that are not open get "panel-off", which print ignores.
+    const OUTPUT_TABS = ['ocr', 'romanisation', 'translation', 'summary', 'knowledge'];
+    let outputTabPicked = null;
+
+    function syncOutputTabs() {
+      const available = OUTPUT_TABS.filter(id => !document.getElementById(`card-${id}`).classList.contains('hidden'));
+      const open = available.includes(outputTabPicked) ? outputTabPicked
+        : available.includes('translation') ? 'translation' : available[available.length - 1];
+      document.getElementById('outputTabsWrap').classList.toggle('hidden', available.length === 0);
+      OUTPUT_TABS.forEach(id => {
+        const card = document.getElementById(`card-${id}`);
+        const tab = document.querySelector(`#outputTabs [data-card="${id}"]`);
+        tab.classList.toggle('hidden', !available.includes(id));
+        tab.setAttribute('aria-selected', id === open ? 'true' : 'false');
+        // Only touch the class when it changes, so the observer below does not loop.
+        if (card.classList.contains('panel-off') === (id === open)) card.classList.toggle('panel-off', id !== open);
+      });
+    }
+
+    function pickOutputTab(id) {
+      outputTabPicked = id;
+      syncOutputTabs();
+    }
+
+    OUTPUT_TABS.forEach(id => new MutationObserver(syncOutputTabs)
+      .observe(document.getElementById(`card-${id}`), { attributes: true, attributeFilter: ['class'] }));
 
     // ── Reveal result card ────────────────────────────────────────
     function revealResult(agent, result) {
@@ -890,6 +988,49 @@
       }
     }
 
+    // ── Print / Save as PDF: a title block like the Word file, then window.print() ──
+    async function printResult() {
+      let record = null;
+      if (currentRunId) {
+        try {
+          const res = await apiFetch(`/api/runs/${encodeURIComponent(currentRunId)}`);
+          if (res.ok) record = await res.json();
+        } catch (err) { /* print what the page has */ }
+      }
+      fillPrintHead(record);
+      window.print();
+    }
+
+    function fillPrintHead(record) {
+      const reviews = (record && record.reviews) || [];
+      const human = reviews.length ? reviews[reviews.length - 1] : review.human;
+      const fileName = (record && record.file_name) || (inputMode === 'upload' && selectedFile() ? selectedFile().name : null);
+      const rows = [
+        [L('Fail asal', 'Original file'), fileName || (inputMode === 'text' ? L('Teks Jawi yang ditampal', 'Pasted Jawi text') : '-')],
+        [L('Tarikh diproses', 'Processed on'), formatTime((record && (record.finished_at || record.created_at)) || new Date().toISOString())],
+        [L('Status semakan', 'Review status'), document.getElementById('reviewBadge').textContent.trim() || '-'],
+        [L('Semakan pustakawan', 'Librarian review'), human
+          ? `${reviewedBy(human.decision, human.reviewer)} (${formatTime(human.created_at)})`
+          : L('Belum disemak oleh pustakawan', 'Not yet reviewed by a librarian')],
+        [L('ID dokumen', 'Document ID'), (record && record.run_id) || currentRunId || '-'],
+      ];
+      const body = document.getElementById('printMeta');
+      body.innerHTML = '';
+      rows.forEach(([label, value]) => {
+        const row = body.insertRow();
+        const head = document.createElement('th');
+        head.textContent = label;
+        row.appendChild(head);
+        row.insertCell().textContent = value;
+      });
+    }
+
+    // Ctrl+P skips the button: fill the title block from what the page already has.
+    window.addEventListener('beforeprint', () => {
+      if (!document.getElementById('printMeta').rows.length) fillPrintHead(null);
+    });
+    window.addEventListener('afterprint', () => { document.getElementById('printMeta').innerHTML = ''; });
+
     // ── Save the result ───────────────────────────────────────────
     function exportUrl(runId, format) {
       return `/api/runs/${encodeURIComponent(runId)}/export?format=${format}`;
@@ -927,7 +1068,7 @@
         if (card) card.classList.add('hidden');
       });
       document.querySelectorAll('.upload-only').forEach(el => el.classList.toggle('hidden', inputMode !== 'upload'));
-      document.getElementById('line-ocr').classList.add('hidden');
+      outputTabPicked = null;
       resetScan();
       resetExport();
       closeCorrection();

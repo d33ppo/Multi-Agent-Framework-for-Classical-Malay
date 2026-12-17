@@ -8,15 +8,22 @@ PyMuPDF. A PNG or JPEG upload is treated as a one-page document.
 
 from __future__ import annotations
 
+import io
 from typing import Iterator
 
 import pymupdf
+from PIL import Image
 
 from llm_text_runtime import _get_int_env
 
 DEFAULT_RENDER_DPI = 300
 # The TrOCR model and the YOLO line detector were trained on pages rendered at 400 DPI.
 TROCR_RENDER_DPI = 400
+
+# The page image shown to a reader is a smaller JPEG copy: a 400 DPI PNG of a scanned page is
+# several megabytes, which is slow through the UAT tunnel. 1600 px wide keeps Jawi print readable.
+PREVIEW_MAX_WIDTH = 1600
+PREVIEW_JPEG_QUALITY = 82
 
 # Leading bytes that identify each accepted type.
 MAGIC_BYTES = {
@@ -85,3 +92,15 @@ def iter_page_pngs(data: bytes, file_type: str, dpi: int | None = None) -> Itera
     with _open_pdf(data) as document:
         for page in document:
             yield page.get_pixmap(dpi=dpi, alpha=False).tobytes("png")
+
+
+def page_preview_jpeg(png: bytes, max_width: int = PREVIEW_MAX_WIDTH) -> bytes:
+    """A smaller JPEG copy of a rendered page for the screen. The stored PNG (what OCR read) is unchanged."""
+    with Image.open(io.BytesIO(png)) as image:
+        image = image.convert("L" if image.mode in ("1", "L", "LA", "I", "I;16") else "RGB")
+        if image.width > max_width:
+            height = max(1, round(image.height * max_width / image.width))
+            image = image.resize((max_width, height), Image.Resampling.LANCZOS)
+        out = io.BytesIO()
+        image.save(out, "JPEG", quality=PREVIEW_JPEG_QUALITY, optimize=True, progressive=True)
+        return out.getvalue()

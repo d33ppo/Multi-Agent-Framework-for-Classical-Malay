@@ -125,7 +125,7 @@ class LibrarianJourneyTests(SystemTestCase):
         self.assertIsNone(run["queue"])
 
         page = client.get(f"/api/runs/{run_id}/pages/1")
-        self.assertEqual((page.status_code, page.headers["content-type"]), (200, "image/png"))
+        self.assertEqual((page.status_code, page.headers["content-type"]), (200, "image/jpeg"))
         self.assertEqual(client.get(f"/api/runs/{run_id}/pages/3").status_code, 404)
 
         word = client.get(f"/api/runs/{run_id}/export?format=docx")

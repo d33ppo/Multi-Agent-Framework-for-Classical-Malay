@@ -6,6 +6,7 @@ folder, OpenRouter is replaced by a fake, and romanisation uses a tiny
 dictionary. Nothing touches the network or the real storage folder.
 """
 
+import io
 import json
 import os
 import re
@@ -15,13 +16,15 @@ from pathlib import Path
 from unittest import mock
 
 from fastapi.testclient import TestClient
+from PIL import Image
 
 import job_runner
 from backend.main import app
 from document_storage import LocalStorage
-from job_runner import STAGES, JobRunner, page_image_key, run_key
+from job_runner import STAGES, JobRunner, page_image_key, page_preview_key, run_key
 from llm_text_runtime import DEFAULT_MODEL
 from ocr_providers import FixtureOCRProvider
+from pdf_render import PREVIEW_MAX_WIDTH, page_preview_jpeg
 from tests.support import (
     LIVE,
     FakeNeural,
@@ -386,23 +389,44 @@ class UploadRunTests(UploadTestCase):
 class RunPageImageTests(UploadTestCase):
     """GET /api/runs/{run_id}/pages/{n} serves the rendered page the OCR read."""
 
-    def test_each_rendered_page_is_served_as_png(self):
+    def test_each_page_is_shown_as_a_small_jpeg_and_the_full_png_on_request(self):
         self.write_fixture("article_1.txt", PAGE_1)
         self.write_fixture("article_2.txt", PAGE_2)
         run = self.finished_run(self.upload(make_pdf(pages=2)))
         for page in (1, 2):
             with self.subTest(page=page):
-                response = self.client.get(f"/api/runs/{run['run_id']}/pages/{page}")
-                self.assertEqual(response.status_code, 200)
-                self.assertEqual(response.headers["content-type"], "image/png")
-                self.assertEqual(response.headers["x-content-type-options"], "nosniff")
-                self.assertTrue(response.content.startswith(b"\x89PNG"))
-                self.assertEqual(response.content, self.storage.load(page_image_key(run["document_id"], page)))
+                url = f"/api/runs/{run['run_id']}/pages/{page}"
+                png = self.storage.load(page_image_key(run["document_id"], page))
+                shown = self.client.get(url)
+                self.assertEqual((shown.status_code, shown.headers["content-type"]), (200, "image/jpeg"))
+                self.assertEqual(shown.headers["x-content-type-options"], "nosniff")
+                self.assertTrue(shown.content.startswith(b"\xff\xd8\xff"))
+                # Made once and kept beside the page; the PNG the OCR read is not changed.
+                self.assertEqual(shown.content, self.storage.load(page_preview_key(run["document_id"], page)))
+                self.assertEqual(self.client.get(url).content, shown.content)
+                full = self.client.get(f"{url}?full=true")
+                self.assertEqual((full.status_code, full.headers["content-type"]), (200, "image/png"))
+                self.assertEqual(full.content, png)
+                self.assertEqual(self.storage.load(page_image_key(run["document_id"], page)), png)
+
+    def test_large_page_is_scaled_down_for_the_screen(self):
+        buffer = io.BytesIO()
+        Image.new("RGB", (3200, 4400), (230, 220, 200)).save(buffer, "PNG")
+        with Image.open(io.BytesIO(page_preview_jpeg(buffer.getvalue()))) as preview:
+            self.assertEqual(preview.format, "JPEG")
+            self.assertEqual(preview.size, (PREVIEW_MAX_WIDTH, 2200))
+
+    def test_page_is_still_shown_when_the_small_copy_cannot_be_made(self):
+        self.patch("backend.main.page_preview_jpeg", mock.Mock(side_effect=OSError("broken image")))
+        self.write_fixture("scan.txt", PAGE_1)
+        run = self.finished_run(self.upload(make_image("png"), name="scan.png"))
+        response = self.client.get(f"/api/runs/{run['run_id']}/pages/1")
+        self.assertEqual((response.status_code, response.headers["content-type"]), (200, "image/png"))
 
     def test_image_upload_is_served_as_its_rendered_page(self):
         self.write_fixture("scan.txt", PAGE_1)
         run = self.finished_run(self.upload(make_image("jpeg"), name="scan.jpg"))
-        response = self.client.get(f"/api/runs/{run['run_id']}/pages/1")
+        response = self.client.get(f"/api/runs/{run['run_id']}/pages/1?full=true")
         self.assertEqual((response.status_code, response.headers["content-type"]), (200, "image/png"))
 
     def test_pages_outside_the_run_are_404(self):
@@ -544,6 +568,17 @@ class FrontendReaderViewTests(UploadTestCase):
         self.assertIn("/pages/${page}", self.html)
         self.assertIn("showScan(event)", self.html)  # shown as soon as the pages are rendered
         self.assertIn("Imej halaman asal", self.html)
+
+    def test_outputs_are_in_tabs_and_print_shows_them_all(self):
+        for card in ("ocr", "romanisation", "translation", "summary", "knowledge"):
+            self.assertIn(f'data-card="{card}" aria-controls="card-{card}"', self.html)
+            self.assertIn(f'<div id="card-{card}" class="hidden box" role="tabpanel">', self.html)
+        self.assertIn("MutationObserver(syncOutputTabs)", self.html)
+        print_css = self.html.split("@media print", 1)[1].split("</style>", 1)[0]
+        self.assertIn(".panel-off { display: block !important; }", print_css)
+        self.assertIn("#outputTabsWrap { display: none !important; }", print_css)
+        # The scan link opens the full PNG; the image on the page is the small JPEG copy.
+        self.assertIn("href = `${url}?full=true`", self.html)
 
     def test_llm_text_is_rendered_through_the_safe_markdown_renderer(self):
         self.assertIn('<script src="/assets/safe_markdown.js"></script>', self.html)
