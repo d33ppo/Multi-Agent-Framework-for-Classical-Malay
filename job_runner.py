@@ -225,13 +225,7 @@ class JobRunner:
         Store the upload, create its run, and queue the run. Returns at once.
         Raises QueueFullError, before anything is stored, when MAX_QUEUED_RUNS runs are unfinished.
         """
-        with self._lock:
-            waiting = sum(1 for run in self._runs.values() if not run.finished)
-        if waiting >= max_queued_runs():
-            raise QueueFullError(waiting)
         document_id, run_id = uuid.uuid4().hex, uuid.uuid4().hex
-        self.storage.save(document_key(document_id, file_type), data)
-
         run = Run({
             "run_id": run_id,
             "document_id": document_id,
@@ -254,12 +248,19 @@ class JobRunner:
             "error": None,
             "reviews": [],
         })
+        # One lock around the limit check, the queue entry and the hand-over to the pool, so two
+        # uploads at the same moment cannot both pass a full queue, and runs start in the order
+        # they are listed (which is the order queue_status counts in).
         with self._lock:
+            waiting = sum(1 for other in self._runs.values() if not other.finished)
+            if waiting >= max_queued_runs():
+                raise QueueFullError(waiting)
+            self.storage.save(document_key(document_id, file_type), data)
             self._runs[run_id] = run
             self._drop_old_finished_runs()
-        self._save(run)
+            self._save(run)
+            self._pool.submit(self._execute, run, runtime, provider)
         self.mirror.submit(run.to_dict())
-        self._pool.submit(self._execute, run, runtime, provider)
         return run
 
     # ── Human review ──────────────────────────────────────────────
