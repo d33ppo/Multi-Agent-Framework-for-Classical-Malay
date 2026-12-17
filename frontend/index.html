@@ -1555,7 +1555,8 @@
     };
 
     function newReview() {
-      return { gate: null, checks: null, status: null, incomplete: [], errors: {}, done: false, human: null };
+      // reopened: the librarian chose "Ubah keputusan" after a saved decision, so the buttons show again.
+      return { gate: null, checks: null, status: null, incomplete: [], errors: {}, done: false, human: null, reopened: false };
     }
 
     // ── Librarian review: approve, correct or reject (POST /api/runs/{run_id}/reviews) ──
@@ -1578,7 +1579,8 @@
       const box = document.getElementById('reviewDecision');
       const human = review.human;
       box.classList.toggle('hidden', !human);
-      document.getElementById('reviewAction').classList.toggle('hidden', !(review.done && currentRunId) || !!human);
+      document.getElementById('reviewAction').classList.toggle('hidden', !(review.done && currentRunId) || (!!human && !review.reopened));
+      showReviewButtons();
       if (!human) return;
       const colours = { approved: 'bg-green-50 text-green-900', corrected: 'bg-blue-50 text-blue-900', rejected: 'bg-red-50 text-red-900' };
       box.className = `mt-4 border border-slate-300 p-3 text-base ${colours[human.decision] || 'bg-slate-50'}`;
@@ -1590,6 +1592,26 @@
       if (human.note) lines.push(`${L('Catatan', 'Note')}: ${human.note}`);
       box.innerHTML = '';
       lines.forEach(text => { const p = document.createElement('p'); p.textContent = text; box.appendChild(p); });
+      // A later review is saved as a new one; the earlier reviews and the AI text stay as they are.
+      if (currentRunId) {
+        const change = document.createElement('button');
+        change.type = 'button';
+        change.className = 'link-btn no-print mt-2 text-sm';
+        change.textContent = review.reopened ? L('Batal, kekalkan keputusan ini', 'Cancel, keep this decision')
+          : L('Ubah keputusan', 'Change decision');
+        change.onclick = () => { review.reopened = !review.reopened; closeCorrection(); renderHumanReview(); };
+        box.appendChild(change);
+      }
+    }
+
+    // After a correction, "Sahkan hasil" would approve the AI text and hide the correction, so a
+    // corrected run offers only another correction or a rejection.
+    function showReviewButtons() {
+      const editing = !document.getElementById('reviewEdit').classList.contains('hidden');
+      const corrected = !!(review.human && review.human.decision === 'corrected');
+      document.getElementById('btnApprove').classList.toggle('hidden', editing || corrected);
+      ['btnCorrect', 'btnReject'].forEach(id => document.getElementById(id).classList.toggle('hidden', editing));
+      ['btnSaveCorrection', 'btnCancelCorrection'].forEach(id => document.getElementById(id).classList.toggle('hidden', !editing));
     }
 
     // ── Librarian corrections, marked against the AI text ─────────
@@ -1606,7 +1628,14 @@
         const note = document.getElementById(`editNote-${key}`);
         document.getElementById(`tabMark-${key}`).classList.toggle('hidden', corrected == null);
         note.classList.toggle('hidden', corrected == null);
-        if (corrected == null) return;
+        if (corrected == null) {
+          // A later review without this correction (rejected, or set back to the AI text): show the AI text.
+          if (key in aiText) {
+            if (key === 'romanisation') renderRomanisation(aiText[key]);
+            else SafeMarkdown.renderSafeMarkdown(document.getElementById(id), aiText[key]);
+          }
+          return;
+        }
         renderCorrected(key, document.getElementById(id), aiText[key] || '', corrected);
         note.innerHTML = '';
         const who = human ? `${reviewedBy('corrected', human.reviewer)}, ${formatTime(human.created_at)}. ` : '';
@@ -1663,22 +1692,22 @@
         if (!res.ok) throw new Error(await errorDetail(res));
         const outputs = (await res.json()).outputs || {};
         const rumi = outputs.romanisation || '';
-        document.getElementById('editRomanisation').value = typeof rumi === 'object' ? (rumi.text || '') : rumi;
-        document.getElementById('editTranslation').value = outputs.translation || '';
-        document.getElementById('editSummary').value = outputs.summary || '';
+        // A second correction starts from the librarian's latest text, not from the AI text again.
+        const fixed = (review.human && review.human.corrections) || {};
+        document.getElementById('editRomanisation').value = fixed.romanisation ?? (typeof rumi === 'object' ? (rumi.text || '') : rumi);
+        document.getElementById('editTranslation').value = fixed.translation ?? (outputs.translation || '');
+        document.getElementById('editSummary').value = fixed.summary ?? (outputs.summary || '');
       } catch (err) {
         setReviewError(`${L('Teks tidak dapat dimuatkan.', 'The text could not be loaded.')} ${ErrorMessages.translate(err.message, I18n.lang).text}`);
         return;
       }
       document.getElementById('reviewEdit').classList.remove('hidden');
-      ['btnApprove', 'btnCorrect', 'btnReject'].forEach(id => document.getElementById(id).classList.add('hidden'));
-      ['btnSaveCorrection', 'btnCancelCorrection'].forEach(id => document.getElementById(id).classList.remove('hidden'));
+      showReviewButtons();
     }
 
     function closeCorrection() {
       document.getElementById('reviewEdit').classList.add('hidden');
-      ['btnApprove', 'btnCorrect', 'btnReject'].forEach(id => document.getElementById(id).classList.remove('hidden'));
-      ['btnSaveCorrection', 'btnCancelCorrection'].forEach(id => document.getElementById(id).classList.add('hidden'));
+      showReviewButtons();
       setReviewError('');
     }
 
@@ -1704,8 +1733,9 @@
         if (!res.ok) throw new Error(await errorDetail(res));
         const saved = await res.json();
         try { localStorage.setItem('qalam-reviewer', reviewer); } catch (_) {}
-        closeCorrection();
         review.human = saved;
+        review.reopened = false;
+        closeCorrection();
         showCorrections(saved.corrections || {});
         renderReview();
         loadHistory();

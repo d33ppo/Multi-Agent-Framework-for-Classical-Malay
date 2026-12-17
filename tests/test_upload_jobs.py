@@ -589,6 +589,12 @@ class FrontendReaderViewTests(UploadTestCase):
         self.assertIn("TextDiff.diffWords(plain(before), plain(after))", self.html)
         self.assertNotIn("innerHTML = part", self.html)  # changed words are text nodes, never HTML
 
+    def test_a_saved_decision_can_be_changed_by_a_new_review(self):
+        self.assertIn("L('Ubah keputusan', 'Change decision')", self.html)
+        self.assertIn("(!!human && !review.reopened)", self.html)
+        # A second correction starts from the latest corrected text.
+        self.assertIn("fixed.translation ?? (outputs.translation || '')", self.html)
+
     def test_llm_text_is_rendered_through_the_safe_markdown_renderer(self):
         self.assertIn('<script src="/assets/safe_markdown.js"></script>', self.html)
         script = self.client.get("/assets/safe_markdown.js")
