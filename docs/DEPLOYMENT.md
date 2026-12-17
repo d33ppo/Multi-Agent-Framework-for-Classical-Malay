@@ -186,6 +186,10 @@ Optional: without it the system runs on local storage only. See [DATABASE_SCHEMA
 3. Copy the Project URL (Connect dialog) and a secret key (Project Settings > API Keys, starts with `sb_secret_`) into `.env` as `SUPABASE_URL` and `SUPABASE_SECRET_KEY`. Never commit them and never put the secret key in frontend code.
 4. Run `python scripts/supabase_check.py`. It prints "Connection OK" and the row count of each table.
 5. Optional: `python scripts/supabase_check.py --backfill` copies the runs already saved under `storage/`.
+
+### Morning check before a session
+
+`python scripts/preflight.py` (with the server already running) checks everything a participant depends on and prints `PASS`, `WARN` or `FAIL` per item: session password, storage folder and free disk, page and queue limits, the evaluated OCR weights and the GPU, Method A and Method B on one Jawi word, the OpenRouter key (`GET /api/v1/key`) and one tiny live request through the configured model (`402` means no credit), the Supabase copy, and the running server (password gate on, polling mode, queue). `--public-url https://<words>.trycloudflare.com` also checks the tunnel from outside. `--offline` skips OpenRouter and `--quick` skips loading the models. It exits with 1 when anything fails, and never prints a key or sends manuscript text.
 6. Start the server, upload a page, and check Table Editor in Supabase: one new row in `documents` and `pipeline_runs`, seven in `stage_results`.
 
 To stop copying without removing the key, set `SUPABASE_DISABLED=true`.

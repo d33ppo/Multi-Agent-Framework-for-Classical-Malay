@@ -68,3 +68,29 @@ test('an unknown or empty message gets the general Malay sentence, marked unknow
   assert.deepEqual(toMalay(''), { text: GENERAL, known: false });
   assert.deepEqual(toMalay(undefined), { text: GENERAL, known: false });
 });
+
+// Causes shown in "Status semakan" when one stage could not finish (the run still ends).
+const { stageCause } = require(path.join(__dirname, '..', 'frontend', 'error_messages.js'));
+const CAUSE_CASES = [
+  ['LLMAccountError: OpenRouter API error 402: {"error":{"message":"Insufficient credits"}}', 'kredit perkhidmatan AI telah habis'],
+  ['LLMAccountError: OpenRouter API error 401: {"error":"No auth credentials found"}', 'kunci perkhidmatan AI tidak sah'],
+  ['RuntimeError: OpenRouter API error 429: rate limited', 'terlalu banyak permintaan'],
+  ['RuntimeError: OpenRouter API error 503: upstream unavailable', 'tidak dapat dihubungi'],
+  ['APIConnectionError: Connection error.', 'tidak dapat dihubungi'],
+  ['APITimeoutError: Request timed out.', 'tidak dapat dihubungi'],
+  ['Stage exceeded 180.0s timeout.', 'terlalu lama'],
+  ['Stage returned empty output.', 'tidak memberi sebarang hasil'],
+  ['OCR failed on page(s) 2: Stage exceeded 600s timeout.', 'halaman 2 tidak dapat dibaca (peringkat ini mengambil masa terlalu lama'],
+  ['OCR failed on page(s) 1, 3: ValueError: odd', 'halaman 1, 3 tidak dapat dibaca'],
+];
+
+test('every known stage failure has a Malay cause', () => {
+  for (const [raw, expected] of CAUSE_CASES) {
+    const cause = stageCause(raw);
+    assert.ok(cause && cause.includes(expected), `${raw} -> ${cause}`);
+  }
+});
+
+test('an unknown or missing stage error gives no cause, so the generic sentence stays', () => {
+  for (const raw of ['KeyError: x', '', null, undefined]) assert.equal(stageCause(raw), null);
+});

@@ -79,6 +79,7 @@ cd backend
 uvicorn main:app --reload
 # or, from the repository root: python run_server.py (reload), --no-reload (live session),
 # --tunnel (hands-on UAT through a Cloudflare quick tunnel, needs ACCESS_PASSWORD; see UAT_TUNNEL.md)
+# Before a session, with the server running: python scripts/preflight.py (PASS / WARN / FAIL per check)
 
 # Frontend
 cd frontend
