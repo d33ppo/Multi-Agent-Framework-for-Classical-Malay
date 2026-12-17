@@ -35,3 +35,6 @@ jawi_dataset/
 
 # Reading-order review sheets (page images with numbered boxes)
 ocr_training/review/
+
+# Optional university logo for the page banner: official file, not redistributed in this repo
+frontend/vendor/brand/

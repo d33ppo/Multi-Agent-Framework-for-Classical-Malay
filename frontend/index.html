@@ -71,13 +71,17 @@
 
   <!-- Header: banner, navigation bar, session line -->
   <header class="bg-white">
-    <div class="max-w-5xl mx-auto px-4 pt-5 pb-4 flex items-end justify-between gap-6 border-b border-slate-300">
-      <div>
+    <div class="max-w-5xl mx-auto px-4 pt-5 pb-4 flex items-center gap-5 border-b border-slate-300">
+      <!-- Optional university logo: frontend/vendor/brand/logo.png, kept out of git (official file from the
+           university). Without the file the image removes itself and the Jawi word Qalam shows instead. -->
+      <img id="brandLogo" src="/assets/vendor/brand/logo.png" alt="Logo Universiti Malaya" class="h-20 w-auto flex-shrink-0"
+        onerror="this.remove(); document.getElementById('bannerJawi').hidden = false;" />
+      <div class="flex-1">
         <p class="text-sm text-slate-600 uppercase tracking-wide">Projek Tahun Akhir</p>
         <h1 class="site-title text-2xl sm:text-3xl font-bold text-slate-900 leading-tight">Multi-Agent Framework for Classical Malay</h1>
         <p class="text-base text-slate-700 mt-1">Pembaca Majalah Qalam (1950&ndash;1969): tulisan Jawi, Rumi, terjemahan dan maklumat penting</p>
       </div>
-      <p class="banner-jawi hidden sm:block text-5xl self-center pb-3" lang="ms-Arab" aria-hidden="true">قلم</p>
+      <p id="bannerJawi" class="banner-jawi text-5xl pb-3" lang="ms-Arab" aria-hidden="true" hidden>قلم</p>
     </div>
     <nav class="navbar max-w-5xl mx-auto flex flex-wrap items-center" aria-label="Menu utama">
       <a href="#inputCard">Utama</a>

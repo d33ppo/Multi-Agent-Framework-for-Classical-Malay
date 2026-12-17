@@ -577,6 +577,12 @@ class FrontendReaderViewTests(UploadTestCase):
             tag = re.search(rf'id="{element}" class="([^"]*)"', self.html).group(1)
             self.assertIn("text-base", tag, element)
 
+    def test_banner_logo_is_optional_and_falls_back_to_jawi(self):
+        # The logo file is gitignored; a missing file must not leave a broken image.
+        self.assertIn('src="/assets/vendor/brand/logo.png"', self.html)
+        self.assertIn("onerror=\"this.remove(); document.getElementById('bannerJawi').hidden = false;\"", self.html)
+        self.assertIn('id="bannerJawi"', self.html)
+
     def test_page_has_no_em_dash(self):
         self.assertNotIn("\u2014", self.html)
         self.assertNotIn("\u2014", self.client.get("/assets/safe_markdown.js").text)

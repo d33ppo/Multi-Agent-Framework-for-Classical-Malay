@@ -152,7 +152,7 @@ The frontend is a static page (`frontend/index.html`) served by the FastAPI back
 http://localhost:8000
 ```
 
-Since 12 Dec 2026 the page needs no internet for its own look: the Tailwind CSS it uses is built into `frontend/vendor/tailwind.css` and the Scheherazade New font for Jawi is in `frontend/vendor/fonts/` (SIL Open Font License, licence files beside them). Since 17 Dec 2026 Latin text uses the device's own Arial or Helvetica (plain institutional look: white page, navy bar, square bordered boxes); the Inter files stay in that folder but the page no longer asks for them. Only the LLM stages (OpenRouter) and the optional Supabase copy go online.
+Since 12 Dec 2026 the page needs no internet for its own look: the Tailwind CSS it uses is built into `frontend/vendor/tailwind.css` and the Scheherazade New font for Jawi is in `frontend/vendor/fonts/` (SIL Open Font License, licence files beside them). Since 17 Dec 2026 Latin text uses the device's own Arial or Helvetica (plain institutional look: white page, navy bar, square bordered boxes); the Inter files stay in that folder but the page no longer asks for them. To show the university logo in the banner, save the official file as `frontend/vendor/brand/logo.png` (about 160 px tall works); the folder is gitignored, so the logo is not published with the code, and without the file the banner shows the Jawi word Qalam instead. The login page shows no logo, because nothing under `/assets` is served before login. Only the LLM stages (OpenRouter) and the optional Supabase copy go online.
 
 After adding or changing a class name in `index.html`, `login.html` or the frontend scripts, rebuild the CSS (needs Node.js, for this step only) and commit the result:
 
