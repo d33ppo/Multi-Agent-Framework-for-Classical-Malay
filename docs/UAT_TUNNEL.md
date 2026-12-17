@@ -5,7 +5,7 @@ Participants use the system on their own devices while it runs on the developer'
 ## Ringkasan langkah (Bahasa Melayu)
 
 1. **Sekali sahaja:** pasang cloudflared dalam PowerShell: `winget install --id Cloudflare.cloudflared`, kemudian tutup dan buka semula PowerShell.
-2. Dalam fail `.env` (folder repo), tambah `ACCESS_PASSWORD=` dengan kata laluan baharu sekurang-kurangnya 8 aksara, contohnya tiga perkataan Melayu dan satu nombor. Jangan guna kata laluan peribadi.
+2. Dalam fail `.env` (folder repo), tambah `ACCESS_PASSWORD=` dengan kata laluan baharu sekurang-kurangnya 8 aksara, contohnya tiga perkataan Melayu dan satu nombor. Jangan guna kata laluan peribadi. Untuk UAT tanpa pemerhati, tambah juga `UAT_LOG=true`, dan beri setiap peserta satu kod (P1 hingga P6) untuk ditaip pada halaman kata laluan.
 3. **PowerShell 1** (folder repo): `$env:STORAGE_DIR="data\storage_uat_handson"` kemudian `python run_server.py --tunnel`. Pastikan tertulis `Password gate: ON`.
 4. **PowerShell 2:** `cloudflared tunnel --url http://127.0.0.1:8000`. Salin alamat `https://....trycloudflare.com` yang dipaparkan.
    **PowerShell 3:** `$env:STORAGE_DIR="data\storage_uat_handson"` kemudian `python scripts/preflight.py --public-url <alamat>`. Betulkan setiap `FAIL` sebelum memberi alamat kepada peserta.
@@ -28,7 +28,7 @@ Alamat tunnel berubah setiap kali cloudflared dimulakan semula. Jika ia terhenti
    ACCESS_PASSWORD=choose-a-new-password-8-or-more-characters
    ```
 
-   It is shared by everyone in the session, so never reuse a personal password. Change it after the session.
+   It is shared by everyone in the session, so never reuse a personal password. Change it after the session. For the unsupervised session also add `UAT_LOG=true`, and give each participant a code (P1 to P6) with the address: they type it under the password, it becomes their reviewer name, and the server logs their task steps under it (no name or IP address).
 
 ### Before participants join
 
@@ -81,6 +81,7 @@ Alamat tunnel berubah setiap kali cloudflared dimulakan semula. Jika ia terhenti
 
 - Press `Ctrl+C` in both windows. The address stops working at once.
 - Change or remove `ACCESS_PASSWORD` in `.env`.
+- Run `python scripts/uat_log_report.py --storage data\storage_uat_handson --out data\uat_evidence.csv`: one row per participant code with the server-side evidence for UAT-01, UAT-04, UAT-05 and UAT-06 and the minutes from first login to each step (QATD amendment of 17 Dec 2026). Set it beside each participant's Form answers.
 - Keep `data\storage_uat_handson` for the report: it holds every run and every review record with the participant codes (evidence for UAT-01 and UAT-05).
 
 ## What `--tunnel` changes, and why

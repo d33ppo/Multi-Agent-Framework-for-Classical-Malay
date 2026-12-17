@@ -46,6 +46,8 @@
     <form id="loginForm" novalidate>
       <label for="password">Kata laluan sesi</label>
       <input id="password" name="password" type="password" autocomplete="current-password" required autofocus />
+      <label for="participant" style="margin-top: 1rem;">Kod peserta <span style="font-weight: 400; color: #475569;">(jika diberi, contohnya P3)</span></label>
+      <input id="participant" name="participant" type="text" autocomplete="off" autocapitalize="characters" maxlength="12" />
       <button id="submitBtn" type="submit">Masuk</button>
       <div id="error" class="error hidden" role="alert"></div>
     </form>
@@ -64,6 +66,7 @@
     form.addEventListener('submit', async event => {
       event.preventDefault();
       const password = document.getElementById('password').value;
+      const participant = document.getElementById('participant').value.trim();
       if (!password) { showError('Sila masukkan kata laluan.'); return; }
       errorBox.classList.add('hidden');
       button.disabled = true;
@@ -71,7 +74,7 @@
         const res = await fetch('/api/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ password }),
+          body: JSON.stringify({ password, participant }),
         });
         if (res.ok) { window.location.replace('/'); return; }
         const data = await res.json().catch(() => ({}));

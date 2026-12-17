@@ -10,7 +10,7 @@ Run it in the repository folder with the same .env (and STORAGE_DIR) as the serv
 starting `python run_server.py --tunnel`. Each line is PASS, WARN or FAIL; the exit code is 1
 when anything FAILs. It sends no manuscript text anywhere and never prints a key or password.
 
-What it checks: session password; storage folder and free disk; upload and queue limits; the OCR
+What it checks: session password; storage folder and free disk; upload and queue limits; the UAT task log; the OCR
 provider and its evaluated weights, and whether the GPU is used; Method B dictionary and Method A
 model (one short Jawi word each); OpenRouter key, its spending limit and one tiny live request
 ("Reply with the word OK", no manuscript text) through the configured model; the Supabase copy;
@@ -96,9 +96,15 @@ def check_limits() -> list[Check]:
     page_detail = f"MAX_UPLOAD_PAGES={pages}."
     if page_status == WARN:
         page_detail += f" Set it to 3 so one long PDF cannot hold the queue (the UAT article has 1 page)."
+    from uat_log import uat_log_enabled
+
+    log = (Check("UAT task log", PASS, "UAT_LOG=true: participant codes and task steps are logged.")
+           if uat_log_enabled() else
+           Check("UAT task log", WARN, "UAT_LOG is not true: the server-side task evidence will be missing."))
     return [
         Check("Page limit", page_status, page_detail),
         Check("Queue", PASS, f"JOB_WORKERS={job_workers()}, MAX_QUEUED_RUNS={max_queued_runs()}."),
+        log,
     ]
 
 

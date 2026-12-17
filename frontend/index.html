@@ -1634,8 +1634,21 @@
         if (cfg.demo_mock) addOption('mock', 'Mock (offline demo)', false);
       } catch (_) { /* keep the "Server default" option */ }
     }
+    // UAT participant code from the login page: it becomes the reviewer name, so the review record
+    // matches the participant's form (a name kept from an earlier visit is replaced).
+    async function loadSession() {
+      try {
+        const res = await apiFetch('/api/session');
+        if (!res.ok) return;
+        const { participant } = await res.json();
+        const name = document.getElementById('reviewerName');
+        if (participant) name.value = participant;
+      } catch (_) { /* no code: the librarian types a name */ }
+    }
+
     // The config says whether to follow runs by stream or by polling, so resume only after it.
     loadConfig().then(resumeActiveRun);
+    loadSession();
     loadHistory();
     setMode('upload');
     let savedView = null;

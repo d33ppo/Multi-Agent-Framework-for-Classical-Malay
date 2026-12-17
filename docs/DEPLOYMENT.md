@@ -70,6 +70,7 @@ These variables are read by the code today. A variable that is set but empty cou
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:5173,http://localhost:8000` | Comma-separated browser origins allowed to call the API. |
 | `MAX_TEXT_CHARS` | `50000` | Longest `jawi_text` accepted by `POST /api/pipeline/run`. Longer text is rejected with `413`. |
 | `TESSERACT_CMD` | empty | Full path to the Tesseract executable. When empty, `tesseract` is looked up on PATH. |
+| `UAT_LOG` | `false` | `true` for the unsupervised hands-on UAT: the login page's participant code and each task step (upload, run end seen, page image, review, Word export) are logged to `<STORAGE_DIR>/uat_log/events.jsonl`; `python scripts/uat_log_report.py --out data\uat_evidence.csv` gives one row per participant. No name or IP address is stored. |
 | `ACCESS_PASSWORD` | empty | Shared session password for the hands-on UAT. When set, every page and API route needs it (login at `/login`); when empty, the app is open as before. Use at least 8 characters and change it after the session. |
 | `LIVE_EVENTS` | `true` | `false` makes the page follow upload runs by polling instead of the event stream, and hides the pasted-text mode. `python run_server.py --tunnel` sets it, because Cloudflare quick tunnels do not carry Server-Sent Events. |
 
