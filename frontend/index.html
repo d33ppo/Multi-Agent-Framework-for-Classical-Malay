@@ -115,7 +115,7 @@
         </label>
       </div>
 
-      <p id="textModeOff" class="hidden text-sm text-slate-500 -mt-2 mb-3">Mod tampal teks tidak tersedia dalam sesi ini. Sila muat naik imbasan.</p>
+      <p id="textModeOff" class="hidden text-sm text-slate-500 mt-2 mb-3">Mod tampal teks tidak tersedia dalam sesi ini. Sila muat naik imbasan.</p>
 
       <div id="panel-text" class="hidden">
       <textarea id="jawiInput" rows="7"
@@ -191,6 +191,13 @@
         </svg>
         Kemajuan proses
       </h2>
+
+      <!-- Shown while the upload waits for its turn (runs are processed one at a time). -->
+      <div id="queueNotice" role="status" aria-live="polite"
+        class="hidden bg-blue-50 border border-slate-200 text-blue-900 rounded-lg px-4 py-3 text-sm mb-3"></div>
+      <!-- Shown while the page reconnects after a dropped connection; the run carries on in the server. -->
+      <div id="connNotice" role="status" aria-live="polite"
+        class="hidden bg-amber-50 border border-slate-200 text-amber-800 rounded-lg px-4 py-3 text-sm mb-3"></div>
 
       <div class="space-y-1.5">
 
@@ -581,6 +588,8 @@
 
     // ── SSE dispatcher ────────────────────────────────────────────
     function handleSSEEvent(event) {
+      if (event.type === 'queue_status') { showQueue(event); return; }
+      showQueue(null);  // any stage event means the run has left the queue
       if (event.type === 'orchestrator_decision') {
         handleOrchestratorDecision(event);
 
@@ -619,6 +628,7 @@
 
       } else if (event.type === 'pipeline_done') {
         pipelineDone = true;
+        forgetActiveRun(event.run_id);
         // Upload runs carry the run status (completed / needs_review / failed) and any error.
         if (event.status) {
           review.status = event.status;
@@ -853,7 +863,9 @@
         renderReview();
         document.getElementById('pipelineLog').scrollIntoView({ behavior: 'smooth' });
       } catch (err) {
-        showError(err.message, 'Dokumen tidak dapat dibuka. ');
+        showQueue(null);
+        showError(isRetryable(err) ? 'The connection closed before the run finished.' : err.message,
+                  isRetryable(err) ? '' : 'Dokumen tidak dapat dibuka. ');
       } finally {
         endRun();
       }
@@ -883,6 +895,8 @@
     // ── Reset UI ──────────────────────────────────────────────────
     function resetUI() {
       pipelineDone = false;
+      showQueue(null);
+      showReconnecting(0);
       review = newReview();
       document.getElementById('card-review').classList.add('hidden');
       document.getElementById('quality-gate-plain').textContent = 'Membandingkan dua kaedah romanisasi…';
@@ -949,6 +963,8 @@
         tab.className = 'mode-tab text-sm font-medium px-4 py-1.5 rounded-lg border ' +
           (active ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50');
       });
+      // Rewriting the class above would show the text tab again when live events are off (tunnel).
+      document.getElementById('tab-text').classList.toggle('hidden', !liveEvents);
       hideError();
     }
 
@@ -963,6 +979,49 @@
       label.classList.toggle('hidden', !file);
     }
 
+    // ── Queue and connection notices ──────────────────────────────
+    // queue: { position, ahead, estimated_wait_seconds } from the server, or null once the run has started.
+    function showQueue(queue) {
+      const box = document.getElementById('queueNotice');
+      if (!queue) { box.classList.add('hidden'); return; }
+      const minutes = Math.max(1, Math.round((queue.estimated_wait_seconds || 0) / 60));
+      box.textContent = queue.ahead > 0
+        ? `Dokumen anda dalam giliran: ${queue.ahead} dokumen lain sedang diproses atau menunggu sebelum anda ` +
+          `(anggaran ${minutes} minit). Dokumen diproses satu demi satu. Anda boleh biarkan halaman ini terbuka, ` +
+          `atau tutup dan buka semula kemudian; dokumen anda tetap diproses.`
+        : 'Dokumen anda akan diproses sebentar lagi.';
+      box.classList.remove('hidden');
+    }
+
+    function showReconnecting(attempt) {
+      const box = document.getElementById('connNotice');
+      if (!attempt) { box.classList.add('hidden'); return; }
+      box.textContent = `Sambungan terputus. Menyambung semula (cubaan ${attempt})… ` +
+        'Dokumen anda masih diproses di pelayan, jadi jangan muat naik semula.';
+      box.classList.remove('hidden');
+    }
+
+    // The run being followed is remembered in this browser, so a reload or a closed tab can pick it up again.
+    const ACTIVE_RUN_KEY = 'qalam-active-run';
+    function rememberActiveRun(runId) {
+      try { localStorage.setItem(ACTIVE_RUN_KEY, runId); } catch (_) {}
+    }
+    function forgetActiveRun(runId) {
+      try {
+        if (!runId || localStorage.getItem(ACTIVE_RUN_KEY) === runId) localStorage.removeItem(ACTIVE_RUN_KEY);
+      } catch (_) {}
+    }
+    async function resumeActiveRun() {
+      let runId = null;
+      try { runId = localStorage.getItem(ACTIVE_RUN_KEY); } catch (_) {}
+      if (!runId || running) return;
+      try {
+        const res = await apiFetch(`/api/runs/${encodeURIComponent(runId)}`);
+        if (!res.ok) { forgetActiveRun(runId); return; }  // e.g. a new session folder: nothing to resume
+      } catch (_) { return; }
+      await openRun(runId);
+    }
+
     // ── Shared SSE reader for both routes ─────────────────────────
     async function readEventStream(res) {
       const reader  = res.body.getReader();
@@ -972,8 +1031,10 @@
       const handle = part => {
         const line = part.trim();
         if (!line.startsWith('data: ')) return;  // keep-alive comments start with ':'
-        handled += 1;
-        try { handleSSEEvent(JSON.parse(line.slice(6))); } catch (_) {}
+        let event;
+        try { event = JSON.parse(line.slice(6)); } catch (_) { return; }
+        if (event.type !== 'queue_status') handled += 1;  // not a stored event: polling counts from `handled`
+        try { handleSSEEvent(event); } catch (_) {}
       };
       while (true) {
         const { done, value } = await reader.read();
@@ -1003,27 +1064,43 @@
     }
 
     const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-    const POLL_RETRIES = 5;
+    // About 3 minutes of retries (2, 4, 6, 8, then every 10 s) before the page gives up: long enough
+    // for a Wi-Fi drop or a short tunnel hiccup. The run keeps going in the server meanwhile.
+    const POLL_RETRY_DELAYS_MS = [2000, 4000, 6000, 8000, ...Array(14).fill(10000)];
+
+    // A failure that a retry can fix: no connection, or a gateway error from the tunnel (Cloudflare
+    // answers 502, 503, 504 and 520 to 530 with its own page when it cannot reach the laptop).
+    class RetryableError extends Error {}
+    function isRetryable(err) { return err instanceof TypeError || err instanceof RetryableError; }
+    function retryableStatus(status) { return status === 502 || status === 503 || status === 504 || (status >= 520 && status <= 530); }
 
     // GET /api/runs/{id}/events/poll: the same events as the stream, as JSON batches. Used when
     // the server says live events are off (Cloudflare quick tunnel) or the stream breaks off.
     async function pollRunEvents(runId, after) {
       let failures = 0;
+      let wait = 0;  // the first call answers at once, so a waiting run shows its place straight away
       while (true) {
         let batch;
         try {
-          const res = await apiFetch(`/api/runs/${encodeURIComponent(runId)}/events/poll?after=${after}&wait=10`);
+          const res = await apiFetch(`/api/runs/${encodeURIComponent(runId)}/events/poll?after=${after}&wait=${wait}`);
+          if (retryableStatus(res.status)) throw new RetryableError(`HTTP ${res.status}`);
           if (!res.ok) throw new Error(await errorDetail(res));
-          batch = await res.json();
+          try { batch = await res.json(); } catch (_) { throw new RetryableError('Bad response from the tunnel'); }
           failures = 0;
+          wait = 10;
+          showReconnecting(0);
         } catch (err) {
-          // A dropped connection (flaky Wi-Fi) is retried; the run keeps going on the server.
+          if (!isRetryable(err) || failures >= POLL_RETRY_DELAYS_MS.length) {
+            showReconnecting(0);
+            throw err;
+          }
           failures += 1;
-          if (failures > POLL_RETRIES || !(err instanceof TypeError)) throw err;
-          await sleep(2000 * failures);
+          showReconnecting(failures);
+          await sleep(POLL_RETRY_DELAYS_MS[failures - 1]);
           continue;
         }
         (batch.events || []).forEach(event => { try { handleSSEEvent(event); } catch (_) {} });
+        if (!batch.finished) showQueue(batch.queue || null);
         after = batch.next;
         if (batch.finished) return;
       }
@@ -1038,7 +1115,7 @@
           if (!res.ok) throw new Error(await errorDetail(res));
           seen = await readEventStream(res);
         } catch (err) {
-          if (!(err instanceof TypeError)) throw err;  // a refused request is a real error
+          if (!isRetryable(err)) throw err;  // a refused request is a real error
         }
         if (pipelineDone) return;
       }
@@ -1088,6 +1165,10 @@
         const job = await res.json();
         runId = job.run_id;
         currentRunId = runId;
+        rememberActiveRun(runId);
+        showQueue(job.queue || null);
+        loadHistory();  // the upload is in "Dokumen terdahulu" from now on, also for a later visit
+        document.getElementById('pipelineLog').scrollIntoView({ behavior: 'smooth', block: 'start' });
 
         await followRun(runId);
         if (!pipelineDone) {
@@ -1095,7 +1176,9 @@
                           `its status is at /api/runs/${runId}.`);
         }
       } catch (err) {
-        showError(err.message);
+        showQueue(null);
+        // A dropped connection keeps the run remembered, so reloading the page picks it up again.
+        showError(isRetryable(err) ? 'The connection closed before the run finished.' : err.message);
         markRunningAsError();
         // The server refused the upload (wrong type, too large, model not allowed): no run started.
         if (!runId) document.getElementById('pipelineLog').classList.add('hidden');
@@ -1526,7 +1609,8 @@
         if (cfg.demo_mock) addOption('mock', 'Mock (offline demo)', false);
       } catch (_) { /* keep the "Server default" option */ }
     }
-    loadConfig();
+    // The config says whether to follow runs by stream or by polling, so resume only after it.
+    loadConfig().then(resumeActiveRun);
     loadHistory();
     setMode('upload');
     let savedView = null;

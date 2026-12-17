@@ -257,7 +257,7 @@ storage/
   runs/{run_id}/run.json                    run record and events, rewritten after each stage
 ```
 
-**Job runner.** Runs execute on a thread pool inside the API process (`JOB_WORKERS`, default 1). There is no external queue. Extra uploads wait as `pending`. Each run keeps its list of events, so `GET /api/runs/{id}/events` can replay them from the start and then follow the run live.
+**Job runner.** Runs execute on a thread pool inside the API process (`JOB_WORKERS`, default 1). There is no external queue. Extra uploads wait as `pending`, in upload order; the run status, the poll route and the event stream tell a waiting client its place and a rough wait, and an upload is refused with `503` once `MAX_QUEUED_RUNS` runs are unfinished. When the process starts, saved runs left `pending` or `running` by a stopped process are marked `failed`. Each run keeps its list of events, so `GET /api/runs/{id}/events` can replay them from the start and then follow the run live.
 
 **Limits of this design.**
 

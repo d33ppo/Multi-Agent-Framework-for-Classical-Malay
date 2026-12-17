@@ -12,7 +12,7 @@ Routes under `/api/` exist in `backend/main.py` today and are marked "implemente
 
 | Implemented route | Covers this part of the planned API |
 | --- | --- |
-| `GET /api/health` | Health check. Also reports the Supabase copy: `{"status": "ok", "version": "0.1.0", "database": {"backend": "supabase" or "local_only", "enabled", "copies_manuscript_text", "last_success", "last_error", "last_error_at"}}`. Never contains a key. |
+| `GET /api/health` | Health check. Also reports the Supabase copy: `{"status": "ok", "version": "0.1.0", "database": {"backend": "supabase" or "local_only", "enabled", "copies_manuscript_text", "last_success", "last_error", "last_error_at"}, "queue": {"unfinished", "max", "workers"}}`. `queue.unfinished` counts upload runs waiting or running in this process. Never contains a key. |
 | `GET /api/config` | Not in the planned API. |
 | `POST /api/pipeline/run` | Agent pipeline on pasted Jawi text. |
 | `POST /api/documents` | `POST /documents`, `POST /documents/{document_id}/ocr` and `POST /ocr-results/{ocr_result_id}/pipeline` in one call: upload, OCR and the agent pipeline run as one background job. |
@@ -397,11 +397,12 @@ model=google/gemini-3.8-flash
   "file_type": "pdf",
   "page_count": 4,
   "status_url": "/api/runs/3471e7711f8c49ebb333929123c4c061",
-  "events_url": "/api/runs/3471e7711f8c49ebb333929123c4c061/events"
+  "events_url": "/api/runs/3471e7711f8c49ebb333929123c4c061/events",
+  "queue": { "position": 3, "ahead": 2, "workers": 1, "estimated_wait_seconds": 300 }
 }
 ```
 
-`status` is `pending` or `running`, depending on whether the job has already started.
+`status` is `pending` or `running`, depending on whether the job has already started. Runs start in the order they were uploaded, `JOB_WORKERS` at a time. `queue` says where a `pending` run stands: `ahead` is the number of unfinished runs uploaded before it, `position` is `ahead + 1`, and `estimated_wait_seconds` is a rough wait from the average time of the last 10 runs that did not fail (`RUN_SECONDS_ESTIMATE`, default 150, until a run has finished). It is `null` once the run has started.
 
 **Validation rules**
 
@@ -417,6 +418,7 @@ model=google/gemini-3.8-flash
 | --- | --- |
 | `400` | The content is not a PDF, PNG or JPEG, or the model is not on the allowlist. |
 | `413` | The file is larger than `MAX_UPLOAD_MB`, or the document has more than `MAX_UPLOAD_PAGES` pages. |
+| `503` busy | `MAX_QUEUED_RUNS` runs (default 10) are already waiting or running: `"The system is busy: N documents are waiting. Try again in a few minutes."`, with `Retry-After: 300`. |
 | `422` | The file has an accepted type but cannot be opened (damaged or password-protected PDF, damaged image), or the `file` field is missing. |
 | `503` | Live LLM calls are not available (same rule as `/api/pipeline/run`), `OCR_PROVIDER` names an unknown provider, or the `trocr` provider is chosen but its model folder or line detector file is missing, or its weights or detector image size differ from the evaluated models in `ocr_training/evaluated_models.json` (the message names the difference) while `OCR_ALLOW_UNEVALUATED_MODEL` is not `true`. |
 
@@ -533,6 +535,8 @@ Nothing is stored when the request is rejected.
 
 The stages are always `render`, `ocr`, `romanisation`, `agreement_gate`, `translation`, `summary` and `knowledge`. `incomplete_stages` uses the same names, except that romanisation is reported per method (`romanisation_method_a`, `romanisation_method_b`), as on the text endpoint.
 
+The response also has `queue`, as on the upload response: where a `pending` run stands, `null` once it has started. It is added by the route and is not part of the stored record.
+
 In `ocr_pages`, `box` is `[left, top, width, height]` in pixels of the page image, and `confidence` is between 0 and 1. Both are `null` when the provider cannot supply them (the fixture provider). `order` is the 1-based reading-order position of the line among the detected boxes, and `low_confidence` is true when `confidence` is below `OCR_CONFIDENCE_THRESHOLD`. Only the `trocr` provider fills these two; the others return `null`. The threshold is not calibrated yet, so `low_confidence` does not change the run status. `stages.ocr.low_confidence_lines` counts the flagged lines. `stages.ocr.device` is the device TrOCR ran on (`"cuda"` or `"cpu"`, `null` for other providers), so page timings can be read with the hardware; the OCR `agent_done` event carries it too. Each page has its own time limit, `OCR_PAGE_TIMEOUT_SECONDS` (default 600); a page over it is marked failed and the other pages still count. `stages.ocr.render_dpi` is the DPI the pages were rendered at for OCR (the same as `stages.render.dpi`: 400 for `trocr` and 300 for other providers unless `PDF_RENDER_DPI` is set, `null` for an image upload). `outputs` is filled in as the stages finish, so a running run has only some of its keys.
 
 **Errors:** `404` when the run does not exist.
@@ -554,7 +558,7 @@ A client may connect at any time, including after the run has finished, and alwa
 | `agent_skipped` | Also sent for `ocr` when no page was rendered, and for the four agents when there is no OCR text. |
 | `pipeline_done` | Also has `run_id`, `status` (the final run status) and `error`. It is always the last event. `output_checks` and `provenance` are `{}` when the agent stages were skipped. |
 
-Events arrive in stage order: `render`, `ocr`, `orchestrator_decision`, then the agent events as on the text endpoint. A comment line (`: keep-alive`) is sent every 15 seconds while a stage is still working.
+Events arrive in stage order: `render`, `ocr`, `orchestrator_decision`, then the agent events as on the text endpoint. A comment line (`: keep-alive`) is sent every 15 seconds while a stage is still working. While the run waits in the queue, a `queue_status` event (`{"type": "queue_status", "position", "ahead", "workers", "estimated_wait_seconds"}`) is sent at once and then every 15 seconds instead of the comment. It is not stored with the run, so a client that falls back to polling must not count it in `after`.
 
 **Errors:** `404` when the run does not exist.
 
@@ -570,10 +574,10 @@ Events arrive in stage order: `render`, `ocr`, `orchestrator_decision`, then the
 `after` is how many events the client already has. The call waits up to `wait` seconds (0 to 25, default 10) for a new event, then answers:
 
 ```json
-{ "events": [ { "type": "agent_start", "agent": "render" } ], "next": 1, "finished": false }
+{ "events": [ { "type": "agent_start", "agent": "render" } ], "next": 1, "finished": false, "queue": null }
 ```
 
-The client calls again with `after` set to `next` until `finished` is true; the last event is then `pipeline_done`. The frontend uses this route when `/api/config` says `live_events: false`, and also when the event stream breaks off before `pipeline_done` (it carries on from the events it already has, and retries a dropped connection up to 5 times).
+The client calls again with `after` set to `next` until `finished` is true; the last event is then `pipeline_done`. `queue` is the run's place while it is `pending` (as on `GET /api/runs/{run_id}`) and `null` after. The frontend uses this route when `/api/config` says `live_events: false`, and also when the event stream breaks off before `pipeline_done` (it carries on from the events it already has). Its first call uses `wait=0`, so a waiting run shows its place at once. A dropped connection, a `502`, `503` or `504`, a Cloudflare `520` to `530` error page, or an answer that is not JSON is retried for about 3 minutes (2, 4, 6, 8 s, then every 10 s) while the page says it is reconnecting; the run keeps going on the server meanwhile.
 
 **Errors:** `400` when `after` is negative; `404` when the run does not exist.
 

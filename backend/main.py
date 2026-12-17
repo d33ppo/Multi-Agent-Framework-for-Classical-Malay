@@ -44,7 +44,15 @@ from backend.access_gate import (
     password_matches,
 )
 from document_storage import LocalStorage
-from job_runner import REVIEW_DECISIONS, JobRunner, Run, RunNotFinishedError, page_image_key
+from job_runner import (
+    REVIEW_DECISIONS,
+    JobRunner,
+    QueueFullError,
+    Run,
+    RunNotFinishedError,
+    max_queued_runs,
+    page_image_key,
+)
 from llm_text_runtime import (
     LLMNotConfiguredError,
     LLMTextRuntime,
@@ -234,7 +242,13 @@ def _get_run(run_id: str) -> Run:
 
 @app.get("/api/health")
 def health() -> dict:
-    return {"status": "ok", "version": "0.1.0", "database": get_job_runner().mirror.status()}
+    runner = get_job_runner()
+    return {
+        "status": "ok",
+        "version": "0.1.0",
+        "database": runner.mirror.status(),
+        "queue": {"unfinished": runner.unfinished_count(), "max": max_queued_runs(), "workers": runner.workers},
+    }
 
 
 @app.get("/api/config")
@@ -389,10 +403,14 @@ def upload_document(file: UploadFile = File(...), model: str | None = Form(None)
         raise HTTPException(status_code=503, detail=f"OCR is not available: {exc}") from exc
     _check_ocr_models(provider)
 
-    run = get_job_runner().submit(
-        data=data, file_name=file.filename, file_type=file_type, page_count=page_count,
-        runtime=runtime, provider=provider,
-    )
+    runner = get_job_runner()
+    try:
+        run = runner.submit(
+            data=data, file_name=file.filename, file_type=file_type, page_count=page_count,
+            runtime=runtime, provider=provider,
+        )
+    except QueueFullError as exc:
+        raise HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": "300"}) from exc
     record = run.to_dict()
     return {
         "document_id": record["document_id"],
@@ -402,6 +420,7 @@ def upload_document(file: UploadFile = File(...), model: str | None = Form(None)
         "page_count": page_count,
         "status_url": f"/api/runs/{record['run_id']}",
         "events_url": f"/api/runs/{record['run_id']}/events",
+        "queue": runner.queue_status(run),
     }
 
 
@@ -415,8 +434,9 @@ def list_runs(limit: int = 20) -> dict:
 
 @app.get("/api/runs/{run_id}")
 def get_run(run_id: str) -> dict:
-    """Status, stage statuses and outputs of one run."""
-    return _get_run(run_id).to_dict()
+    """Status, stage statuses and outputs of one run, and its place in the queue while it waits."""
+    run = _get_run(run_id)
+    return {**run.to_dict(), "queue": get_job_runner().queue_status(run)}
 
 
 @app.get("/api/runs/{run_id}/pages/{page_number}")
@@ -508,17 +528,30 @@ def poll_run_events(run_id: str, after: int = 0, wait: float = 10) -> dict:
     if after < 0:
         raise HTTPException(status_code=400, detail="after cannot be negative.")
     wait = min(max(wait, 0.0), MAX_POLL_WAIT_SECONDS)
-    events, finished = _get_run(run_id).events_since(after, timeout=wait)
-    return {"events": events, "next": after + len(events), "finished": finished}
+    run = _get_run(run_id)
+    events, finished = run.events_since(after, timeout=wait)
+    return {
+        "events": events,
+        "next": after + len(events),
+        "finished": finished,
+        "queue": get_job_runner().queue_status(run),  # null once the run has started
+    }
 
 
 @app.get("/api/runs/{run_id}/events")
 def stream_run_events(run_id: str) -> StreamingResponse:
-    """Replay the run's stage events from the start, then follow it until it finishes."""
+    """
+    Replay the run's stage events from the start, then follow it until it finishes. While the run
+    waits in the queue, a `queue_status` event (not stored with the run) says where it stands.
+    """
     run = _get_run(run_id)
+    runner = get_job_runner()
 
     def generate():
         index = 0
+        queue = runner.queue_status(run)
+        if queue:
+            yield _sse({"type": "queue_status", **queue})
         while True:
             events, finished = run.events_since(index, timeout=SSE_KEEPALIVE_SECONDS)
             for event in events:
@@ -527,7 +560,8 @@ def stream_run_events(run_id: str) -> StreamingResponse:
             if finished:
                 break
             if not events:
-                yield ": keep-alive\n\n"
+                queue = runner.queue_status(run)
+                yield _sse({"type": "queue_status", **queue}) if queue else ": keep-alive\n\n"
 
     return StreamingResponse(
         generate(),

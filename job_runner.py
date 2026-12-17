@@ -56,8 +56,37 @@ class RunNotFinishedError(Exception):
     """A review or export was asked for while the run is still pending or running."""
 
 
+class QueueFullError(Exception):
+    """An upload arrived while MAX_QUEUED_RUNS runs were already waiting or running."""
+
+    def __init__(self, waiting: int):
+        super().__init__(f"The system is busy: {waiting} documents are waiting. Try again in a few minutes.")
+        self.waiting = waiting
+
+
 def job_workers() -> int:
     return _get_int_env("JOB_WORKERS") or DEFAULT_JOB_WORKERS
+
+
+# Runs waiting or running at once. One run takes 2 to 3 minutes on the laptop GPU and runs go one at
+# a time, so the 10th person would wait about half an hour: refusing with a clear message is kinder.
+DEFAULT_MAX_QUEUED_RUNS = 10
+
+
+def max_queued_runs() -> int:
+    return _get_int_env("MAX_QUEUED_RUNS") or DEFAULT_MAX_QUEUED_RUNS
+
+
+# Used for the wait estimate until this process has finished a run of its own. Measured on the
+# laptop GPU for the one-page UAT article (about 2 to 3 minutes); RUN_SECONDS_ESTIMATE overrides it.
+DEFAULT_RUN_SECONDS_ESTIMATE = 150
+RECENT_DURATIONS_KEPT = 10
+
+
+def run_seconds_estimate() -> int:
+    return _get_int_env("RUN_SECONDS_ESTIMATE") or DEFAULT_RUN_SECONDS_ESTIMATE
+
+RESTART_ERROR = "The server restarted before this run finished."
 
 
 # OCR of one page (YOLO + TrOCR on every line) can take minutes on a CPU-only laptop, longer than
@@ -169,9 +198,12 @@ class JobRunner:
         self.storage = storage
         # Copies run records to Supabase in the background; local storage stays the main store.
         self.mirror = mirror or DisabledMirror()
-        self._pool = ThreadPoolExecutor(max_workers=workers or job_workers(), thread_name_prefix="pipeline-job")
-        self._runs: dict[str, Run] = {}
+        self.workers = workers or job_workers()
+        self._pool = ThreadPoolExecutor(max_workers=self.workers, thread_name_prefix="pipeline-job")
+        self._runs: dict[str, Run] = {}  # in submission order, which is also the order runs start in
         self._lock = threading.Lock()
+        self._durations: list[float] = []  # seconds taken by the last runs of this process
+        self.recover_interrupted_runs()
 
     def shutdown(self) -> None:
         self._pool.shutdown(wait=True)
@@ -189,10 +221,11 @@ class JobRunner:
         runtime: LLMTextRuntime,
         provider: OCRProvider,
     ) -> Run:
-        """Store the upload, create its run, and queue the run. Returns at once."""
+        """
+        Store the upload, create its run, and queue the run. Returns at once.
+        Raises QueueFullError, before anything is stored, when MAX_QUEUED_RUNS runs are unfinished.
+        """
         document_id, run_id = uuid.uuid4().hex, uuid.uuid4().hex
-        self.storage.save(document_key(document_id, file_type), data)
-
         run = Run({
             "run_id": run_id,
             "document_id": document_id,
@@ -215,12 +248,21 @@ class JobRunner:
             "error": None,
             "reviews": [],
         })
+        # One lock around the limit check, the queue entry and the hand-over to the pool, so two
+        # uploads at the same moment cannot both pass a full queue, and runs start in the order
+        # they are listed (which is the order queue_status counts in).
         with self._lock:
+            waiting = sum(1 for other in self._runs.values() if not other.finished)
+            if waiting >= max_queued_runs():
+                raise QueueFullError(waiting)
+            self.storage.save(document_key(document_id, file_type), data)
             self._runs[run_id] = run
             self._drop_old_finished_runs()
-        self._save(run)
-        self.mirror.submit(run.to_dict())
-        self._pool.submit(self._execute, run, runtime, provider)
+            self._save(run)
+            # Queued for Supabase before the job can start, so the "pending" copy never lands
+            # after the final status (the mirror sends its copies in order).
+            self.mirror.submit(run.to_dict())
+            self._pool.submit(self._execute, run, runtime, provider)
         return run
 
     # ── Human review ──────────────────────────────────────────────
@@ -275,6 +317,69 @@ class JobRunner:
         self.mirror.submit(run.to_dict())
         return copy.deepcopy(review)
 
+    # ── Queue ─────────────────────────────────────────────────────
+
+    def queue_status(self, run: Run) -> dict[str, Any] | None:
+        """
+        Where a pending run stands: how many unfinished runs were submitted before it, and a rough
+        wait in seconds. None once the run has started (or for a run of an earlier server process).
+        """
+        with self._lock:
+            if run.record["status"] != "pending" or self._runs.get(run.run_id) is not run:
+                return None
+            ahead = 0
+            for other in self._runs.values():
+                if other is run:
+                    break
+                if not other.finished:
+                    ahead += 1
+            durations = list(self._durations)
+        per_run = sum(durations) / len(durations) if durations else run_seconds_estimate()
+        # The run starts when `ahead - workers + 1` runs ahead of it have ended; runs end in turn.
+        rounds = max(0, ahead - self.workers + 1)
+        return {
+            "position": ahead + 1,
+            "ahead": ahead,
+            "workers": self.workers,
+            "estimated_wait_seconds": int(round(rounds / self.workers * per_run)) if rounds else 0,
+        }
+
+    def unfinished_count(self) -> int:
+        with self._lock:
+            return sum(1 for run in self._runs.values() if not run.finished)
+
+    def recover_interrupted_runs(self) -> list[str]:
+        """
+        Mark as failed every saved run that was still pending or running when the server stopped,
+        so "Dokumen terdahulu" does not show it as "Sedang diproses" forever. Returns their ids.
+        """
+        recovered = []
+        try:
+            keys = self.storage.list("runs/")
+        except OSError:
+            logger.warning("Could not list saved runs to recover interrupted ones.")
+            return recovered
+        for key in keys:
+            parts = key.split("/")
+            if len(parts) != 3 or parts[2] != "run.json" or not RUN_ID_PATTERN.match(parts[1]):
+                continue
+            with self._lock:
+                if parts[1] in self._runs:
+                    continue
+            try:
+                saved = json.loads(self.storage.load(key))
+                if saved["record"]["status"] in TERMINAL_STATUSES:
+                    continue
+                run = self._load(parts[1])
+            except (OSError, ValueError, KeyError):
+                logger.warning("Skipping unreadable run record %s", key)
+                continue
+            if run is not None:
+                recovered.append(run.run_id)
+        if recovered:
+            logger.warning("Marked %d run(s) interrupted by a restart as failed.", len(recovered))
+        return recovered
+
     def recent_runs(self, limit: int = 20) -> list[dict[str, Any]]:
         """
         The newest runs first, as short summaries for the history list: in-memory runs plus every
@@ -308,8 +413,13 @@ class JobRunner:
         run = Run(saved["record"], saved["events"])
         if not run.finished:
             # Only finished runs are dropped from memory, so the process that owned this one is gone.
-            error = "The server restarted before this run finished."
+            error = RESTART_ERROR
+            for name, stage in run.record["stages"].items():
+                if stage.get("status") == "running":
+                    stage["status"] = "incomplete"
             run.finish("failed", self._done_event(run, "failed", error, None), error=error, needs_human_review=True)
+            self._save(run)  # once, so history and later reads agree
+            self.mirror.submit(run.to_dict())
         return run
 
     def _save(self, run: Run) -> None:
@@ -358,12 +468,16 @@ class JobRunner:
             status = "needs_review"
         else:
             status = "completed"
+        duration = round(time.time() - started, 2)
         run.finish(
             status,
-            self._done_event(run, status, error, round(time.time() - started, 2)),
+            self._done_event(run, status, error, duration),
             error=error,
             needs_human_review=status != "completed",
         )
+        if status != "failed":  # a run that fails early says nothing about how long a real one takes
+            with self._lock:
+                self._durations = (self._durations + [duration])[-RECENT_DURATIONS_KEPT:]
         self._save(run)
         self.mirror.submit(run.to_dict())
 
