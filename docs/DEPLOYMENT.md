@@ -152,7 +152,7 @@ The frontend is a static page (`frontend/index.html`) served by the FastAPI back
 http://localhost:8000
 ```
 
-Since 12 Dec 2026 the page needs no internet for its own look: the Tailwind CSS it uses is built into `frontend/vendor/tailwind.css` and the Inter and Scheherazade New fonts are in `frontend/vendor/fonts/` (SIL Open Font License, licence files beside them). Only the LLM stages (OpenRouter) and the optional Supabase copy go online.
+Since 12 Dec 2026 the page needs no internet for its own look: the Tailwind CSS it uses is built into `frontend/vendor/tailwind.css` and the Scheherazade New font for Jawi is in `frontend/vendor/fonts/` (SIL Open Font License, licence files beside them). Since 17 Dec 2026 Latin text uses the device's own Arial or Helvetica (plain institutional look: white page, navy bar, square bordered boxes); the Inter files stay in that folder but the page no longer asks for them. Only the LLM stages (OpenRouter) and the optional Supabase copy go online.
 
 After adding or changing a class name in `index.html`, `login.html` or the frontend scripts, rebuild the CSS (needs Node.js, for this step only) and commit the result:
 

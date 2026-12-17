@@ -7,52 +7,62 @@
   <title>Log masuk: Classical Malay Pipeline</title>
   <!-- Self-contained on purpose: no CDN, so the page loads before anyone has logged in. -->
   <style>
+    /* Same plain look as the main page: white page, navy bar, square bordered box, system fonts. */
     * { box-sizing: border-box; }
     body {
-      margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
-      background: #f8fafc; color: #1e293b; padding: 1.5rem;
-      font-family: 'Inter', 'Segoe UI', Roboto, Arial, sans-serif; font-size: 16px; line-height: 1.5;
+      margin: 0; background: #fff; color: #1a1a1a;
+      font-family: Arial, Helvetica, 'Liberation Sans', sans-serif; font-size: 16px; line-height: 1.5;
     }
-    main {
-      width: 100%; max-width: 26rem; background: #fff; border: 1px solid #e2e8f0;
-      border-radius: 1rem; padding: 2rem; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
-    }
-    h1 { font-size: 1.25rem; margin: 0 0 0.25rem; }
-    p { margin: 0 0 1.25rem; color: #475569; font-size: 0.95rem; }
-    label { display: block; font-weight: 600; font-size: 0.95rem; margin-bottom: 0.4rem; }
-    input {
-      width: 100%; font-size: 1rem; padding: 0.7rem 0.85rem; border: 1px solid #cbd5e1;
-      border-radius: 0.6rem; background: #f8fafc;
-    }
-    input:focus { outline: 3px solid #93c5fd; border-color: #2563eb; }
+    .wrap { max-width: 64rem; margin: 0 auto; padding: 0 1rem; }
+    .banner { padding-top: 1.25rem; padding-bottom: 1rem; border-bottom: 1px solid #cbd5e1; }
+    .banner .kicker { margin: 0; font-size: 0.875rem; color: #475569; text-transform: uppercase; letter-spacing: 0.025em; }
+    .banner h1 { margin: 0; font-size: 1.75rem; line-height: 1.2; }
+    .banner .sub { margin: 0.25rem 0 0; color: #334155; }
+    .navbar { background: #1f4e79; color: #fff; font-weight: 700; padding: 0.55rem 1rem; font-size: 0.95rem; }
+    main { max-width: 28rem; margin: 2rem auto; padding: 0 1rem; }
+    .box { border: 1px solid #b8b8b8; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); padding: 1.25rem; }
+    h2 { margin: 0 0 0.5rem; font-size: 1.1rem; color: #1f4e79; }
+    p { margin: 0 0 1rem; color: #334155; }
+    label { display: block; font-weight: 700; margin-bottom: 0.3rem; }
+    input { width: 100%; font-size: 1rem; padding: 0.45rem 0.6rem; border: 1px solid #64748b; border-radius: 0; background: #fff; }
+    input:focus { outline: 3px solid #93c5fd; border-color: #1f4e79; }
     button {
-      width: 100%; margin-top: 1rem; font-size: 1rem; font-weight: 600; color: #fff;
-      background: #2563eb; border: 0; border-radius: 0.6rem; padding: 0.75rem; cursor: pointer;
+      margin-top: 1rem; font-size: 1rem; font-weight: 700; color: #fff; background: #1f4e79;
+      border: 1px solid #163a5c; border-radius: 2px; padding: 0.45rem 1.4rem; cursor: pointer;
     }
-    button:hover { background: #1d4ed8; }
+    button:hover { background: #163a5c; }
     button:disabled { opacity: 0.6; cursor: wait; }
-    .error {
-      margin-top: 1rem; padding: 0.6rem 0.8rem; border-radius: 0.6rem; font-size: 0.95rem;
-      background: #fef2f2; color: #991b1b; border: 1px solid #fecaca;
-    }
+    .error { margin-top: 1rem; padding: 0.6rem 0.8rem; background: #fef2f2; color: #991b1b; border: 1px solid #fca5a5; }
     .hidden { display: none; }
-    small { display: block; margin-top: 1.25rem; color: #64748b; font-size: 0.85rem; }
+    small { display: block; margin-top: 1rem; color: #475569; font-size: 0.875rem; }
+    footer { border-top: 2px solid #1f4e79; margin-top: 2rem; padding: 1rem 0; font-size: 0.875rem; color: #334155; }
   </style>
 </head>
 <body>
+  <header>
+    <div class="wrap banner">
+      <p class="kicker">Projek Tahun Akhir</p>
+      <h1>Multi-Agent Framework for Classical Malay</h1>
+      <p class="sub">Pembaca Majalah Qalam (1950&ndash;1969): tulisan Jawi, Rumi, terjemahan dan maklumat penting</p>
+    </div>
+    <div class="wrap"><div class="navbar">Log masuk</div></div>
+  </header>
   <main>
-    <h1>Pembaca Majalah Qalam</h1>
-    <p>Prototaip Projek Tahun Akhir. Masukkan kata laluan sesi yang diberi oleh pengkaji.</p>
-    <form id="loginForm" novalidate>
-      <label for="password">Kata laluan sesi</label>
-      <input id="password" name="password" type="password" autocomplete="current-password" required autofocus />
-      <label for="participant" style="margin-top: 1rem;">Kod peserta <span style="font-weight: 400; color: #475569;">(jika diberi, contohnya P3)</span></label>
-      <input id="participant" name="participant" type="text" autocomplete="off" autocapitalize="characters" maxlength="12" />
-      <button id="submitBtn" type="submit">Masuk</button>
-      <div id="error" class="error hidden" role="alert"></div>
-    </form>
-    <small>Session password from the researcher. The page is for the user acceptance test only.</small>
+    <div class="box">
+      <h2>Log masuk ke sesi ujian</h2>
+      <p>Masukkan kata laluan sesi yang diberi oleh pengkaji.</p>
+      <form id="loginForm" novalidate>
+        <label for="password">Kata laluan sesi</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required autofocus />
+        <label for="participant" style="margin-top: 1rem;">Kod peserta <span style="font-weight: 400; color: #475569;">(jika diberi, contohnya P3)</span></label>
+        <input id="participant" name="participant" type="text" autocomplete="off" autocapitalize="characters" maxlength="12" />
+        <button id="submitBtn" type="submit">Masuk</button>
+        <div id="error" class="error hidden" role="alert"></div>
+      </form>
+      <small>Session password from the researcher. The page is for the user acceptance test only.</small>
+    </div>
   </main>
+  <div class="wrap"><footer>Multi-Agent Framework for Classical Malay &middot; Projek Tahun Akhir</footer></div>
   <script>
     const form = document.getElementById('loginForm');
     const errorBox = document.getElementById('error');

@@ -70,7 +70,7 @@ class VendoredAssetTests(unittest.TestCase):
     def test_the_check_notices_a_class_that_was_not_built(self):
         self.assertIn("bg-pink-900", page_class_names(HTML + '<div class="bg-pink-900"></div>'))
         self.assertFalse(in_css("bg-pink-900", CSS))
-        self.assertTrue(in_css("hover:bg-blue-700", CSS))
+        self.assertTrue(in_css("hover:bg-blue-50", CSS))
         self.assertTrue(in_css("sm:grid-cols-2", CSS))
 
     def test_fonts_are_served_with_their_licences(self):

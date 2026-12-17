@@ -507,7 +507,7 @@ class FrontendReaderViewTests(UploadTestCase):
         self.html = self.client.get("/").text
 
     def test_page_opens_in_the_reader_view_with_a_technical_toggle(self):
-        self.assertIn('class="bg-slate-50 min-h-screen view-reader"', self.html)
+        self.assertIn('class="bg-white min-h-screen view-reader"', self.html)
         self.assertIn('id="techToggle"', self.html)
         self.assertIn("body.view-reader .tech-only { display: none !important; }", self.html)
         self.assertIn('id="card-review"', self.html)
