@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Classical Malay Pipeline: Majalah Qalam</title>
+  <title>Pembaca Majalah Qalam</title>
   <!-- Served from the repo, not a CDN, so the page keeps its layout and fonts without internet.
        Rebuild vendor/tailwind.css after changing class names: see frontend/tailwind.config.js. -->
   <link rel="stylesheet" href="/assets/vendor/fonts.css" />
@@ -27,6 +27,11 @@
     .navbar { background: var(--navy); }
     .navbar a, .navbar label, .navbar button { color: #fff; font-weight: 700; font-size: 0.95rem; }
     .navbar a { text-decoration: none; padding: 0.55rem 1rem; display: inline-block; }
+    .nav-toggle { background: none; border: 0; padding: 0.55rem 0.9rem; cursor: pointer; }
+    .nav-toggle:hover, .nav-toggle:focus-visible { background: var(--navy-dark); text-decoration: underline; }
+    .navbar .nav-toggle.is-on, .navbar .nav-toggle[aria-pressed="true"] { background: #fff; color: var(--navy); }
+    .nav-toggle.hidden { display: none; }
+    .lang-switch { display: inline-flex; border-left: 1px solid rgba(255, 255, 255, 0.4); border-right: 1px solid rgba(255, 255, 255, 0.4); margin: 0 0.25rem; }
     .navbar a:hover, .navbar a:focus { background: var(--navy-dark); text-decoration: underline; }
     .box { background: #fff; border: 1px solid var(--rule); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); padding: 1.1rem 1.25rem; }
     .box-title { color: var(--navy); font-weight: 700; font-size: 1.05rem; margin-bottom: 0.6rem; }
@@ -69,50 +74,49 @@
 
 <body class="bg-white min-h-screen view-reader">
 
-  <!-- Header: banner, navigation bar, session line -->
+  <!-- Header: banner and navigation bar -->
   <header class="bg-white">
-    <div class="max-w-5xl mx-auto px-4 pt-5 pb-4 flex items-center gap-5 border-b border-slate-300">
-      <!-- Optional university logo: frontend/vendor/brand/logo.png, kept out of git (official file from the
-           university). Without the file the image removes itself and the Jawi word Qalam shows instead. -->
-      <img id="brandLogo" src="/assets/vendor/brand/logo.png" alt="Logo Universiti Malaya" class="h-20 w-auto flex-shrink-0"
-        onerror="this.remove(); document.getElementById('bannerJawi').hidden = false;" />
+    <div class="max-w-5xl mx-auto px-4 pt-4 pb-4 flex items-end gap-6 border-b border-slate-300">
       <div class="flex-1">
-        <p class="text-sm text-slate-600 uppercase tracking-wide">Projek Tahun Akhir</p>
-        <h1 class="site-title text-2xl sm:text-3xl font-bold text-slate-900 leading-tight">Multi-Agent Framework for Classical Malay</h1>
-        <p class="text-base text-slate-700 mt-1">Pembaca Majalah Qalam (1950&ndash;1969): tulisan Jawi, Rumi, terjemahan dan maklumat penting</p>
+        <!-- University logo: frontend/vendor/brand/logo.png, kept out of git (official file). Without the
+             file the image removes itself and the Jawi word Qalam shows on the right instead. -->
+        <img id="brandLogo" src="/assets/vendor/brand/logo.png" alt="Universiti Malaya" class="h-16 w-auto mb-3"
+          onerror="this.remove(); document.getElementById('bannerJawi').hidden = false;" />
+        <h1 class="site-title text-3xl sm:text-4xl font-bold text-slate-900 leading-tight uppercase" data-en="Majalah Qalam Reader">Pembaca Majalah Qalam</h1>
+        <p class="text-base text-slate-700 mt-1" data-en="Jawi to Rumi, translation and key information for Majalah Qalam (1950–1969)">Jawi ke Rumi, terjemahan dan maklumat penting bagi Majalah Qalam (1950–1969)</p>
       </div>
-      <p id="bannerJawi" class="banner-jawi text-5xl pb-3" lang="ms-Arab" aria-hidden="true" hidden>قلم</p>
+      <p id="bannerJawi" class="banner-jawi text-5xl pb-2" lang="ms-Arab" aria-hidden="true" hidden>قلم</p>
     </div>
-    <nav class="navbar max-w-5xl mx-auto flex flex-wrap items-center" aria-label="Menu utama">
-      <a href="#inputCard">Utama</a>
-      <a href="#historyCard">Dokumen terdahulu</a>
-      <label class="ml-auto inline-flex items-center gap-2 px-4 py-2 cursor-pointer select-none font-normal">
-        <input id="techToggle" type="checkbox" onchange="setView(this.checked)" />
-        Butiran teknikal
-      </label>
+    <nav class="navbar max-w-5xl mx-auto flex flex-wrap items-center" data-en-aria-label="Main menu" aria-label="Menu utama">
+      <a href="#inputCard" data-en="Home">Utama</a>
+      <a href="#historyCard" data-en="Earlier documents" data-en="Earlier documents">Dokumen terdahulu</a>
+      <div class="ml-auto flex flex-wrap items-center">
+        <button id="techToggle" type="button" class="nav-toggle" aria-pressed="false" onclick="setView(!document.body.classList.contains('view-tech'))"
+          data-en="Technical details">Butiran teknikal</button>
+        <span class="lang-switch" role="group" aria-label="Bahasa / Language">
+          <button type="button" class="nav-toggle" data-lang-choice="ms" aria-pressed="true" onclick="I18n.set('ms')" lang="ms">BM</button>
+          <button type="button" class="nav-toggle" data-lang-choice="en" aria-pressed="false" onclick="I18n.set('en')" lang="en">EN</button>
+        </span>
+        <button id="logoutBtn" type="button" onclick="logout()" class="hidden nav-toggle" data-en="Log out">Log keluar</button>
+      </div>
     </nav>
-    <div class="max-w-5xl mx-auto px-4 py-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm border-b border-slate-300">
-      <span id="sessionLine" class="hidden text-slate-700"></span>
-      <button id="logoutBtn" type="button" onclick="logout()" class="hidden link-btn">Log keluar</button>
-      <span class="ml-auto text-slate-600">Hasil AI perlu disemak dengan imej asal.</span>
-    </div>
   </header>
 
   <main class="max-w-5xl mx-auto px-4 py-6">
 
-    <h2 class="text-xl font-bold text-center text-slate-900 mb-3">Selamat datang ke Pembaca Majalah Qalam</h2>
-    <p class="text-base text-slate-800 mb-5"><strong>Pembaca Majalah Qalam</strong> membaca imbasan artikel bertulisan Jawi, menukarnya kepada tulisan Rumi, dan menyediakan terjemahan, ringkasan serta senarai nama, tempat dan tarikh dengan bantuan AI. Tulisan Rumi dihasilkan tanpa model bahasa AI. Terjemahan dan ringkasan dibuat dengan bantuan AI dan perlu disemak dengan imej asal sebelum dipetik.</p>
+    <h2 class="text-xl font-bold text-center text-slate-900 mb-3" data-en="Welcome to the Majalah Qalam Reader">Selamat datang ke Pembaca Majalah Qalam</h2>
+    <p class="text-base text-slate-800 mb-5" data-en="Upload a scan of a Jawi article from Majalah Qalam to read it in Rumi, with a modern Malay translation, a summary and a list of the people, places and dates it mentions. The Rumi text is produced without an AI language model. The translation and summary are AI-assisted and should be checked against the original page before they are quoted.">Muat naik imbasan artikel Majalah Qalam bertulisan Jawi untuk membacanya dalam tulisan Rumi, bersama terjemahan Bahasa Melayu moden, ringkasan dan senarai nama, tempat serta tarikh yang disebut. Tulisan Rumi dihasilkan tanpa model bahasa AI. Terjemahan dan ringkasan dibuat dengan bantuan AI dan perlu disemak dengan imej asal sebelum dipetik.</p>
 
     <!-- Input card -->
     <div id="inputCard" class="box mb-4">
-      <h2 class="box-title">Masukkan dokumen</h2>
+      <h2 class="box-title" data-en="Add a document">Masukkan dokumen</h2>
 
       <!-- Input mode: a scanned page (full pipeline with OCR) or Jawi text (agents only) -->
       <div id="modeTabs" class="flex gap-1 mb-4 border-b border-slate-300" role="tablist">
         <button id="tab-upload" type="button" role="tab" onclick="setMode('upload')"
-          class="mode-tab tab-off">Muat naik imbasan (PDF / imej)</button>
+          class="mode-tab tab-off" data-en="Upload a scan (PDF / image)">Muat naik imbasan (PDF / imej)</button>
         <button id="tab-text" type="button" role="tab" onclick="setMode('text')"
-          class="mode-tab tab-off">Tampal teks Jawi</button>
+          class="mode-tab tab-off" data-en="Paste Jawi text">Tampal teks Jawi</button>
       </div>
 
       <div id="panel-upload">
@@ -120,19 +124,17 @@
           class="block border border-dashed border-slate-500 p-6 text-center cursor-pointer bg-slate-50 hover:bg-blue-50 hover:border-blue-400">
           <input id="fileInput" type="file" class="sr-only"
             accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" />
-          <span class="btn-plain mb-2">Pilih fail</span>
-          <p class="text-base text-slate-800">Pilih atau seret imbasan artikel Majalah Qalam ke sini</p>
-          <p class="text-sm text-slate-600 mt-1">PDF, PNG atau JPEG. Halaman dibaca mengikut urutan sebagai satu artikel.</p>
+          <span class="btn-plain mb-2" data-en="Choose file">Pilih fail</span>
+          <p class="text-base text-slate-800" data-en="Choose or drag a scan of a Majalah Qalam article here">Pilih atau seret imbasan artikel Majalah Qalam ke sini</p>
+          <p class="text-sm text-slate-600 mt-1" data-en="PDF, PNG or JPEG. Pages are read in order as one article.">PDF, PNG atau JPEG. Halaman dibaca mengikut urutan sebagai satu artikel.</p>
           <p id="fileName" class="hidden text-base font-bold text-slate-900 mt-3"></p>
         </label>
       </div>
 
-      <p id="textModeOff" class="hidden text-sm text-slate-500 mt-2 mb-3">Mod tampal teks tidak tersedia dalam sesi ini. Sila muat naik imbasan.</p>
-
       <div id="panel-text" class="hidden">
       <textarea id="jawiInput" rows="7"
         class="jawi w-full border border-slate-500 p-4 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-y"
-        placeholder="Tampalkan teks Jawi di sini…"
+        placeholder="Tampalkan teks Jawi di sini…" data-en-placeholder="Paste Jawi text here…"
       >حکايت ڤترڠ هاتي کارڠن اوليه
 الڠ أحمد بن بين محمد يونس
 جورو توليس ملايو ريسيدن
@@ -164,19 +166,19 @@
     <!-- Earlier uploads (GET /api/runs), newest first. "Buka" replays a saved run on this page. -->
     <div id="historyCard" class="no-print box mb-4">
       <div class="flex items-baseline gap-2">
-        <h2 class="box-title">Dokumen terdahulu</h2>
+        <h2 class="box-title" data-en="Earlier documents">Dokumen terdahulu</h2>
         <span class="tech-only text-xs text-slate-500">GET /api/runs</span>
-        <button type="button" onclick="loadHistory()" class="ml-auto link-btn text-sm">Muat semula</button>
+        <button type="button" onclick="loadHistory()" class="ml-auto link-btn text-sm" data-en="Refresh">Muat semula</button>
       </div>
       <p id="historyEmpty" class="text-sm text-slate-500">Belum ada dokumen yang dimuat naik.</p>
       <div class="overflow-x-auto">
         <table id="historyTable" class="hidden w-full text-sm">
           <thead>
             <tr class="text-left text-sm text-slate-800 bg-slate-100 border-b border-slate-300">
-              <th class="py-1.5 px-2 font-bold">Tarikh</th>
-              <th class="py-1.5 px-2 font-bold">Fail</th>
-              <th class="py-1.5 px-2 font-bold">Status</th>
-              <th class="py-1.5 px-2 font-bold">Semakan pustakawan</th>
+              <th class="py-1.5 px-2 font-bold" data-en="Date">Tarikh</th>
+              <th class="py-1.5 px-2 font-bold" data-en="File">Fail</th>
+              <th class="py-1.5 px-2 font-bold" data-en="Status">Status</th>
+              <th class="py-1.5 px-2 font-bold" data-en="Librarian review">Semakan pustakawan</th>
               <th class="py-1.5 px-2"></th>
             </tr>
           </thead>
@@ -187,14 +189,14 @@
 
     <!-- Error box -->
     <div id="errorBox" role="alert" class="hidden bg-red-50 border border-red-300 text-red-800 px-5 py-3 text-base mb-4">
-      <strong>Ralat:</strong> <span id="errorMsg"></span>
+      <strong data-en="Error:">Ralat:</strong> <span id="errorMsg"></span>
       <!-- The server's own wording: always shown for an unrecognised error, otherwise only in Butiran teknikal. -->
       <p id="errorDetail" class="hidden mt-1 text-xs text-red-800 font-mono break-words"></p>
     </div>
 
     <!-- ── Pipeline Execution Log ─────────────────────────────── -->
     <div id="pipelineLog" class="hidden box mb-4">
-      <h2 class="box-title">Kemajuan proses</h2>
+      <h2 class="box-title" data-en="Progress">Kemajuan proses</h2>
 
       <!-- Shown while the upload waits for its turn (runs are processed one at a time). -->
       <div id="queueNotice" role="status" aria-live="polite"
@@ -210,7 +212,7 @@
           <div class="agent-icon w-5 h-5 flex-shrink-0 flex items-center justify-center">
             <div class="w-4 h-4 rounded-full border-2 border-slate-300"></div>
           </div>
-          <span class="text-base text-slate-800 flex-1">Menyediakan imej halaman</span>
+          <span class="text-base text-slate-800 flex-1" data-en="Preparing page images">Menyediakan imej halaman</span>
           <span class="tech-only text-xs text-slate-500 hidden sm:block" id="render-tag">PDF → page images</span>
           <span class="tech-only agent-duration text-xs font-mono text-slate-500 w-12 text-right"></span>
         </div>
@@ -219,7 +221,7 @@
           <div class="agent-icon w-5 h-5 flex-shrink-0 flex items-center justify-center">
             <div class="w-4 h-4 rounded-full border-2 border-slate-300"></div>
           </div>
-          <span class="text-base text-slate-800 flex-1">Membaca tulisan Jawi (OCR)</span>
+          <span class="text-base text-slate-800 flex-1" data-en="Reading the Jawi script (OCR)">Membaca tulisan Jawi (OCR)</span>
           <span class="tech-only text-xs text-slate-500 hidden sm:block" id="ocr-tag">Line detection + TrOCR</span>
           <span class="tech-only agent-duration text-xs font-mono text-slate-500 w-12 text-right"></span>
         </div>
@@ -242,7 +244,7 @@
           <div class="agent-icon w-5 h-5 flex-shrink-0 flex items-center justify-center">
             <div class="w-4 h-4 rounded-full border-2 border-slate-300"></div>
           </div>
-          <span class="text-base text-slate-800 flex-1">Menukar Jawi kepada Rumi</span>
+          <span class="text-base text-slate-800 flex-1" data-en="Converting Jawi to Rumi">Menukar Jawi kepada Rumi</span>
           <span class="tech-only text-xs text-slate-500 hidden sm:block">Romanisation Agent: Jawi → Classical Rumi</span>
           <span class="tech-only agent-duration text-xs font-mono text-slate-500 w-12 text-right"></span>
         </div>
@@ -262,7 +264,7 @@
           <div class="agent-icon w-5 h-5 flex-shrink-0 flex items-center justify-center">
             <div class="w-4 h-4 rounded-full border-2 border-slate-300"></div>
           </div>
-          <span class="text-base text-slate-800 flex-1">Menterjemah ke Bahasa Melayu moden</span>
+          <span class="text-base text-slate-800 flex-1" data-en="Translating into modern Malay">Menterjemah ke Bahasa Melayu moden</span>
           <span class="tech-only text-xs text-slate-500 hidden sm:block">Translation Agent: Classical → Modern Malay</span>
           <span class="tech-only agent-duration text-xs font-mono text-slate-500 w-12 text-right"></span>
         </div>
@@ -272,7 +274,7 @@
           <div class="agent-icon w-5 h-5 flex-shrink-0 flex items-center justify-center">
             <div class="w-4 h-4 rounded-full border-2 border-slate-300"></div>
           </div>
-          <span class="text-base text-slate-800 flex-1">Meringkaskan</span>
+          <span class="text-base text-slate-800 flex-1" data-en="Summarising">Meringkaskan</span>
           <span class="tech-only text-xs text-slate-500 hidden sm:block" id="summary-tag">Automatic summarisation</span>
           <span class="tech-only agent-duration text-xs font-mono text-slate-500 w-12 text-right"></span>
         </div>
@@ -282,7 +284,7 @@
           <div class="agent-icon w-5 h-5 flex-shrink-0 flex items-center justify-center">
             <div class="w-4 h-4 rounded-full border-2 border-slate-300"></div>
           </div>
-          <span class="text-base text-slate-800 flex-1">Mengenal pasti nama, tempat dan tarikh</span>
+          <span class="text-base text-slate-800 flex-1" data-en="Finding names, places and dates">Mengenal pasti nama, tempat dan tarikh</span>
           <span class="tech-only text-xs text-slate-500 hidden sm:block" id="knowledge-tag">Structured entities &amp; facts</span>
           <span class="tech-only agent-duration text-xs font-mono text-slate-500 w-12 text-right"></span>
         </div>
@@ -303,13 +305,13 @@
       <!-- Review status in plain Malay, for librarians. Built from the gate, the output checks and the run status. -->
       <div id="card-review" aria-live="polite" class="hidden box mt-4">
         <h3 class="box-title flex flex-wrap items-baseline gap-x-2">
-          Status semakan
+          <span data-en="Review status">Status semakan</span>
           <span id="reviewBadge" class="ml-auto text-sm font-bold px-2 py-0.5"></span>
         </h3>
         <ul id="reviewReasons" class="space-y-1.5 text-base text-slate-800"></ul>
         <div id="reviewNames" class="hidden mt-4 bg-sky-50 border border-sky-300 p-3">
-          <p class="text-sm font-medium text-sky-900">Nama untuk disemak dengan imej asal</p>
-          <p class="text-sm text-sky-800 mb-2">Nama ini tidak dijumpai dalam teks Rumi. Mungkin betul, tetapi AI mungkin telah melengkapkan atau mengubahnya.</p>
+          <p class="text-sm font-medium text-sky-900" data-en="Names to check against the original page">Nama untuk disemak dengan imej asal</p>
+          <p class="text-sm text-sky-800 mb-2" data-en="These names are not in the Rumi text. They may be right, but the AI may have completed or changed them.">Nama ini tidak dijumpai dalam teks Rumi. Mungkin betul, tetapi AI mungkin telah melengkapkan atau mengubahnya.</p>
           <div id="reviewNameList" class="flex flex-wrap gap-1"></div>
         </div>
 
@@ -318,41 +320,41 @@
 
         <!-- Librarian review (upload runs, after the run ends). The AI text is never deleted. -->
         <div id="reviewAction" class="no-print hidden mt-4 pt-4 border-t border-slate-100">
-          <p class="text-base font-bold text-slate-900">Semakan pustakawan</p>
-          <p class="text-sm text-slate-500 mb-3">Selepas menyemak teks dengan imej asal, rekodkan keputusan anda. Teks asal AI tidak dipadam dan kekal disimpan.</p>
+          <p class="text-base font-bold text-slate-900" data-en="Librarian review">Semakan pustakawan</p>
+          <p class="text-sm text-slate-500 mb-3" data-en="After checking the text against the original page, record your decision. The original AI text is never deleted.">Selepas menyemak teks dengan imej asal, rekodkan keputusan anda. Teks asal AI tidak dipadam dan kekal disimpan.</p>
           <div class="grid sm:grid-cols-2 gap-3 mb-3">
-            <label class="text-sm text-slate-600">Nama penyemak
+            <label class="text-sm text-slate-600"><span data-en="Reviewer name">Nama penyemak</span>
               <input id="reviewerName" type="text" maxlength="100" autocomplete="name"
                 class="mt-1 w-full border border-slate-500 px-3 py-1.5 text-sm" />
             </label>
-            <label class="text-sm text-slate-600">Catatan (pilihan)
+            <label class="text-sm text-slate-600"><span data-en="Note (optional)">Catatan (pilihan)</span>
               <input id="reviewNote" type="text" maxlength="2000"
                 class="mt-1 w-full border border-slate-500 px-3 py-1.5 text-sm" />
             </label>
           </div>
           <div id="reviewEdit" class="hidden space-y-3 mb-3">
-            <p class="text-sm text-slate-500">Betulkan teks di bawah. Hanya bahagian yang diubah disimpan sebagai pembetulan.</p>
-            <label class="block text-sm text-slate-600">Teks Rumi
+            <p class="text-sm text-slate-500" data-en="Correct the text below. Only the parts you change are saved as corrections.">Betulkan teks di bawah. Hanya bahagian yang diubah disimpan sebagai pembetulan.</p>
+            <label class="block text-sm text-slate-600"><span data-en="Rumi text">Teks Rumi</span>
               <textarea id="editRomanisation" rows="6" class="mt-1 w-full border border-slate-500 px-3 py-2 text-sm"></textarea>
             </label>
-            <label class="block text-sm text-slate-600">Terjemahan
+            <label class="block text-sm text-slate-600"><span data-en="Translation">Terjemahan</span>
               <textarea id="editTranslation" rows="6" class="mt-1 w-full border border-slate-500 px-3 py-2 text-sm"></textarea>
             </label>
-            <label class="block text-sm text-slate-600">Ringkasan
+            <label class="block text-sm text-slate-600"><span data-en="Summary">Ringkasan</span>
               <textarea id="editSummary" rows="4" class="mt-1 w-full border border-slate-500 px-3 py-2 text-sm"></textarea>
             </label>
           </div>
           <div class="flex flex-wrap gap-2">
             <button id="btnApprove" type="button" onclick="submitReview('approved')"
-              class="review-btn btn">Sahkan hasil</button>
+              class="review-btn btn" data-en="Approve result">Sahkan hasil</button>
             <button id="btnCorrect" type="button" onclick="openCorrection()"
-              class="review-btn btn-plain">Betulkan teks</button>
+              class="review-btn btn-plain" data-en="Correct text">Betulkan teks</button>
             <button id="btnSaveCorrection" type="button" onclick="submitReview('corrected')"
-              class="review-btn hidden btn">Simpan pembetulan</button>
+              class="review-btn hidden btn" data-en="Save correction">Simpan pembetulan</button>
             <button id="btnCancelCorrection" type="button" onclick="closeCorrection()"
-              class="review-btn hidden btn-plain">Batal</button>
+              class="review-btn hidden btn-plain" data-en="Cancel">Batal</button>
             <button id="btnReject" type="button" onclick="submitReview('rejected')"
-              class="review-btn btn-plain btn-danger">Tolak hasil</button>
+              class="review-btn btn-plain btn-danger" data-en="Reject result">Tolak hasil</button>
           </div>
           <p id="reviewError" class="hidden text-sm text-red-700 mt-2"></p>
         </div>
@@ -363,15 +365,15 @@
       <!-- Original page scan (upload runs only): the rendered page the OCR read, for checking names, places and dates. -->
       <div id="card-scan" class="hidden box">
         <h3 class="box-title flex flex-wrap items-baseline gap-x-2">
-          Imej halaman asal
+          <span data-en="Original page image">Imej halaman asal</span>
           <span class="tech-only text-xs text-slate-500 font-normal normal-case ml-1">Rendered page image (GET /api/runs/{run_id}/pages/{n})</span>
         </h3>
-        <p class="text-sm text-slate-500 mb-3">Imbasan yang dimuat naik, seperti yang dibaca oleh sistem. Gunakan imej ini untuk menyemak nama, tempat dan tarikh dalam teks di bawah. Klik imej untuk membukanya dalam saiz penuh di tab baharu.</p>
-        <div id="scanPages" class="hidden flex flex-wrap gap-1.5 mb-3" role="tablist" aria-label="Halaman imbasan"></div>
-        <a id="scanLink" href="#" target="_blank" rel="noopener" class="block bg-slate-100 border border-slate-300 p-2 text-center" title="Buka dalam saiz penuh di tab baharu">
+        <p class="text-sm text-slate-500 mb-3" data-en="The uploaded scan, as the system read it. Use it to check names, places and dates in the text below. Click the image to open it full size in a new tab.">Imbasan yang dimuat naik, seperti yang dibaca oleh sistem. Gunakan imej ini untuk menyemak nama, tempat dan tarikh dalam teks di bawah. Klik imej untuk membukanya dalam saiz penuh di tab baharu.</p>
+        <div id="scanPages" class="hidden flex flex-wrap gap-1.5 mb-3" role="tablist" aria-label="Halaman imbasan" data-en-aria-label="Scan pages"></div>
+        <a id="scanLink" href="#" target="_blank" rel="noopener" class="block bg-slate-100 border border-slate-300 p-2 text-center" title="Buka dalam saiz penuh di tab baharu" data-en-title="Open full size in a new tab">
           <img id="scanImage" alt="" class="mx-auto max-w-full object-contain" style="max-height: 75vh;" />
         </a>
-        <p id="scanError" class="hidden text-sm text-red-700 mt-2">Imej halaman tidak dapat dipaparkan. Fail asal masih disimpan oleh sistem.</p>
+        <p id="scanError" class="hidden text-sm text-red-700 mt-2" data-en="The page image cannot be shown. The original file is still kept by the system.">Imej halaman tidak dapat dipaparkan. Fail asal masih disimpan oleh sistem.</p>
       </div>
 
       <div id="line-scan" class="hidden stage-line"></div>
@@ -379,10 +381,10 @@
       <!-- OCR output (upload runs only). The saved OCR text is never changed by later stages. -->
       <div id="card-ocr" class="hidden box">
         <h3 class="box-title flex flex-wrap items-baseline gap-x-2">
-          Teks Jawi daripada imbasan
+          <span data-en="Jawi text from the scan">Teks Jawi daripada imbasan</span>
           <span class="tech-only text-xs text-slate-500 font-normal normal-case ml-1">OCR output: scanned page → Jawi text</span>
         </h3>
-        <p class="reader-only text-sm text-slate-500 mb-3">Teks asal yang dibaca oleh sistem. Peringkat seterusnya tidak mengubah teks ini. Nama orang dan tempat paling kerap tersilap baca, jadi bandingkan dengan imej asal.</p>
+        <p class="reader-only text-sm text-slate-500 mb-3" data-en="The original text the system read. Later steps never change it. Names of people and places are misread most often, so compare them with the original page.">Teks asal yang dibaca oleh sistem. Peringkat seterusnya tidak mengubah teks ini. Nama orang dan tempat paling kerap tersilap baca, jadi bandingkan dengan imej asal.</p>
         <p id="ocrMeta" class="tech-only text-xs text-slate-500 mb-3"></p>
         <!-- Shown in both views: the reported OCR results do not apply to text from other weights. -->
         <p id="ocrModelWarning" class="hidden text-sm font-semibold text-red-700 bg-red-50 border border-red-300 px-3 py-2 mb-3"></p>
@@ -395,10 +397,10 @@
       <!-- Romanisation -->
       <div id="card-romanisation" class="hidden box">
         <h3 class="box-title flex flex-wrap items-baseline gap-x-2">
-          Teks Rumi (ejaan asal)
+          <span data-en="Rumi text (original spelling)">Teks Rumi (ejaan asal)</span>
           <span class="tech-only text-xs text-slate-500 font-normal normal-case ml-1">Romanisation, Method B: Jawi → Rumi (Classical Malay)</span>
         </h3>
-        <p class="text-sm text-slate-500 mb-3">Huruf Jawi ditukar kepada huruf Rumi tanpa AI bahasa. Perkataan dan ejaan tahun 1950-an dikekalkan. Perkataan <span class="unknown-word">berwarna</span> tidak dijumpai dalam kamus dan dibiarkan dalam tulisan Jawi supaya tuan/puan boleh membacanya sendiri.</p>
+        <p class="text-sm text-slate-500 mb-3"><span data-en="Jawi letters are changed into Rumi letters without an AI language model. The words and spelling of the 1950s are kept.">Huruf Jawi ditukar kepada huruf Rumi tanpa AI bahasa. Perkataan dan ejaan tahun 1950-an dikekalkan.</span> <span data-en="Words">Perkataan</span> <span class="unknown-word" data-en="highlighted">berwarna</span> <span data-en="are not in the dictionary and are left in Jawi so you can read them yourself.">tidak dijumpai dalam kamus dan dibiarkan dalam tulisan Jawi supaya tuan/puan boleh membacanya sendiri.</span></p>
         <pre id="romanizedText" class="text-slate-700 text-base leading-relaxed whitespace-pre-wrap reading-panel font-sans"></pre>
       </div>
 
@@ -407,10 +409,10 @@
       <!-- Translation -->
       <div id="card-translation" class="hidden box">
         <h3 class="box-title flex flex-wrap items-baseline gap-x-2">
-          Terjemahan Bahasa Melayu moden
+          <span data-en="Modern Malay translation">Terjemahan Bahasa Melayu moden</span>
           <span class="tech-only text-xs text-slate-500 font-normal normal-case ml-1">Translation Agent: Classical → Modern Malay (LLM)</span>
         </h3>
-        <p class="note-ai text-sm mb-3"><strong>Nota:</strong> Terjemahan bantuan AI. Semak dengan teks Rumi dan imej asal sebelum dipetik: AI kadangkala mengubah nama atau mengisi perkataan yang tidak jelas.</p>
+        <p class="note-ai text-sm mb-3"><strong data-en="Note:">Nota:</strong> <span data-en="AI-assisted translation. Check it against the Rumi text and the original page before quoting: the AI sometimes changes names or fills in unclear words.">Terjemahan bantuan AI. Semak dengan teks Rumi dan imej asal sebelum dipetik: AI kadangkala mengubah nama atau mengisi perkataan yang tidak jelas.</span></p>
         <pre id="translationText" class="text-slate-700 text-base leading-relaxed whitespace-pre-wrap reading-panel font-sans"></pre>
       </div>
 
@@ -419,10 +421,10 @@
       <!-- Summary -->
       <div id="card-summary" class="hidden box">
         <h3 class="box-title flex flex-wrap items-baseline gap-x-2">
-          Ringkasan
+          <span data-en="Summary">Ringkasan</span>
           <span class="tech-only text-xs text-slate-500 font-normal normal-case ml-1">Summary Agent (LLM)</span>
         </h3>
-        <p class="note-ai text-sm mb-3"><strong>Nota:</strong> Ringkasan bantuan AI, dibuat daripada terjemahan di atas.</p>
+        <p class="note-ai text-sm mb-3"><strong data-en="Note:">Nota:</strong> <span data-en="AI-assisted summary, made from the translation above.">Ringkasan bantuan AI, dibuat daripada terjemahan di atas.</span></p>
         <p id="summaryText" class="text-slate-700 text-base leading-relaxed whitespace-pre-wrap reading-panel"></p>
       </div>
 
@@ -431,7 +433,7 @@
       <!-- Knowledge Extraction -->
       <div id="card-knowledge" class="hidden box">
         <h3 class="box-title flex flex-wrap items-baseline gap-x-2">
-          Maklumat penting
+          <span data-en="Key information">Maklumat penting</span>
           <span class="tech-only text-xs text-slate-500 font-normal normal-case ml-1">Knowledge Extraction (LLM): structured entities &amp; facts</span>
         </h3>
         <table class="w-full text-base border border-slate-300"><tbody id="knowledgeGrid"></tbody></table>
@@ -440,16 +442,16 @@
       <!-- Save the result: Word / text download (upload runs) and print or save as PDF (any run). -->
       <div id="card-export" class="no-print hidden box mt-4">
         <h3 class="box-title flex flex-wrap items-baseline gap-x-2">
-          Simpan hasil
+          <span data-en="Save the result">Simpan hasil</span>
           <span class="tech-only text-xs text-slate-500 font-normal normal-case ml-1">GET /api/runs/{run_id}/export?format=docx|txt</span>
         </h3>
-        <p class="text-sm text-slate-500 mb-3">Fail mengandungi teks Jawi, Rumi, terjemahan, ringkasan dan maklumat penting, bersama status semakan dan amaran bantuan AI.</p>
+        <p class="text-sm text-slate-500 mb-3" data-en="The file has the Jawi text, Rumi, translation, summary and key information, with the review status and the AI-assistance notes.">Fail mengandungi teks Jawi, Rumi, terjemahan, ringkasan dan maklumat penting, bersama status semakan dan amaran bantuan AI.</p>
         <div class="flex flex-wrap gap-2">
-          <a id="exportDocx" href="#" class="upload-export btn">Muat turun Word (.docx)</a>
-          <a id="exportTxt" href="#" class="upload-export btn-plain">Muat turun teks (.txt)</a>
-          <button type="button" onclick="window.print()" class="btn-plain">Cetak / Simpan PDF</button>
+          <a id="exportDocx" href="#" class="upload-export btn" data-en="Download Word (.docx)">Muat turun Word (.docx)</a>
+          <a id="exportTxt" href="#" class="upload-export btn-plain" data-en="Download text (.txt)">Muat turun teks (.txt)</a>
+          <button type="button" onclick="window.print()" class="btn-plain" data-en="Print / Save as PDF">Cetak / Simpan PDF</button>
         </div>
-        <p id="exportTextNote" class="hidden text-sm text-slate-500 mt-3">Muat turun Word dan teks hanya untuk dokumen yang dimuat naik. Untuk teks yang ditampal, gunakan "Cetak / Simpan PDF".</p>
+        <p id="exportTextNote" class="hidden text-sm text-slate-500 mt-3" data-en="Word and text downloads are for uploaded documents only. For pasted text, use &quot;Print / Save as PDF&quot;.">Muat turun Word dan teks hanya untuk dokumen yang dimuat naik. Untuk teks yang ditampal, gunakan "Cetak / Simpan PDF".</p>
       </div>
 
       <!-- Output checks (flags only; they never stop the pipeline) -->
@@ -477,21 +479,26 @@
 
   </main>
 
-  <footer class="site-footer max-w-5xl mx-auto px-4 py-4 mt-4 text-sm text-slate-700">
-    Multi-Agent Framework for Classical Malay · Projek Tahun Akhir · Terjemahan, ringkasan dan maklumat penting dijana dengan bantuan AI (OpenRouter)
+  <footer class="site-footer max-w-5xl mx-auto px-4 py-4 mt-4 text-sm text-slate-700 flex flex-wrap gap-x-4 gap-y-1">
+    <span>&copy; 2026 <span data-en="Majalah Qalam Reader">Pembaca Majalah Qalam</span> &middot; Multi-Agent Framework for Classical Malay</span>
+    <span data-en="Translations, summaries and key information are AI-assisted.">Terjemahan, ringkasan dan maklumat penting dijana dengan bantuan AI.</span>
   </footer>
 
+  <script src="/assets/i18n.js"></script>
   <script src="/assets/safe_markdown.js"></script>
   <script src="/assets/error_messages.js"></script>
   <script>
+    // Bahasa Melayu / English: L('Malay', 'English') picks the text for the chosen language (frontend/i18n.js).
+    const L = (ms, en) => I18n.L(ms, en);
+
     // ── Knowledge card config ─────────────────────────────────────
     const KW = {
-      people:        'Tokoh',
-      places:        'Tempat',
-      dates:         'Tarikh',
-      organizations: 'Organisasi',
-      themes:        'Tema',
-      key_claims:    'Perkara utama',
+      people:        ['Tokoh', 'People'],
+      places:        ['Tempat', 'Places'],
+      dates:         ['Tarikh', 'Dates'],
+      organizations: ['Organisasi', 'Organisations'],
+      themes:        ['Tema', 'Themes'],
+      key_claims:    ['Perkara utama', 'Main points'],
     };
 
     // SVG snippets
@@ -503,6 +510,14 @@
     const ICON_WARN     = `<svg class="w-4 h-4 text-amber-700" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/></svg>`;
 
     // ── Agent step status ─────────────────────────────────────────
+    let gatePassed = null;  // null until the agreement gate has answered
+    function showGateSentence() {
+      document.getElementById('quality-gate-plain').textContent = gatePassed === null
+        ? L('Membandingkan dua kaedah romanisasi…', 'Comparing two romanisation methods…')
+        : gatePassed ? L('Dua kaedah romanisasi sepadan', 'The two romanisation methods agree')
+        : L('Dua kaedah romanisasi tidak sepadan sepenuhnya: perlu disemak', 'The two romanisation methods do not fully agree: needs checking');
+    }
+
     function setAgentStatus(agentId, status, duration) {
       const row = document.getElementById(`step-${agentId}`);
       if (!row) return;
@@ -569,9 +584,8 @@
         label = `Method A/B agreement ${pct}% (at least ${Math.round(event.threshold * 100)}% required${cov}): ${passed ? 'passed' : 'flagged for human review'}`;
       }
       document.getElementById('quality-gate-label').textContent = label;
-      document.getElementById('quality-gate-plain').textContent = passed
-        ? 'Dua kaedah romanisasi sepadan'
-        : 'Dua kaedah romanisasi tidak sepadan sepenuhnya: perlu disemak';
+      gatePassed = passed;
+      showGateSentence();
       review.gate = event.status;
       renderReview();
     }
@@ -630,7 +644,7 @@
           document.getElementById('metaRunWrap').classList.remove('hidden');
         }
         if (event.error) {
-          showError(event.error, 'Proses gagal. ');
+          showError(event.error, msg('Proses gagal. ', 'Processing failed. '));
           markRunningAsError();
         }
         review.done = true;
@@ -694,7 +708,7 @@
       document.getElementById('scanError').classList.add('hidden');
       img.classList.remove('hidden');
       img.src = url;
-      img.alt = `Imej halaman ${page} daripada ${total} dalam imbasan asal`;
+      img.alt = L(`Imej halaman ${page} daripada ${total} dalam imbasan asal`, `Original scan, page ${page} of ${total}`);
       document.getElementById('scanLink').href = url;
       document.querySelectorAll('#scanPages button').forEach(button => {
         const active = Number(button.dataset.page) === page;
@@ -716,7 +730,7 @@
         button.type = 'button';
         button.setAttribute('role', 'tab');
         button.dataset.page = String(page);
-        button.textContent = `Halaman ${page}`;
+        button.textContent = `${L('Halaman', 'Page')} ${page}`;
         button.onclick = () => showScanPage(page, total);
         tabs.appendChild(button);
       }
@@ -759,7 +773,8 @@
       const unevaluated = model && model.evaluated === false;
       warn.classList.toggle('hidden', !unevaluated);
       warn.textContent = unevaluated
-        ? 'Amaran: teks Jawi ini tidak dibaca oleh model OCR yang telah dinilai, jadi ketepatan yang dilaporkan tidak terpakai. ' +
+        ? L('Amaran: teks Jawi ini tidak dibaca oleh model OCR yang telah dinilai, jadi ketepatan yang dilaporkan tidak terpakai. ',
+            'Warning: this Jawi text was not read by the evaluated OCR models, so the reported accuracy does not apply. ') +
           `(${(model.mismatches || []).join('; ')})`
         : '';
       document.getElementById('ocr-tag').textContent = `${lines} line(s)`;
@@ -793,10 +808,13 @@
     }
 
     // ── Earlier uploads ───────────────────────────────────────────
-    const STATUS_MS = { completed: 'Selesai', needs_review: 'Perlu disemak', failed: 'Gagal', running: 'Sedang diproses', pending: 'Menunggu' };
+    const STATUS_TEXT = {
+      completed: ['Selesai', 'Done'], needs_review: ['Perlu disemak', 'Needs review'], failed: ['Gagal', 'Failed'],
+      running: ['Sedang diproses', 'Processing'], pending: ['Menunggu', 'Waiting'],
+    };
     const STATUS_COLOURS = { completed: 'bg-green-100 text-green-800', needs_review: 'bg-amber-100 text-amber-800', failed: 'bg-red-100 text-red-800' };
 
-    const HISTORY_EMPTY = 'Belum ada dokumen yang dimuat naik.';
+    const historyEmptyText = () => L('Belum ada dokumen yang dimuat naik.', 'No documents uploaded yet.');
     async function loadHistory() {
       let runs = [];
       const empty = document.getElementById('historyEmpty');
@@ -806,11 +824,12 @@
         runs = (await res.json()).runs || [];
       } catch (_) {
         // Keep any list already shown; say so instead of failing silently.
-        empty.textContent = 'Senarai dokumen tidak dapat dimuatkan sekarang (sambungan atau pelayan). Tekan "Muat semula" sebentar lagi.';
+        empty.textContent = L('Senarai dokumen tidak dapat dimuatkan sekarang (sambungan atau pelayan). Tekan "Muat semula" sebentar lagi.',
+                              'The document list cannot be loaded now (connection or server). Press "Refresh" in a moment.');
         empty.classList.remove('hidden');
         return;
       }
-      empty.textContent = HISTORY_EMPTY;
+      empty.textContent = historyEmptyText();
       const rows = document.getElementById('historyRows');
       rows.innerHTML = '';
       runs.forEach(run => {
@@ -824,19 +843,19 @@
           return td;
         };
         cell(run.created_at ? formatTime(run.created_at) : '-', 'text-slate-500 whitespace-nowrap');
-        cell(run.file_name || '(tanpa nama)', 'text-slate-700 break-all');
+        cell(run.file_name || L('(tanpa nama)', '(no name)'), 'text-slate-700 break-all');
         const status = cell('', '');
         const chip = document.createElement('span');
         chip.className = `text-xs font-semibold px-1.5 py-0.5 border border-current ${STATUS_COLOURS[run.status] || 'bg-slate-100 text-slate-600'}`;
-        chip.textContent = STATUS_MS[run.status] || run.status || '-';
+        chip.textContent = STATUS_TEXT[run.status] ? L(...STATUS_TEXT[run.status]) : (run.status || '-');
         status.appendChild(chip);
-        cell(run.review ? `${REVIEW_VERBS[run.review.decision] || run.review.decision} oleh ${run.review.reviewer}` : 'Belum disemak',
+        cell(run.review ? reviewedBy(run.review.decision, run.review.reviewer) : L('Belum disemak', 'Not reviewed'),
              run.review ? 'text-slate-700' : 'text-slate-500');
         const action = cell('', 'text-right');
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'link-btn text-sm';
-        button.textContent = 'Buka';
+        button.textContent = L('Buka', 'Open');
         button.onclick = () => openRun(run.run_id);
         action.appendChild(button);
         rows.appendChild(tr);
@@ -865,7 +884,7 @@
       } catch (err) {
         showQueue(null);
         showError(isRetryable(err) ? 'The connection closed before the run finished.' : err.message,
-                  isRetryable(err) ? '' : 'Dokumen tidak dapat dibuka. ');
+                  isRetryable(err) ? '' : msg('Dokumen tidak dapat dibuka. ', 'The document could not be opened. '));
       } finally {
         endRun();
       }
@@ -899,7 +918,8 @@
       showReconnecting(0);
       review = newReview();
       document.getElementById('card-review').classList.add('hidden');
-      document.getElementById('quality-gate-plain').textContent = 'Membandingkan dua kaedah romanisasi…';
+      gatePassed = null;
+      showGateSentence();
       ['render', 'ocr', 'romanisation', 'translation', 'summary', 'knowledge'].forEach(id => {
         setAgentStatus(id, 'waiting');
         document.getElementById(`step-${id}`).removeAttribute('title');
@@ -980,23 +1000,31 @@
 
     // ── Queue and connection notices ──────────────────────────────
     // queue: { position, ahead, estimated_wait_seconds } from the server, or null once the run has started.
+    let lastQueue = null, lastAttempt = 0;
     function showQueue(queue) {
+      lastQueue = queue;
       const box = document.getElementById('queueNotice');
       if (!queue) { box.classList.add('hidden'); return; }
       const minutes = Math.max(1, Math.round((queue.estimated_wait_seconds || 0) / 60));
       box.textContent = queue.ahead > 0
-        ? `Dokumen anda dalam giliran: ${queue.ahead} dokumen lain sedang diproses atau menunggu sebelum anda ` +
-          `(anggaran ${minutes} minit). Dokumen diproses satu demi satu. Anda boleh biarkan halaman ini terbuka, ` +
-          `atau tutup dan buka semula kemudian; dokumen anda tetap diproses.`
-        : 'Dokumen anda akan diproses sebentar lagi.';
+        ? L(`Dokumen anda dalam giliran: ${queue.ahead} dokumen lain sedang diproses atau menunggu sebelum anda ` +
+            `(anggaran ${minutes} minit). Dokumen diproses satu demi satu. Anda boleh biarkan halaman ini terbuka, ` +
+            `atau tutup dan buka semula kemudian; dokumen anda tetap diproses.`,
+            `Your document is in the queue: ${queue.ahead} other document(s) are being processed or waiting ahead of yours ` +
+            `(about ${minutes} min). Documents are processed one at a time. You can leave this page open, ` +
+            `or close it and come back later; your document is still processed.`)
+        : L('Dokumen anda akan diproses sebentar lagi.', 'Your document will be processed shortly.');
       box.classList.remove('hidden');
     }
 
     function showReconnecting(attempt) {
+      lastAttempt = attempt;
       const box = document.getElementById('connNotice');
       if (!attempt) { box.classList.add('hidden'); return; }
-      box.textContent = `Sambungan terputus. Menyambung semula (cubaan ${attempt})… ` +
-        'Dokumen anda masih diproses di pelayan, jadi jangan muat naik semula.';
+      box.textContent = L(`Sambungan terputus. Menyambung semula (cubaan ${attempt})… ` +
+        'Dokumen anda masih diproses di pelayan, jadi jangan muat naik semula.',
+        `Connection lost. Reconnecting (attempt ${attempt})… ` +
+        'Your document is still being processed, so do not upload it again.');
       box.classList.remove('hidden');
     }
 
@@ -1052,7 +1080,7 @@
       const res = await fetch(url, options);
       if (res.status === 401 && accessGate !== false) {
         window.location.href = '/login';
-        throw new Error('Sila log masuk semula.');
+        throw new Error('Sila log masuk semula. (Please log in again.)');
       }
       return res;
     }
@@ -1150,7 +1178,7 @@
     async function runUpload() {
       const file  = selectedFile();
       const model = document.getElementById('modelSelect').value;
-      if (!file) { showError('Pilih fail PDF, PNG atau JPEG dahulu.'); return; }
+      if (!file) { showError(msg('Pilih fail PDF, PNG atau JPEG dahulu.', 'Choose a PDF, PNG or JPEG file first.')); return; }
 
       startRun();
       document.getElementById('orchestrator-label').textContent = 'Waiting for OCR…';
@@ -1190,10 +1218,11 @@
     async function runText() {
       const jawi  = document.getElementById('jawiInput').value.trim();
       const model = document.getElementById('modelSelect').value;
-      if (!jawi) { showError('Sila masukkan teks Jawi dahulu.'); return; }
-      if (!liveEvents) { showError('Mod tampal teks tidak tersedia dalam sesi ini. Sila muat naik imbasan.'); return; }
+      if (!jawi) { showError(msg('Sila masukkan teks Jawi dahulu.', 'Please enter some Jawi text first.')); return; }
+      if (!liveEvents) { showError(msg('Mod tampal teks tidak tersedia. Sila muat naik imbasan.', 'Pasting text is not available. Please upload a scan.')); return; }
       if (maxTextChars && jawi.length > maxTextChars) {
-        showError(`Teks terlalu panjang (${jawi.length} aksara). Had maksimum ialah ${maxTextChars}.`);
+        showError(msg(`Teks terlalu panjang (${jawi.length} aksara). Had maksimum ialah ${maxTextChars}.`,
+                      `The text is too long (${jawi.length} characters). The limit is ${maxTextChars}.`));
         return;
       }
 
@@ -1214,10 +1243,13 @@
     }
 
     // ── Knowledge grid ────────────────────────────────────────────
+    let lastKnowledge = null;
     function renderKnowledge(knowledge) {
       const grid = document.getElementById('knowledgeGrid');
       grid.innerHTML = '';
-      for (const [key, label] of Object.entries(KW)) {
+      lastKnowledge = knowledge;
+      for (const [key, [labelMs, labelEn]] of Object.entries(KW)) {
+        const label = L(labelMs, labelEn);
         const items = knowledge[key] || [];
         const row = document.createElement('tr');
         row.className = 'border-b border-slate-300 align-top';
@@ -1229,7 +1261,7 @@
         cell.className = 'px-3 py-2';
         if (items.length === 0) {
           cell.className += ' text-slate-600 italic';
-          cell.textContent = 'Tiada';
+          cell.textContent = L('Tiada', 'None');
         } else {
           const list = document.createElement('ul');
           list.className = 'list-disc pl-5';
@@ -1317,7 +1349,7 @@
     function setView(tech) {
       document.body.classList.toggle('view-tech', tech);
       document.body.classList.toggle('view-reader', !tech);
-      document.getElementById('techToggle').checked = tech;
+      document.getElementById('techToggle').setAttribute('aria-pressed', String(tech));
       try { localStorage.setItem('qalam-view', tech ? 'tech' : 'reader'); } catch (_) {}
     }
 
@@ -1326,6 +1358,11 @@
       render: 'Menyediakan imej halaman', ocr: 'Membaca tulisan Jawi',
       romanisation: 'Menukar Jawi kepada Rumi', translation: 'Terjemahan',
       summary: 'Ringkasan', knowledge: 'Maklumat penting',
+    };
+    const STAGE_NAMES_EN = {
+      render: 'Preparing page images', ocr: 'Reading the Jawi script',
+      romanisation: 'Converting Jawi to Rumi', translation: 'Translation',
+      summary: 'Summary', knowledge: 'Key information',
     };
     // One plain Malay sentence per flag code of output_checks.py.
     const FLAG_TEXT_MS = {
@@ -1344,6 +1381,23 @@
         ungrounded_numbers: flag => `Ringkasan menyebut nombor yang tiada dalam terjemahan: ${(flag.items || []).join(', ')}.`,
       },
     };
+    // The same sentences in English, for the English view.
+    const FLAG_TEXT_EN = {
+      translation: {
+        empty: () => 'The translation is empty.',
+        language: () => 'The translation may not be in Malay.',
+        length_ratio: () => 'The translation is much shorter or longer than the original. Parts may be missing or added.',
+      },
+      summary: {
+        empty: () => 'The summary is empty.',
+        sentence_count: () => 'The summary is not the set length (3 to 5 sentences).',
+        length_ratio: () => 'The summary is rather long for the text.',
+      },
+      grounding: {
+        ungrounded_names: flag => `The summary names people or places not in the translation: ${(flag.items || []).join(', ')}.`,
+        ungrounded_numbers: flag => `The summary has numbers not in the translation: ${(flag.items || []).join(', ')}.`,
+      },
+    };
 
     function newReview() {
       return { gate: null, checks: null, status: null, incomplete: [], errors: {}, done: false, human: null };
@@ -1351,16 +1405,18 @@
 
     // ── Librarian review: approve, correct or reject (POST /api/runs/{run_id}/reviews) ──
     const REVIEW_BADGES = {
-      approved:  ['Disahkan pustakawan', 'bg-green-100 text-green-800'],
-      corrected: ['Diperbetulkan pustakawan', 'bg-blue-100 text-blue-800'],
-      rejected:  ['Ditolak pustakawan', 'bg-red-100 text-red-800'],
+      approved:  [['Disahkan pustakawan', 'Approved by librarian'], 'bg-green-100 text-green-800'],
+      corrected: [['Diperbetulkan pustakawan', 'Corrected by librarian'], 'bg-blue-100 text-blue-800'],
+      rejected:  [['Ditolak pustakawan', 'Rejected by librarian'], 'bg-red-100 text-red-800'],
     };
-    const REVIEW_VERBS = { approved: 'Disahkan', corrected: 'Diperbetulkan', rejected: 'Ditolak' };
-    const OUTPUT_NAMES_MS = { romanisation: 'teks Rumi', translation: 'terjemahan', summary: 'ringkasan' };
+    const REVIEW_VERBS = { approved: ['Disahkan', 'Approved'], corrected: ['Diperbetulkan', 'Corrected'], rejected: ['Ditolak', 'Rejected'] };
+    const reviewedBy = (decision, reviewer) =>
+      `${REVIEW_VERBS[decision] ? L(...REVIEW_VERBS[decision]) : decision} ${L('oleh', 'by')} ${reviewer}`;
+    const OUTPUT_NAMES = { romanisation: ['teks Rumi', 'Rumi text'], translation: ['terjemahan', 'translation'], summary: ['ringkasan', 'summary'] };
 
     function formatTime(iso) {
       const date = new Date(iso);
-      return isNaN(date) ? iso : date.toLocaleString('ms-MY', { dateStyle: 'medium', timeStyle: 'short' });
+      return isNaN(date) ? iso : date.toLocaleString(I18n.lang === 'en' ? 'en-GB' : 'ms-MY', { dateStyle: 'medium', timeStyle: 'short' });
     }
 
     function renderHumanReview() {
@@ -1371,11 +1427,12 @@
       if (!human) return;
       const colours = { approved: 'bg-green-50 text-green-900', corrected: 'bg-blue-50 text-blue-900', rejected: 'bg-red-50 text-red-900' };
       box.className = `mt-4 border border-slate-300 p-3 text-base ${colours[human.decision] || 'bg-slate-50'}`;
-      const lines = [`${REVIEW_VERBS[human.decision] || human.decision} oleh ${human.reviewer}, ${formatTime(human.created_at)}.`];
-      const fixed = Object.keys(human.corrections || {}).map(key => OUTPUT_NAMES_MS[key] || key);
-      if (fixed.length) lines.push(`Bahagian yang diperbetulkan: ${fixed.join(', ')}. Kad di bawah memaparkan teks yang diperbetulkan; teks asal AI masih disimpan.`);
-      if (human.decision === 'rejected') lines.push('Hasil ini tidak sesuai dipetik.');
-      if (human.note) lines.push(`Catatan: ${human.note}`);
+      const lines = [`${reviewedBy(human.decision, human.reviewer)}, ${formatTime(human.created_at)}.`];
+      const fixed = Object.keys(human.corrections || {}).map(key => (OUTPUT_NAMES[key] ? L(...OUTPUT_NAMES[key]) : key));
+      if (fixed.length) lines.push(L(`Bahagian yang diperbetulkan: ${fixed.join(', ')}. Kad di bawah memaparkan teks yang diperbetulkan; teks asal AI masih disimpan.`,
+        `Corrected parts: ${fixed.join(', ')}. The cards below show the corrected text; the original AI text is still kept.`));
+      if (human.decision === 'rejected') lines.push(L('Hasil ini tidak sesuai dipetik.', 'This result should not be quoted.'));
+      if (human.note) lines.push(`${L('Catatan', 'Note')}: ${human.note}`);
       box.innerHTML = '';
       lines.forEach(text => { const p = document.createElement('p'); p.textContent = text; box.appendChild(p); });
     }
@@ -1403,7 +1460,7 @@
         document.getElementById('editTranslation').value = outputs.translation || '';
         document.getElementById('editSummary').value = outputs.summary || '';
       } catch (err) {
-        setReviewError(`Teks tidak dapat dimuatkan. ${ErrorMessages.toMalay(err.message).text}`);
+        setReviewError(`${L('Teks tidak dapat dimuatkan.', 'The text could not be loaded.')} ${ErrorMessages.translate(err.message, I18n.lang).text}`);
         return;
       }
       document.getElementById('reviewEdit').classList.remove('hidden');
@@ -1420,7 +1477,7 @@
 
     async function submitReview(decision) {
       const reviewer = document.getElementById('reviewerName').value.trim();
-      if (!reviewer) { setReviewError('Sila isi nama penyemak dahulu.'); return; }
+      if (!reviewer) { setReviewError(L('Sila isi nama penyemak dahulu.', 'Please fill in the reviewer name first.')); return; }
       const body = { decision, reviewer, note: document.getElementById('reviewNote').value.trim() };
       if (decision === 'corrected') {
         body.corrections = {
@@ -1447,8 +1504,9 @@
         loadHistory();
       } catch (err) {
         const message = err.message.includes('at least one output')
-          ? 'Tiada perubahan dibuat pada teks. Ubah sekurang-kurangnya satu bahagian, atau pilih "Sahkan hasil".'
-          : `Keputusan tidak dapat disimpan. ${ErrorMessages.toMalay(err.message).text}`;
+          ? L('Tiada perubahan dibuat pada teks. Ubah sekurang-kurangnya satu bahagian, atau pilih "Sahkan hasil".',
+              'No change was made to the text. Change at least one part, or choose "Approve result".')
+          : `${L('Keputusan tidak dapat disimpan.', 'The decision could not be saved.')} ${ErrorMessages.translate(err.message, I18n.lang).text}`;
         setReviewError(message);
       } finally {
         document.querySelectorAll('.review-btn').forEach(button => button.disabled = false);
@@ -1458,28 +1516,32 @@
 
     function reviewReasons() {
       const reasons = [];
-      if (review.gate === 'flagged') reasons.push('Dua kaedah membaca Jawi memberi hasil yang berbeza. Sila semak teks Rumi dengan imej asal.');
-      if (review.gate === 'skipped') reasons.push('Satu kaedah romanisasi gagal. Teks Rumi perlu disemak sepenuhnya.');
+      if (review.gate === 'flagged') reasons.push(L('Dua kaedah membaca Jawi memberi hasil yang berbeza. Sila semak teks Rumi dengan imej asal.',
+        'The two ways of reading the Jawi gave different results. Please check the Rumi text against the original page.'));
+      if (review.gate === 'skipped') reasons.push(L('Satu kaedah romanisasi gagal. Teks Rumi perlu disemak sepenuhnya.',
+        'One romanisation method failed. The Rumi text needs a full check.'));
       // The cause in Malay when it is known (no AI credit, AI unreachable, time limit), so a
       // librarian alone knows whether to try again or tell the administrator. Stages that failed
       // for the same cause share one sentence.
       const byCause = new Map();
       review.incomplete.forEach(stage => {
-        const cause = ErrorMessages.stageCause(review.errors[stage]) || '';
+        const cause = ErrorMessages.stageCause(review.errors[stage], I18n.lang) || '';
         if (!byCause.has(cause)) byCause.set(cause, []);
-        byCause.get(cause).push(`"${STAGE_NAMES_MS[stage] || stage}"`);
+        byCause.get(cause).push(`"${L(STAGE_NAMES_MS[stage], STAGE_NAMES_EN[stage]) || stage}"`);
       });
       byCause.forEach((stages, cause) => {
-        const names = stages.length > 1
-          ? `Peringkat ${stages.slice(0, -1).join(', ')} dan ${stages[stages.length - 1]}`
-          : `Peringkat ${stages[0]}`;
-        reasons.push(`${names} tidak dapat disiapkan` + (cause ? `: ${cause}.` : '.') +
-          ' Hasil peringkat sebelumnya dipaparkan.');
+        const list = stages.length > 1
+          ? `${stages.slice(0, -1).join(', ')} ${L('dan', 'and')} ${stages[stages.length - 1]}`
+          : stages[0];
+        reasons.push(L(`Peringkat ${list} tidak dapat disiapkan`, `The step${stages.length > 1 ? 's' : ''} ${list} could not be finished`) +
+          (cause ? `: ${cause}.` : '.') +
+          L(' Hasil peringkat sebelumnya dipaparkan.', ' The output of the earlier steps is shown.'));
       });
       const checks = review.checks;
-      if (checks && checks.error) reasons.push('Semakan automatik tidak dapat dijalankan. Sila semak hasil secara manual.');
+      if (checks && checks.error) reasons.push(L('Semakan automatik tidak dapat dijalankan. Sila semak hasil secara manual.',
+        'The automatic checks could not run. Please check the result by hand.'));
       if (checks) {
-        Object.entries(FLAG_TEXT_MS).forEach(([stage, texts]) => {
+        Object.entries(I18n.lang === 'en' ? FLAG_TEXT_EN : FLAG_TEXT_MS).forEach(([stage, texts]) => {
           ((checks[stage] || {}).flags || []).forEach(flag => {
             const text = texts[flag.code];
             reasons.push(text ? text(flag) : flag.message);
@@ -1514,19 +1576,21 @@
       if (!reasons.length) {
         const li = document.createElement('li');
         li.className = 'text-slate-600';
-        li.textContent = !review.done ? 'Sedang diproses. Status akan dikemas kini apabila setiap peringkat selesai.'
-          : failed ? 'Proses gagal. Lihat mesej ralat di atas.'
-          : 'Tiada isu dikesan oleh semakan automatik. Nama orang, tempat dan tarikh tetap perlu disemak dengan imej asal sebelum dipetik.';
+        li.textContent = !review.done ? L('Sedang diproses. Status akan dikemas kini apabila setiap peringkat selesai.',
+                                          'Processing. The status updates as each step finishes.')
+          : failed ? L('Proses gagal. Lihat mesej ralat di atas.', 'Processing failed. See the error message above.')
+          : L('Tiada isu dikesan oleh semakan automatik. Nama orang, tempat dan tarikh tetap perlu disemak dengan imej asal sebelum dipetik.',
+              'The automatic checks found no issue. Names, places and dates should still be checked against the original page before quoting.');
         list.appendChild(li);
       }
 
       const badge = document.getElementById('reviewBadge');
-      const [text, colour] = failed ? ['Gagal', 'bg-red-100 text-red-800']
-        : needsReview ? ['Perlu disemak', 'bg-amber-100 text-amber-800']
-        : review.done ? ['Selesai', 'bg-green-100 text-green-800']
-        : ['Sedang diproses', 'bg-slate-100 text-slate-600'];
+      const [text, colour] = failed ? [L('Gagal', 'Failed'), 'bg-red-100 text-red-800']
+        : needsReview ? [L('Perlu disemak', 'Needs review'), 'bg-amber-100 text-amber-800']
+        : review.done ? [L('Selesai', 'Done'), 'bg-green-100 text-green-800']
+        : [L('Sedang diproses', 'Processing'), 'bg-slate-100 text-slate-600'];
       const human = review.human ? REVIEW_BADGES[review.human.decision] : null;
-      badge.textContent = human ? human[0] : text;
+      badge.textContent = human ? L(...human[0]) : text;
       badge.className = `ml-auto text-sm font-bold px-2 py-0.5 border border-current ${human ? human[1] : colour}`;
       renderHumanReview();
 
@@ -1555,7 +1619,7 @@
         target.appendChild(document.createTextNode(text.slice(last, match.index)));
         const word = document.createElement('span');
         word.className = 'unknown-word';
-        word.title = 'Tidak dijumpai dalam kamus. Sila baca dengan imej asal.';
+        word.title = L('Tidak dijumpai dalam kamus. Sila baca dengan imej asal.', 'Not in the dictionary. Please read it from the original page.');
         const jawi = document.createElement('span');
         jawi.className = 'jawi-inline';
         jawi.dir = 'rtl';
@@ -1568,25 +1632,47 @@
     }
 
     // ── UI helpers ────────────────────────────────────────────────
+    let loading = false;
     function setLoading(on) {
+      loading = on;
       document.getElementById('runBtn').disabled = on;
       document.getElementById('iconSpin').classList.toggle('hidden', !on);
-      document.getElementById('btnLabel').textContent = on ? 'Sedang diproses…' : 'Jalankan';
+      document.getElementById('btnLabel').textContent = on ? L('Sedang diproses…', 'Processing…') : L('Jalankan', 'Run');
     }
-    // Show an error in Malay (frontend/error_messages.js). `prefix` is Malay text put before it.
-    function showError(msg, prefix = '') {
-      const raw = String(msg == null ? '' : msg);
-      const { text, known } = ErrorMessages.toMalay(raw);
-      document.getElementById('errorMsg').textContent = prefix + text;
+    // A message the page writes itself, in both languages: showError(msg('Malay', 'English')).
+    const msg = (ms, en) => ({ ms, en });
+    // Show an error in the chosen language (frontend/error_messages.js). `message` is the server's
+    // or browser's wording, or msg(...); `prefix` is a msg(...) put before it.
+    let lastError = null;
+    function showError(message, prefix = '') {
+      lastError = [message, prefix];
+      const own = message && typeof message === 'object';
+      const raw = own ? '' : String(message == null ? '' : message);
+      const { text, known } = own ? { text: L(message.ms, message.en), known: true } : ErrorMessages.translate(raw, I18n.lang);
+      document.getElementById('errorMsg').textContent = (prefix ? L(prefix.ms, prefix.en) : '') + text;
       const detail = document.getElementById('errorDetail');
       const showRaw = raw && raw !== text;
-      detail.textContent = showRaw ? `Butiran: ${raw}` : '';
+      detail.textContent = showRaw ? `${L('Butiran', 'Details')}: ${raw}` : '';
       detail.classList.toggle('hidden', !showRaw);
       // A recognised error keeps the server wording for the technical view only.
       detail.classList.toggle('tech-only', known);
       document.getElementById('errorBox').classList.remove('hidden');
     }
-    function hideError() { document.getElementById('errorBox').classList.add('hidden'); }
+    function hideError() { lastError = null; document.getElementById('errorBox').classList.add('hidden'); }
+
+    // Switching language redraws the text the script wrote; the static text is switched by I18n.apply.
+    I18n.onChange(() => {
+      setLoading(loading);
+      showGateSentence();
+      if (lastError) showError(...lastError);
+      if (lastQueue) showQueue(lastQueue);
+      if (lastAttempt) showReconnecting(lastAttempt);
+      if (lastKnowledge) renderKnowledge(lastKnowledge);
+      if (!document.getElementById('card-review').classList.contains('hidden')) renderReview();
+      const pages = document.querySelectorAll('#scanPages button');
+      pages.forEach(button => { button.textContent = `${L('Halaman', 'Page')} ${button.dataset.page}`; });
+      loadHistory();
+    });
 
     // ── Model list and limits (from the server) ───────────────────
     let maxTextChars = null;
@@ -1605,7 +1691,6 @@
         document.getElementById('tab-text').classList.toggle('hidden', !liveEvents);
         // With one input mode left, the tab row is only noise: hide it and keep the note below.
         document.getElementById('modeTabs').classList.toggle('hidden', !liveEvents);
-        document.getElementById('textModeOff').classList.toggle('hidden', liveEvents);
         if (!liveEvents) setMode('upload');
 
         const select = document.getElementById('modelSelect');
@@ -1631,9 +1716,6 @@
         const { participant } = await res.json();
         const name = document.getElementById('reviewerName');
         if (participant) name.value = participant;
-        const line = document.getElementById('sessionLine');
-        line.textContent = participant ? `Log masuk sebagai peserta ${participant}` : '';
-        line.classList.toggle('hidden', !participant);
       } catch (_) { /* no code: the librarian types a name */ }
     }
 
@@ -1642,6 +1724,10 @@
     loadSession();
     loadHistory();
     setMode('upload');
+    I18n.apply();
+    const setTitle = () => { document.title = L('Pembaca Majalah Qalam', 'Majalah Qalam Reader'); };
+    setTitle();
+    I18n.onChange(setTitle);
     let savedView = null;
     try { savedView = localStorage.getItem('qalam-view'); } catch (_) {}
     setView(savedView === 'tech');

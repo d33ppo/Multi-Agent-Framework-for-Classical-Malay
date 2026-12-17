@@ -4,21 +4,28 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="robots" content="noindex, nofollow" />
-  <title>Log masuk: Classical Malay Pipeline</title>
-  <!-- Self-contained on purpose: no CDN, so the page loads before anyone has logged in. -->
+  <title>Log masuk: Pembaca Majalah Qalam</title>
+  <!-- Self-contained on purpose: before login the gate serves only this page, /assets/i18n.js and the logo. -->
   <style>
-    /* Same plain look as the main page: white page, navy bar, square bordered box, system fonts. */
     * { box-sizing: border-box; }
     body {
       margin: 0; background: #fff; color: #1a1a1a;
       font-family: Arial, Helvetica, 'Liberation Sans', sans-serif; font-size: 16px; line-height: 1.5;
     }
     .wrap { max-width: 64rem; margin: 0 auto; padding: 0 1rem; }
-    .banner { padding-top: 1.25rem; padding-bottom: 1rem; border-bottom: 1px solid #cbd5e1; }
-    .banner .kicker { margin: 0; font-size: 0.875rem; color: #475569; text-transform: uppercase; letter-spacing: 0.025em; }
-    .banner h1 { margin: 0; font-size: 1.75rem; line-height: 1.2; }
+    .banner { padding-top: 1rem; padding-bottom: 1rem; border-bottom: 1px solid #cbd5e1; }
+    .banner img { height: 4rem; width: auto; display: block; margin-bottom: 0.75rem; }
+    .banner h1 { margin: 0; font-size: 2rem; line-height: 1.15; text-transform: uppercase; }
     .banner .sub { margin: 0.25rem 0 0; color: #334155; }
-    .navbar { background: #1f4e79; color: #fff; font-weight: 700; padding: 0.55rem 1rem; font-size: 0.95rem; }
+    .navbar { background: #1f4e79; color: #fff; display: flex; align-items: center; font-weight: 700; font-size: 0.95rem; }
+    .navbar .here { padding: 0.55rem 1rem; }
+    .navbar .lang { margin-left: auto; display: inline-flex; }
+    .navbar .lang button {
+      margin: 0; background: none; color: #fff; border: 0; border-radius: 0; font-weight: 700; font-size: 0.95rem;
+      padding: 0.55rem 0.9rem; cursor: pointer; width: auto;
+    }
+    .navbar .lang button:hover { background: #163a5c; }
+    .navbar .lang button[aria-pressed="true"] { background: #fff; color: #1f4e79; }
     main { max-width: 28rem; margin: 2rem auto; padding: 0 1rem; }
     .box { border: 1px solid #b8b8b8; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); padding: 1.25rem; }
     h2 { margin: 0 0 0.5rem; font-size: 1.1rem; color: #1f4e79; }
@@ -26,59 +33,81 @@
     label { display: block; font-weight: 700; margin-bottom: 0.3rem; }
     input { width: 100%; font-size: 1rem; padding: 0.45rem 0.6rem; border: 1px solid #64748b; border-radius: 0; background: #fff; }
     input:focus { outline: 3px solid #93c5fd; border-color: #1f4e79; }
-    button {
+    .submit {
       margin-top: 1rem; font-size: 1rem; font-weight: 700; color: #fff; background: #1f4e79;
       border: 1px solid #163a5c; border-radius: 2px; padding: 0.45rem 1.4rem; cursor: pointer;
     }
-    button:hover { background: #163a5c; }
-    button:disabled { opacity: 0.6; cursor: wait; }
+    .submit:hover { background: #163a5c; }
+    .submit:disabled { opacity: 0.6; cursor: wait; }
     .error { margin-top: 1rem; padding: 0.6rem 0.8rem; background: #fef2f2; color: #991b1b; border: 1px solid #fca5a5; }
     .hidden { display: none; }
-    small { display: block; margin-top: 1rem; color: #475569; font-size: 0.875rem; }
     footer { border-top: 2px solid #1f4e79; margin-top: 2rem; padding: 1rem 0; font-size: 0.875rem; color: #334155; }
   </style>
 </head>
 <body>
   <header>
-    <div class="wrap banner">
-      <p class="kicker">Projek Tahun Akhir</p>
-      <h1>Multi-Agent Framework for Classical Malay</h1>
-      <p class="sub">Pembaca Majalah Qalam (1950&ndash;1969): tulisan Jawi, Rumi, terjemahan dan maklumat penting</p>
+    <div class="wrap">
+      <div class="banner">
+        <img src="/assets/vendor/brand/logo.png" alt="Universiti Malaya" onerror="this.remove()" />
+        <h1 data-en="Majalah Qalam Reader">Pembaca Majalah Qalam</h1>
+        <p class="sub" data-en="Jawi to Rumi, translation and key information for Majalah Qalam (1950–1969)">Jawi ke Rumi, terjemahan dan maklumat penting bagi Majalah Qalam (1950–1969)</p>
+      </div>
+      <div class="navbar">
+        <span class="here" data-en="Log in">Log masuk</span>
+        <span class="lang" role="group" aria-label="Bahasa / Language">
+          <button type="button" data-lang-choice="ms" aria-pressed="true" onclick="I18n.set('ms')" lang="ms">BM</button>
+          <button type="button" data-lang-choice="en" aria-pressed="false" onclick="I18n.set('en')" lang="en">EN</button>
+        </span>
+      </div>
     </div>
-    <div class="wrap"><div class="navbar">Log masuk</div></div>
   </header>
   <main>
     <div class="box">
-      <h2>Log masuk ke sesi ujian</h2>
-      <p>Masukkan kata laluan sesi yang diberi oleh pengkaji.</p>
+      <h2 data-en="Log in">Log masuk</h2>
+      <p data-en="Enter your password to continue.">Masukkan kata laluan anda untuk meneruskan.</p>
       <form id="loginForm" novalidate>
-        <label for="password">Kata laluan sesi</label>
-        <input id="password" name="password" type="password" autocomplete="current-password" required autofocus />
-        <label for="participant" style="margin-top: 1rem;">Kod peserta <span style="font-weight: 400; color: #475569;">(jika diberi, contohnya P3)</span></label>
-        <input id="participant" name="participant" type="text" autocomplete="off" autocapitalize="characters" maxlength="12" />
-        <button id="submitBtn" type="submit">Masuk</button>
+        <label for="participant" data-en="User ID">ID pengguna</label>
+        <input id="participant" name="participant" type="text" autocomplete="username" autocapitalize="characters" maxlength="12" />
+        <label for="password" style="margin-top: 1rem;" data-en="Password">Kata laluan</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required />
+        <button id="submitBtn" class="submit" type="submit" data-en="Log in">Masuk</button>
         <div id="error" class="error hidden" role="alert"></div>
       </form>
-      <small>Session password from the researcher. The page is for the user acceptance test only.</small>
     </div>
   </main>
-  <div class="wrap"><footer>Multi-Agent Framework for Classical Malay &middot; Projek Tahun Akhir</footer></div>
+  <div class="wrap"><footer>&copy; 2026 <span data-en="Majalah Qalam Reader">Pembaca Majalah Qalam</span> &middot; Multi-Agent Framework for Classical Malay</footer></div>
+  <script src="/assets/i18n.js"></script>
   <script>
     const form = document.getElementById('loginForm');
     const errorBox = document.getElementById('error');
     const button = document.getElementById('submitBtn');
+    const L = (ms, en) => (window.I18n ? I18n.L(ms, en) : ms);
+    let lastError = null;
 
-    function showError(message) {
-      errorBox.textContent = message;
+    // The server writes "Malay. (English.)": show the half for the chosen language.
+    function serverText(detail) {
+      const both = String(detail).match(/^(.*?)\s*\(([^()]+)\)\s*$/);
+      return both ? L(both[1], both[2]) : String(detail);
+    }
+    function showError(pair) {
+      lastError = pair;
+      errorBox.textContent = typeof pair === 'string' ? serverText(pair) : L(pair[0], pair[1]);
       errorBox.classList.remove('hidden');
     }
+    if (window.I18n) {
+      I18n.apply();
+      I18n.onChange(() => { document.title = L('Log masuk: Pembaca Majalah Qalam', 'Log in: Majalah Qalam Reader'); if (lastError) showError(lastError); });
+      document.title = L('Log masuk: Pembaca Majalah Qalam', 'Log in: Majalah Qalam Reader');
+    }
+    document.getElementById(document.getElementById('participant').value ? 'password' : 'participant').focus();
 
     form.addEventListener('submit', async event => {
       event.preventDefault();
       const password = document.getElementById('password').value;
       const participant = document.getElementById('participant').value.trim();
-      if (!password) { showError('Sila masukkan kata laluan.'); return; }
+      if (!password) { showError(['Sila masukkan kata laluan.', 'Please enter your password.']); return; }
       errorBox.classList.add('hidden');
+      lastError = null;
       button.disabled = true;
       try {
         const res = await fetch('/api/login', {
@@ -88,9 +117,9 @@
         });
         if (res.ok) { window.location.replace('/'); return; }
         const data = await res.json().catch(() => ({}));
-        showError(data.detail || `Ralat ${res.status}. Cuba lagi.`);
+        showError(data.detail || [`Ralat ${res.status}. Cuba lagi.`, `Error ${res.status}. Try again.`]);
       } catch (_) {
-        showError('Tiada sambungan ke pelayan. Semak internet anda dan cuba lagi.');
+        showError(['Tiada sambungan ke pelayan. Semak internet anda dan cuba lagi.', 'No connection to the server. Check your internet and try again.']);
       } finally {
         button.disabled = false;
       }

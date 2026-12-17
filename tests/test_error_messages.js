@@ -38,8 +38,8 @@ const CASES = [
   ['Reviewer name cannot be empty.', 'nama anda'],
   ['HTTP 500', 'Ralat berlaku pada pelayan'],
   // Cloudflare's own error pages when the tunnel cannot reach the laptop.
-  ['HTTP 502', 'sambungan terowong terputus'],
-  ['HTTP 530', 'sambungan terowong terputus'],
+  ['HTTP 502', 'sambungan terputus). Tunggu'],
+  ['HTTP 530', 'sambungan terputus). Tunggu'],
   ['The system is busy: 10 documents are waiting. Try again in a few minutes.', '10 dokumen sedang menunggu'],
   ['The connection closed before the run finished.', 'jangan muat naik semula'],
 ];
@@ -58,9 +58,11 @@ test('numbers from the server message are kept', () => {
 });
 
 test('Malay messages written by the page are shown unchanged', () => {
-  for (const raw of ['Sila log masuk semula.', 'Pilih fail PDF, PNG atau JPEG dahulu.', 'Kata laluan salah. (Wrong password.)']) {
+  for (const raw of ['Sila log masuk semula.', 'Pilih fail PDF, PNG atau JPEG dahulu.']) {
     assert.deepEqual(toMalay(raw), { text: raw, known: true });
   }
+  // The server's bracketed English is left for the English view.
+  assert.deepEqual(toMalay('Kata laluan salah. (Wrong password.)'), { text: 'Kata laluan salah.', known: true });
 });
 
 test('an unknown or empty message gets the general Malay sentence, marked unknown', () => {
@@ -93,4 +95,31 @@ test('every known stage failure has a Malay cause', () => {
 
 test('an unknown or missing stage error gives no cause, so the generic sentence stays', () => {
   for (const raw of ['KeyError: x', '', null, undefined]) assert.equal(stageCause(raw), null);
+});
+
+// English view (BM / EN switch): every rule and cause has an English sentence too.
+const { translate, GENERAL_EN } = require(path.join(__dirname, '..', 'frontend', 'error_messages.js'));
+const MALAY_WORDS = /\b(sila|tidak|dahulu|halaman|pelayan|dokumen|perkhidmatan|hubungi|muat|naik)\b/i;
+
+test('each known server message also has an English sentence with the same numbers', () => {
+  for (const [raw] of CASES) {
+    const { text, known } = translate(raw, 'en');
+    assert.equal(known, true, raw);
+    assert.ok(!MALAY_WORDS.test(text), `${raw} -> ${text}`);
+  }
+  assert.match(translate('The document has 31 pages. The limit is 30.', 'en').text, /31 pages.*30 pages/);
+});
+
+test('server Malay messages show their bracketed English in the English view', () => {
+  assert.deepEqual(translate('Kata laluan salah. (Wrong password.)', 'en'), { text: 'Wrong password.', known: true });
+  assert.deepEqual(translate('Sila log masuk dahulu. (Please log in first.)', 'en'), { text: 'Please log in first.', known: true });
+  assert.deepEqual(translate('Something odd', 'en'), { text: GENERAL_EN, known: false });
+});
+
+test('every known stage failure has an English cause', () => {
+  for (const [raw] of CAUSE_CASES) {
+    const cause = stageCause(raw, 'en');
+    assert.ok(cause && !MALAY_WORDS.test(cause), `${raw} -> ${cause}`);
+  }
+  assert.match(stageCause('OCR failed on page(s) 2: Stage exceeded 600s timeout.', 'en'), /page\(s\) 2 could not be read \(this step took too long/);
 });
