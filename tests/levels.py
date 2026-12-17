@@ -12,8 +12,9 @@ Test level of every test file, for the AP2 report's testing section and `pytest 
   romanisation models (small stand-ins) are replaced, because they need a GPU, the internet or
   a paid key.
 
-The browser-level checks (Playwright runs of the page, the phone test through the tunnel) and
-the UAT are not automated; QATD.md records them.
+Since 18 Dec 2026 one browser journey is automated too (tests/test_browser_smoke.py, headless
+Chromium against a mock server, skipped without Node.js and Playwright). The phone test through
+the tunnel and the UAT itself are not automated; QATD.md records them.
 """
 
 LEVELS = {
@@ -49,6 +50,7 @@ LEVELS = {
         "test_upload_jobs.py",
     ),
     "system": (
+        "test_browser_smoke.py",  # the reader page in headless Chromium (skipped without Node + Playwright)
         "test_system.py",
     ),
 }

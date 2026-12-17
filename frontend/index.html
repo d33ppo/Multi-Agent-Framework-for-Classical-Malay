@@ -527,10 +527,11 @@
         </h3>
         <p class="text-sm text-slate-500 mb-3" data-en="The file has the Jawi text, Rumi, translation, summary and key information, with the review status and the AI-assistance notes.">Fail mengandungi teks Jawi, Rumi, terjemahan, ringkasan dan maklumat penting, bersama status semakan dan amaran bantuan AI.</p>
         <div class="flex flex-wrap gap-2">
-          <a id="exportDocx" href="#" class="upload-export btn" data-en="Download Word (.docx)">Muat turun Word (.docx)</a>
-          <a id="exportTxt" href="#" class="upload-export btn-plain" data-en="Download text (.txt)">Muat turun teks (.txt)</a>
+          <a id="exportDocx" href="#" onclick="downloadExport(event, 'docx')" class="upload-export btn" data-en="Download Word (.docx)">Muat turun Word (.docx)</a>
+          <a id="exportTxt" href="#" onclick="downloadExport(event, 'txt')" class="upload-export btn-plain" data-en="Download text (.txt)">Muat turun teks (.txt)</a>
           <button type="button" onclick="printResult()" class="btn-plain" data-en="Print / Save as PDF">Cetak / Simpan PDF</button>
         </div>
+        <p id="exportError" role="alert" class="hidden text-sm text-red-700 mt-2"></p>
         <p id="exportTextNote" class="hidden text-sm text-slate-500 mt-3" data-en="Word and text downloads are for uploaded documents only. For pasted text, use &quot;Print / Save as PDF&quot;.">Muat turun Word dan teks hanya untuk dokumen yang dimuat naik. Untuk teks yang ditampal, gunakan "Cetak / Simpan PDF".</p>
       </div>
 
@@ -564,6 +565,33 @@
     <span data-en="Translations, summaries and key information are AI-assisted.">Terjemahan, ringkasan dan maklumat penting dijana dengan bantuan AI.</span>
   </footer>
 
+  <script>
+    // Errors on the reader's own device reach the server log (POST /api/client-errors), so a
+    // problem in the unsupervised UAT can be traced. Set up first, so a script that fails to
+    // load or parse below is reported too. At most 20 reports per page; no page text is sent.
+    (function () {
+      let sent = 0;
+      window.reportClientError = function (message, where) {
+        message = String(message || '').slice(0, 500);
+        if (!message || sent >= 20 || /ResizeObserver loop/.test(message)) return;
+        sent += 1;
+        try {
+          fetch('/api/client-errors', {
+            method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ message, where: String(where || '').slice(0, 200) }),
+          }).catch(() => {});
+        } catch (_) { /* reporting must never break the page */ }
+      };
+      window.addEventListener('error', event => {
+        const file = (event.filename || '').split('/').pop();
+        window.reportClientError(event.message || 'Script or resource failed to load', `${file}:${event.lineno || 0}`);
+      });
+      window.addEventListener('unhandledrejection', event => {
+        const reason = event.reason;
+        window.reportClientError((reason && (reason.message || String(reason))) || 'Unhandled promise rejection', 'promise');
+      });
+    })();
+  </script>
   <script src="/assets/i18n.js"></script>
   <script src="/assets/safe_markdown.js"></script>
   <script src="/assets/text_diff.js"></script>
@@ -1060,7 +1088,39 @@
       }
     }
 
+    // The download goes through fetch, so a refusal (signed out, run not finished, server or tunnel
+    // error) is shown in Malay under the buttons instead of opening a page of raw JSON. The link
+    // keeps its address for "open in new tab" and as a fallback.
+    async function downloadExport(event, format) {
+      event.preventDefault();
+      const link = event.currentTarget;
+      const error = document.getElementById('exportError');
+      error.classList.add('hidden');
+      if (!currentRunId || link.getAttribute('aria-busy') === 'true') return;
+      link.setAttribute('aria-busy', 'true');
+      try {
+        const res = await apiFetch(exportUrl(currentRunId, format));
+        if (!res.ok) throw new Error(await errorDetail(res));
+        const blob = await res.blob();
+        const named = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '');
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = named ? named[1] : `qalam.${format}`;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+      } catch (err) {
+        error.textContent = `${L('Fail tidak dapat dimuat turun.', 'The file could not be downloaded.')} ${ErrorMessages.translate(err.message, I18n.lang).text}`;
+        error.classList.remove('hidden');
+      } finally {
+        link.removeAttribute('aria-busy');
+      }
+    }
+
     function resetExport() {
+      document.getElementById('exportError').classList.add('hidden');
       document.getElementById('card-export').classList.add('hidden');
       ['exportDocx', 'exportTxt'].forEach(id => document.getElementById(id).href = '#');
     }
@@ -1886,10 +1946,14 @@
     // Show an error in the chosen language (frontend/error_messages.js). `message` is the server's
     // or browser's wording, or msg(...); `prefix` is a msg(...) put before it.
     let lastError = null;
+    let lastReportedError = null;
     function showError(message, prefix = '') {
       lastError = [message, prefix];
       const own = message && typeof message === 'object';
       const raw = own ? '' : String(message == null ? '' : message);
+      // The error a reader saw goes to the server log once (not again when the language changes).
+      const seen = own ? message.en : raw;
+      if (seen !== lastReportedError) { lastReportedError = seen; window.reportClientError(seen, 'shown'); }
       const { text, known } = own ? { text: L(message.ms, message.en), known: true } : ErrorMessages.translate(raw, I18n.lang);
       document.getElementById('errorMsg').textContent = (prefix ? L(prefix.ms, prefix.en) : '') + text;
       const detail = document.getElementById('errorDetail');

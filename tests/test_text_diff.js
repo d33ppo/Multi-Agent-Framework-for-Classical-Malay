@@ -53,3 +53,10 @@ test('Markdown marks are dropped before comparing', () => {
   assert.equal(plainMarkdown('## Tajuk\n**Gambar Kulit:** masa *dahulu*'), 'Tajuk\nGambar Kulit: masa dahulu');
   assert.equal(plainMarkdown('2 * 3 = 6'), '2 * 3 = 6');
 });
+
+test('the script parses without look-behind, which older iPhone Safari cannot read', () => {
+  const fs = require('node:fs');
+  const source = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'text_diff.js'), 'utf8');
+  assert.equal(/\(\?<[!=]/.test(source), false);
+  assert.equal(plainMarkdown('masa *dahulu* kala, *x*'), 'masa dahulu kala, x');
+});

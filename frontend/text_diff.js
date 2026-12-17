@@ -85,7 +85,8 @@
     return (text || '')
       .replace(/^\s{0,3}#{1,6}\s+/gm, '')
       .replace(/\*\*(.+?)\*\*/gs, '$1')
-      .replace(/(^|[^*\w])\*(?!\s)(.+?)(?<!\s)\*(?![*\w])/gs, '$1$2');
+      // No look-behind: Safari before iOS 16.4 cannot parse it, and the whole file would fail.
+      .replace(/(^|[^*\w])\*(?!\s)(.*?\S)\*(?![*\w])/gs, '$1$2');
   }
 
   const api = { diffWords, plainMarkdown, MAX_CELLS };

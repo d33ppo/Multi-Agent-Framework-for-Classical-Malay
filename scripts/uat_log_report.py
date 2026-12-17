@@ -13,6 +13,9 @@ against the run by the researcher):
     UAT-05  saved a review under their own code (review record with reviewer = code)
     UAT-06  downloaded the Word file after their review (export docx with that review number)
 
+`errors_seen` counts the errors on the participant's device (client_error: a message the page
+showed, or a script error), to check against a Form answer that says something failed.
+
 Minutes are counted from the participant's first login. A participant without a code is "-".
 """
 
@@ -33,7 +36,7 @@ from uat_log import UatLog  # noqa: E402
 
 FIELDS = ("participant", "first_login", "uat01_upload_and_end", "uat01_status", "uat04_page_image",
           "uat05_review", "uat05_decision", "uat06_word_after_review", "minutes_to_end", "minutes_to_review",
-          "minutes_to_word", "runs_uploaded", "events")
+          "minutes_to_word", "runs_uploaded", "errors_seen", "events")
 
 
 def _minutes(start: str | None, end: str | None) -> float | None:
@@ -77,6 +80,7 @@ def evidence(events: list[dict], run_reviews: dict[str, list[dict]]) -> list[dic
             "minutes_to_review": _minutes(first_login, review_time),
             "minutes_to_word": _minutes(first_login, words[0]["time"] if words else None),
             "runs_uploaded": len(uploads),
+            "errors_seen": sum(1 for e in items if e["event"] == "client_error"),
             "events": len(items),
         })
     return rows

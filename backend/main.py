@@ -200,6 +200,11 @@ class ReviewCorrections(BaseModel):
     summary: str | None = Field(None, max_length=MAX_REVIEW_TEXT_CHARS)
 
 
+class ClientErrorReport(BaseModel):
+    message: str = Field(..., min_length=1, max_length=500)
+    where: str = Field("", max_length=200)
+
+
 class ReviewRequest(BaseModel):
     decision: Literal[REVIEW_DECISIONS]  # approved | corrected | rejected
     reviewer: str = Field(..., max_length=100)
@@ -521,6 +526,19 @@ def get_run_page(run_id: str, page_number: int, connection: Request, full: bool 
         except Exception:  # noqa: BLE001 - a failed copy must not hide the page: send the PNG instead
             logger.exception("Page preview failed for run %s page %s; sending the full PNG", run_id, page_number)
     return Response(storage.load(key), media_type="image/png", headers=headers)
+
+
+@app.post("/api/client-errors", status_code=204)
+def report_client_error(report: ClientErrorReport, connection: Request) -> Response:
+    """
+    An error on the reader's device (a script error, or an error message the page showed), so a
+    problem during the unsupervised UAT can be traced afterwards. Written to the server console
+    and, with UAT_LOG=true, to the task log. Only the error text and where it happened are kept.
+    """
+    participant = participant_of(connection)
+    logger.warning("Browser error (%s) at %s: %s", participant or "-", report.where or "-", report.message)
+    uat_log().record("client_error", participant, message=report.message, where=report.where)
+    return Response(status_code=204)
 
 
 @app.post("/api/runs/{run_id}/reviews", status_code=201)

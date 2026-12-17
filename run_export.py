@@ -85,6 +85,33 @@ def plain_text(text: str | None) -> str:
     return _ITALIC.sub(r"\1", text)
 
 
+def _knowledge_items(knowledge: dict[str, Any], key: str) -> list[str]:
+    """The entries of one knowledge field as text. A single string is one entry, not one per letter."""
+    items = knowledge.get(key)
+    if items in (None, "", []):
+        return []
+    if isinstance(items, (str, dict)) or not isinstance(items, (list, tuple)):
+        items = [items]
+    return [text for text in (_item_text(item) for item in items if item is not None) if text]
+
+
+# Characters XML 1.0 (and so Word) cannot hold. Vertical tab and form feed, which a correction
+# pasted from another program can carry, become line breaks; the rest are dropped. Only the
+# exported copy is cleaned: the stored run and review keep their text exactly.
+_XML_LINE_BREAKS = re.compile(r"[\x0b\x0c]")
+_XML_INVALID = re.compile(r"[\x00-\x08\x0e-\x1f\ufffe\uffff\ud800-\udfff]")
+
+
+def _xml_safe(value: Any) -> Any:
+    if isinstance(value, str):
+        return _XML_INVALID.sub("", _XML_LINE_BREAKS.sub("\n", value))
+    if isinstance(value, dict):
+        return {key: _xml_safe(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_xml_safe(item) for item in value]
+    return value
+
+
 def _item_text(item: Any) -> str:
     if isinstance(item, dict):
         return "; ".join(str(value) for value in item.values() if value not in (None, ""))
@@ -178,7 +205,7 @@ def build_txt(record: dict[str, Any]) -> bytes:
     title = "5. Maklumat penting (bantuan AI)"
     out.extend([title, "-" * len(title)])
     for key, label in KNOWLEDGE_MS:
-        items = [_item_text(item) for item in (parts["knowledge"].get(key) or [])]
+        items = _knowledge_items(parts["knowledge"], key)
         out.append(f"{label}: {'; '.join(items) if items else 'Tiada'}")
     out.append("")
     return "\n".join(out).encode("utf-8")
@@ -437,6 +464,7 @@ def build_docx(record: dict[str, Any]) -> bytes:
     from docx.shared import Pt
 
     _check_ready(record)
+    record = _xml_safe(record)
     parts = _sections(record)
     document = Document()
     _style_document(document)
@@ -478,7 +506,7 @@ def build_docx(record: dict[str, Any]) -> bytes:
     heading("5. Maklumat penting (bantuan AI)", "knowledge")
     rows = []
     for key, label in KNOWLEDGE_MS:
-        items = [_item_text(item) for item in (parts["knowledge"].get(key) or [])]
+        items = _knowledge_items(parts["knowledge"], key)
         rows.append((label, "; ".join(items) if items else "Tiada"))
     _plain_table(document, rows, label_width_cm=4.0, header=("Jenis", "Butiran"))
 

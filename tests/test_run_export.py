@@ -122,6 +122,25 @@ class DocxExportTests(unittest.TestCase):
         self.assertEqual([cell.text for cell in knowledge.rows[2].cells], ["Tempat", "Singapura"])
         self.assertIn("10 Disember 2026, 13:01", docx_text(data))  # Malaysian time, not raw UTC
 
+    def test_text_word_cannot_hold_is_cleaned_in_the_file_only(self):
+        # A correction pasted from another program can carry a vertical tab or form feed.
+        record = sample_record(reviews=[{"number": 1, "decision": "corrected", "reviewer": "P1", "note": "",
+                                         "created_at": "2026-12-10T05:05:00+00:00",
+                                         "corrections": {"translation": "baris satu\x0bbaris dua\x00"}}])
+        before = json.dumps(record, sort_keys=True)
+        text = docx_text(build_docx(record))
+        self.assertIn("baris satu", text)
+        self.assertIn("baris dua", text)
+        self.assertEqual(json.dumps(record, sort_keys=True), before)  # the record keeps its text
+
+    def test_a_knowledge_field_given_as_one_string_is_one_entry(self):
+        record = sample_record()
+        record["outputs"]["knowledge"] = {"places": "Taiping", "people": [None, {"name": None}]}
+        text = build_txt(record).decode("utf-8")
+        self.assertIn("Tempat: Taiping", text)
+        self.assertIn("Tokoh: Tiada", text)
+        self.assertIn("Taiping", docx_text(build_docx(record)))
+
     def test_unknown_words_are_highlighted(self):
         document = Document(io.BytesIO(build_docx(sample_record())))
         highlighted = [run.text for paragraph in document.paragraphs for run in paragraph.runs
