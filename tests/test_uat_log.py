@@ -102,7 +102,7 @@ class TaskLogTests(UatLogTestCase):
         client = TestClient(app)
         bad = client.post("/api/login", json={"password": PASSWORD, "participant": "<script>"})
         self.assertEqual(bad.status_code, 400)
-        self.assertIn("Kod peserta", bad.json()["detail"])
+        self.assertIn("ID pengguna", bad.json()["detail"])
         self.assertEqual(client.post("/api/login", json={"password": PASSWORD}).status_code, 204)
         self.assertEqual(client.get("/api/session").json()["participant"], None)
         self.assertEqual(self.log()[-1]["participant"], "-")

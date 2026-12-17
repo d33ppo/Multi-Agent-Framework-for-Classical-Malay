@@ -81,6 +81,7 @@ Alamat tunnel berubah setiap kali cloudflared dimulakan semula. Jika ia terhenti
 
 - Press `Ctrl+C` in both windows. The address stops working at once.
 - Change or remove `ACCESS_PASSWORD` in `.env`.
+- The login page calls the participant code "ID pengguna" (User ID) and asks for it above the password; the task card uses the same words.
 - Run `python scripts/uat_log_report.py --storage data\storage_uat_handson --out data\uat_evidence.csv`: one row per participant code with the server-side evidence for UAT-01, UAT-04, UAT-05 and UAT-06 and the minutes from first login to each step (QATD amendment of 17 Dec 2026). Set it beside each participant's Form answers.
 - Keep `data\storage_uat_handson` for the report: it holds every run and every review record with the participant codes (evidence for UAT-01 and UAT-05).
 

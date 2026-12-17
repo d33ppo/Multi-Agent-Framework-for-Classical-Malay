@@ -66,7 +66,15 @@ class GateOnTests(UploadTestCase):
                 self.assertEqual(response.headers["location"], "/login")
         login_page = self.client.get("/login")
         self.assertEqual(login_page.status_code, 200)
-        self.assertIn("Kata laluan sesi", login_page.text)
+        self.assertIn("Kata laluan", login_page.text)
+
+    def test_only_the_login_page_assets_are_open_before_login(self):
+        # The language switch must load on the login page; every other asset stays behind the gate.
+        self.assertEqual(self.client.get("/assets/i18n.js").status_code, 200)
+        for url in ("/assets/error_messages.js", "/assets/vendor/tailwind.css", "/assets/vendor/brand/../../index.html",
+                    "/assets/vendor/brand/other.png"):
+            with self.subTest(url=url):
+                self.assertEqual(self.client.get(url, follow_redirects=False).status_code, 303)
 
     def test_wrong_password(self):
         response = self.login(password="wrong-password")

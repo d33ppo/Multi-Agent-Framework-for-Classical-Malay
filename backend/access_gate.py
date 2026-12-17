@@ -26,6 +26,9 @@ LOGIN_PAGE = "/login"
 LOGIN_ROUTE = "/api/login"
 LOGOUT_ROUTE = "/api/logout"
 OPEN_PATHS = frozenset({LOGIN_PAGE, LOGIN_ROUTE, LOGOUT_ROUTE})
+# What the login page itself shows before anyone has logged in: the language switch script and
+# the optional banner logo. Nothing else under /assets is open.
+OPEN_ASSETS = frozenset({"/assets/i18n.js", "/assets/vendor/brand/logo.png"})
 MIN_PASSWORD_LENGTH = 8
 MAX_FAILED_LOGINS = 10
 FAILED_LOGIN_WINDOW_SECONDS = 10 * 60
@@ -112,7 +115,8 @@ class AccessGate:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or scope["path"] in OPEN_PATHS or not gate_enabled():
+        path = scope.get("path", "")
+        if scope["type"] != "http" or path in OPEN_PATHS or path in OPEN_ASSETS or not gate_enabled():
             await self.app(scope, receive, send)
             return
         if has_access(HTTPConnection(scope)):
@@ -120,7 +124,7 @@ class AccessGate:
             return
         if scope["path"].startswith("/api/"):
             response = JSONResponse(
-                {"detail": "Sila log masuk dengan kata laluan sesi dahulu. (Log in with the session password first.)"},
+                {"detail": "Sila log masuk dahulu. (Please log in first.)"},
                 status_code=401,
             )
         else:

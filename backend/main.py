@@ -310,8 +310,8 @@ def login(request: LoginRequest, connection: Request) -> Response:
     except ValueError as exc:
         raise HTTPException(
             status_code=400,
-            detail="Kod peserta hanya boleh mengandungi huruf dan nombor, contohnya P3. "
-                   "(A participant code has letters and digits only, for example P3.)",
+            detail="ID pengguna hanya boleh mengandungi huruf dan nombor, contohnya P3. "
+                   "(A user ID has letters and digits only, for example P3.)",
         ) from exc
     _login_throttle.clear(key)
     response = Response(status_code=204)

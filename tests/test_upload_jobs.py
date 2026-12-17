@@ -11,6 +11,7 @@ import os
 import re
 import threading
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from fastapi.testclient import TestClient
@@ -507,7 +508,7 @@ class FrontendReaderViewTests(UploadTestCase):
         self.html = self.client.get("/").text
 
     def test_page_opens_in_the_reader_view_with_a_technical_toggle(self):
-        self.assertIn('class="bg-slate-50 min-h-screen view-reader"', self.html)
+        self.assertIn('class="bg-white min-h-screen view-reader"', self.html)
         self.assertIn('id="techToggle"', self.html)
         self.assertIn("body.view-reader .tech-only { display: none !important; }", self.html)
         self.assertIn('id="card-review"', self.html)
@@ -560,7 +561,7 @@ class FrontendReaderViewTests(UploadTestCase):
         script = self.client.get("/assets/error_messages.js")
         self.assertEqual(script.status_code, 200)
         self.assertIn("toMalay", script.text)
-        self.assertIn("ErrorMessages.toMalay(raw)", self.html)  # inside showError
+        self.assertIn("ErrorMessages.translate(raw, I18n.lang)", self.html)  # inside showError
         self.assertIn('id="errorBox" role="alert"', self.html)
         # The server's English wording is not glued onto a Malay sentence any more.
         self.assertNotIn("Proses gagal: ${event.error}", self.html)
@@ -576,6 +577,29 @@ class FrontendReaderViewTests(UploadTestCase):
         for element in ("romanizedText", "translationText", "summaryText"):
             tag = re.search(rf'id="{element}" class="([^"]*)"', self.html).group(1)
             self.assertIn("text-base", tag, element)
+
+    def test_banner_logo_is_optional_and_falls_back_to_jawi(self):
+        # The logo file is gitignored; a missing file must not leave a broken image.
+        self.assertIn('src="/assets/vendor/brand/logo.png"', self.html)
+        self.assertIn("onerror=\"this.remove(); document.getElementById('bannerJawi').hidden = false;\"", self.html)
+        self.assertIn('id="bannerJawi"', self.html)
+
+    def test_english_view_has_the_same_flag_sentences_and_loads_the_switch(self):
+        self.assertIn('<script src="/assets/i18n.js"></script>', self.html)
+        self.assertIn('data-lang-choice="en"', self.html)
+        def codes(name):
+            block = self.html.split(f"const {name} = {{", 1)[1].split("\n    };", 1)[0]
+            return set(re.findall(r"\n        (\w+):", block))
+        self.assertEqual(codes("FLAG_TEXT_EN"), codes("FLAG_TEXT_MS"))
+        script = self.client.get("/assets/i18n.js")
+        self.assertEqual(script.status_code, 200)
+        self.assertIn("qalam-lang", script.text)
+
+    def test_page_reads_as_a_finished_service(self):
+        # No prototype or test wording on the screens a librarian sees.
+        for text in ("Projek Tahun Akhir", "peserta", "pengkaji", "sesi ujian", "user acceptance test"):
+            self.assertNotIn(text, self.html)
+            self.assertNotIn(text, (Path(__file__).resolve().parent.parent / "frontend" / "login.html").read_text(encoding="utf-8"))
 
     def test_page_has_no_em_dash(self):
         self.assertNotIn("\u2014", self.html)
