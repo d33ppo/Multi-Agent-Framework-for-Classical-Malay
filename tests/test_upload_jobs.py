@@ -580,6 +580,15 @@ class FrontendReaderViewTests(UploadTestCase):
         # The scan link opens the full PNG; the image on the page is the small JPEG copy.
         self.assertIn("href = `${url}?full=true`", self.html)
 
+    def test_librarian_corrections_are_marked_in_their_tabs(self):
+        self.assertIn('<script src="/assets/text_diff.js"></script>', self.html)
+        self.assertEqual(self.client.get("/assets/text_diff.js").status_code, 200)
+        for key in ("romanisation", "translation", "summary"):
+            self.assertIn(f'id="tabMark-{key}" class="tab-mark hidden"', self.html)
+            self.assertIn(f'id="editNote-{key}" class="edit-note hidden"', self.html)
+        self.assertIn("TextDiff.diffWords(plain(before), plain(after))", self.html)
+        self.assertNotIn("innerHTML = part", self.html)  # changed words are text nodes, never HTML
+
     def test_llm_text_is_rendered_through_the_safe_markdown_renderer(self):
         self.assertIn('<script src="/assets/safe_markdown.js"></script>', self.html)
         script = self.client.get("/assets/safe_markdown.js")
