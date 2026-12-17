@@ -69,7 +69,8 @@ class TaskLogTests(UatLogTestCase):
         self.assertEqual((export["format"], export["review_number"]), ("docx", 1))
         for line in self.log():
             self.assertLessEqual(set(line), {"time", "participant", "event", "run_id", "file_name", "status",
-                                             "page", "full", "decision", "number", "corrected", "format", "review_number"})
+                                             "page", "full", "decision", "number", "corrected", "format", "review_number",
+                                             "message", "where"})
 
     def test_report_gives_one_row_per_participant(self):
         p1, p2 = self.participant("P1"), self.participant("P2")
@@ -109,6 +110,18 @@ class TaskLogTests(UatLogTestCase):
 
 
 class LogOffTests(UatLogTestCase):
+    def test_errors_on_the_device_are_logged_and_counted(self):
+        p2 = self.participant("p2")
+        response = p2.post("/api/client-errors", json={"message": "Fail tidak dapat dimuat turun.", "where": "shown"})
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(p2.post("/api/client-errors", json={"message": "x" * 501}).status_code, 422)
+        self.assertEqual(TestClient(app).post("/api/client-errors", json={"message": "x"}).status_code, 401)
+        line = self.log()[-1]
+        self.assertEqual((line["participant"], line["event"], line["message"], line["where"]),
+                         ("P2", "client_error", "Fail tidak dapat dimuat turun.", "shown"))
+        rows = {row["participant"]: row for row in report.evidence(self.log(), {})}
+        self.assertEqual(rows["P2"]["errors_seen"], 1)
+
     def test_nothing_is_written_without_uat_log(self):
         os.environ["UAT_LOG"] = "false"
         self.upload_and_finish(self.participant("P1"))

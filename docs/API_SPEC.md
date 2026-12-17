@@ -25,6 +25,7 @@ Routes under `/api/` exist in `backend/main.py` today and are marked "implemente
 | `GET /api/runs/{run_id}/pages/{page_number}` | Not in the planned API. The rendered page image of an upload, so the reader view can show the original scan. |
 | `GET /api/runs/{run_id}/export` | Not in the planned API. Download a finished run as Word (.docx) or plain text (.txt). |
 | `POST /api/runs/{run_id}/reviews` | `POST /documents/{document_id}/reviews`: a librarian approves, corrects or rejects a finished run. |
+| `POST /api/client-errors` | Not in the planned API. The page reports an error on the reader's device to the server log (18 Dec 2026). |
 
 **Session password.** When `ACCESS_PASSWORD` is set, every route except `GET /login`, `POST /api/login` and `POST /api/logout` needs the access cookie that `POST /api/login` sets. Without it, routes under `/api/` answer `401` and every other path (the page, `/assets/...`, `/docs`) redirects to `/login` with `303`. When `ACCESS_PASSWORD` is unset, nothing changes and the login routes answer `404`. Setup for a session: `docs/UAT_TUNNEL.md`.
 
@@ -359,7 +360,7 @@ The frontend builds its model list from `allowed_models` and adds a mock option 
 
 `participant` is optional: the UAT participant code (1 to 12 letters, digits, `-` or `_`; stored in upper case). When given, a second cookie `qalam_participant` (HttpOnly, SameSite=Lax, same lifetime) keeps it; when not, that cookie is cleared. `GET /api/session` answers `{"participant": "P3" or null, "uat_log": true|false}`, and the page uses the code as the reviewer name.
 
-**UAT task log.** With `UAT_LOG=true`, these routes append one line to `<STORAGE_DIR>/uat_log/events.jsonl` with the time, the participant code (`-` when none) and the event: `login`, `logout`, `upload` (run id, file name), `run_end_seen` (the poll route delivered the end of a run to that browser, once per run), `open_run` (`GET /api/runs/{id}`), `page_image` (once per run, page and `full` flag; page 1 is requested by itself when the run's pages are rendered, so this event alone does not show that the person looked at it), `review` (decision, review number, corrected fields) and `export` (format, and the number of the latest review it contains). Nothing else about the person is stored: no name, IP address or device. `scripts/uat_log_report.py` turns it into one row of task evidence per participant.
+**UAT task log.** With `UAT_LOG=true`, these routes append one line to `<STORAGE_DIR>/uat_log/events.jsonl` with the time, the participant code (`-` when none) and the event: `login`, `logout`, `upload` (run id, file name), `run_end_seen` (the poll route delivered the end of a run to that browser, once per run), `open_run` (`GET /api/runs/{id}`), `page_image` (once per run, page and `full` flag; page 1 is requested by itself when the run's pages are rendered, so this event alone does not show that the person looked at it), `review` (decision, review number, corrected fields), `export` (format, and the number of the latest review it contains) and `client_error` (the error text and where it happened, from `POST /api/client-errors`). Nothing else about the person is stored: no name, IP address or device. `scripts/uat_log_report.py` turns it into one row of task evidence per participant.
 
 The cookie holds an HMAC-SHA256 of a fixed message keyed with the password, never the password itself. A server restart keeps people signed in; changing `ACCESS_PASSWORD` signs everyone out. `POST /api/logout` clears the cookie and always answers `204`.
 
@@ -589,6 +590,18 @@ Events arrive in stage order: `render`, `ocr`, `orchestrator_decision`, then the
 The client calls again with `after` set to `next` until `finished` is true; the last event is then `pipeline_done`. `queue` is the run's place while it is `pending` (as on `GET /api/runs/{run_id}`) and `null` after. The frontend uses this route when `/api/config` says `live_events: false`, and also when the event stream breaks off before `pipeline_done` (it carries on from the events it already has). Its first call uses `wait=0`, so a waiting run shows its place at once. A dropped connection, a `502`, `503` or `504`, a Cloudflare `520` to `530` error page, or an answer that is not JSON is retried for about 3 minutes (2, 4, 6, 8 s, then every 10 s) while the page says it is reconnecting; the run keeps going on the server meanwhile.
 
 **Errors:** `400` when `after` is negative; `404` when the run does not exist.
+
+### Report Client Error (implemented prototype)
+
+| Item | Detail |
+| --- | --- |
+| Method | `POST` |
+| Route | `/api/client-errors` |
+| Purpose | The page sends an error that happened on the reader's device: a script error, a failed promise, or an error message the page showed. The server writes it to its console and, with `UAT_LOG=true`, to the task log as `client_error`, so a problem in the unsupervised UAT can be traced. At most 20 reports per page load; no page text, user agent or IP address is kept. Behind the access gate like every other route. |
+| Request | `{"message": "...", "where": "shown"}`: `message` 1 to 500 characters, `where` up to 200 (`shown`, `promise` or `file:line`) |
+| Success status | `204 No Content` |
+
+**Errors:** `401` without a session when the access gate is on; `422` for an empty or too long message.
 
 ### Get Run Page Image (implemented prototype)
 

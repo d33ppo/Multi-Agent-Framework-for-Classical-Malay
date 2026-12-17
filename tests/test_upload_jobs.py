@@ -595,6 +595,24 @@ class FrontendReaderViewTests(UploadTestCase):
         # A second correction starts from the latest corrected text.
         self.assertIn("fixed.translation ?? (outputs.translation || '')", self.html)
 
+    def test_downloads_show_a_malay_error_instead_of_raw_json(self):
+        self.assertIn("onclick=\"downloadExport(event, 'docx')\"", self.html)
+        self.assertIn("onclick=\"downloadExport(event, 'txt')\"", self.html)
+        self.assertIn('id="exportError" role="alert"', self.html)
+        self.assertIn("ErrorMessages.translate(err.message, I18n.lang).text", self.html)
+
+    def test_device_errors_are_reported_before_the_other_scripts_load(self):
+        head = self.html.split('<script src="/assets/i18n.js"></script>', 1)[0]
+        self.assertIn("window.addEventListener('error'", head)
+        self.assertIn("window.addEventListener('unhandledrejection'", head)
+        self.assertIn("fetch('/api/client-errors'", head)
+
+    def test_no_script_uses_look_behind_which_older_iphones_cannot_parse(self):
+        frontend = Path(__file__).resolve().parent.parent / "frontend"
+        sources = [self.html] + [path.read_text(encoding="utf-8") for path in frontend.glob("*.js")]
+        for source in sources:
+            self.assertNotRegex(source, r"\(\?<[!=]")
+
     def test_llm_text_is_rendered_through_the_safe_markdown_renderer(self):
         self.assertIn('<script src="/assets/safe_markdown.js"></script>', self.html)
         script = self.client.get("/assets/safe_markdown.js")
