@@ -50,3 +50,25 @@ def _guarded_connect_ex(self, address):
 
 socket.socket.connect = _guarded_connect
 socket.socket.connect_ex = _guarded_connect_ex
+
+
+# Test levels (unit / integration / system) for `pytest -m system` and scripts/test_summary.py.
+# The level of each test file is listed in tests/levels.py.
+def pytest_configure(config):
+    for level, meaning in (
+        ("unit", "one module on its own"),
+        ("integration", "several real modules behind a fake edge"),
+        ("system", "the whole system through HTTP, as a user meets it"),
+    ):
+        config.addinivalue_line("markers", f"{level}: {meaning} (tests/levels.py)")
+
+
+def pytest_collection_modifyitems(config, items):
+    import pytest
+
+    from tests.levels import level_of
+
+    for item in items:
+        level = level_of(item.path.name)
+        if level:
+            item.add_marker(getattr(pytest.mark, level))

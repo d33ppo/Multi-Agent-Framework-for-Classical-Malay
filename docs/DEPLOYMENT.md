@@ -282,9 +282,9 @@ uvicorn main:app --reload
 cd frontend
 npm run dev
 
-# Run backend tests
-cd backend
+# Run the tests (from the repository root)
 pytest
+python scripts/test_summary.py --out docs/test_results.md   # results per level (unit, integration, system)
 ```
 
 ## Optional Docker Deployment

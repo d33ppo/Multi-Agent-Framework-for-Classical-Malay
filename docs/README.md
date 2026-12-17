@@ -114,7 +114,9 @@ python scripts/eval_downstream.py report --run-dir data/downstream_eval/test --r
 python scripts/eval_page_cer.py --export exports/<label_studio_export>.json --pages-base <dataset folder>
 
 # Tests
-pytest
+pytest                                  # everything; no test uses the network
+pytest -m system                        # only the system tests (also: -m unit, -m integration)
+python scripts/test_summary.py --out docs/test_results.md   # table per test level for the report
 ```
 
 The current repository also contains an earlier lightweight Python pipeline. For the final prototype, the target architecture is the React + FastAPI + Supabase pipeline documented here.
