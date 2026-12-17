@@ -607,6 +607,9 @@
             row.title = `Incomplete: passed through last valid output. ${event.error || ''}`;
           }
           if (!review.incomplete.includes(event.agent)) review.incomplete.push(event.agent);
+          if (event.error) review.errors[event.agent] = event.error;
+          // No credit or a refused key stops the AI for every document, so say it at the top too.
+          if (/OpenRouter API error 40[123]/.test(event.error || '')) showError(event.error);
           renderReview();
         }
         if (event.agent === 'ocr') renderOcr(event);
@@ -804,13 +807,21 @@
     const STATUS_MS = { completed: 'Selesai', needs_review: 'Perlu disemak', failed: 'Gagal', running: 'Sedang diproses', pending: 'Menunggu' };
     const STATUS_COLOURS = { completed: 'bg-green-100 text-green-800', needs_review: 'bg-amber-100 text-amber-800', failed: 'bg-red-100 text-red-800' };
 
+    const HISTORY_EMPTY = 'Belum ada dokumen yang dimuat naik.';
     async function loadHistory() {
       let runs = [];
+      const empty = document.getElementById('historyEmpty');
       try {
         const res = await apiFetch('/api/runs?limit=20');
-        if (!res.ok) return;
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         runs = (await res.json()).runs || [];
-      } catch (_) { return; }
+      } catch (_) {
+        // Keep any list already shown; say so instead of failing silently.
+        empty.textContent = 'Senarai dokumen tidak dapat dimuatkan sekarang (sambungan atau pelayan). Tekan "Muat semula" sebentar lagi.';
+        empty.classList.remove('hidden');
+        return;
+      }
+      empty.textContent = HISTORY_EMPTY;
       const rows = document.getElementById('historyRows');
       rows.innerHTML = '';
       runs.forEach(run => {
@@ -1348,7 +1359,7 @@
     };
 
     function newReview() {
-      return { gate: null, checks: null, status: null, incomplete: [], done: false, human: null };
+      return { gate: null, checks: null, status: null, incomplete: [], errors: {}, done: false, human: null };
     }
 
     // ── Librarian review: approve, correct or reject (POST /api/runs/{run_id}/reviews) ──
@@ -1462,8 +1473,22 @@
       const reasons = [];
       if (review.gate === 'flagged') reasons.push('Dua kaedah membaca Jawi memberi hasil yang berbeza. Sila semak teks Rumi dengan imej asal.');
       if (review.gate === 'skipped') reasons.push('Satu kaedah romanisasi gagal. Teks Rumi perlu disemak sepenuhnya.');
-      review.incomplete.forEach(stage => reasons.push(
-        `Peringkat "${STAGE_NAMES_MS[stage] || stage}" tidak dapat disiapkan. Hasil peringkat sebelumnya dipaparkan.`));
+      // The cause in Malay when it is known (no AI credit, AI unreachable, time limit), so a
+      // librarian alone knows whether to try again or tell the administrator. Stages that failed
+      // for the same cause share one sentence.
+      const byCause = new Map();
+      review.incomplete.forEach(stage => {
+        const cause = ErrorMessages.stageCause(review.errors[stage]) || '';
+        if (!byCause.has(cause)) byCause.set(cause, []);
+        byCause.get(cause).push(`"${STAGE_NAMES_MS[stage] || stage}"`);
+      });
+      byCause.forEach((stages, cause) => {
+        const names = stages.length > 1
+          ? `Peringkat ${stages.slice(0, -1).join(', ')} dan ${stages[stages.length - 1]}`
+          : `Peringkat ${stages[0]}`;
+        reasons.push(`${names} tidak dapat disiapkan` + (cause ? `: ${cause}.` : '.') +
+          ' Hasil peringkat sebelumnya dipaparkan.');
+      });
       const checks = review.checks;
       if (checks && checks.error) reasons.push('Semakan automatik tidak dapat dijalankan. Sila semak hasil secara manual.');
       if (checks) {

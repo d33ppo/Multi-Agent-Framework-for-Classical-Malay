@@ -80,6 +80,34 @@
 
   const GENERAL = 'Ralat tidak dijangka berlaku. Sila cuba lagi. Jika ralat berulang, hubungi pentadbir sistem.';
 
+  // Why one stage could not finish, as a short Malay clause for "Status semakan". The run still
+  // ends with the earlier stages' output, so these are causes, not error boxes. Order matters.
+  const CAUSES = [
+    [/OpenRouter API error 402/i, 'kredit perkhidmatan AI telah habis. Maklumkan kepada pentadbir sistem; dokumen lain juga akan terjejas sehingga kredit ditambah'],
+    [/OpenRouter API error 40[13]/i, 'kunci perkhidmatan AI tidak sah atau tidak dibenarkan. Maklumkan kepada pentadbir sistem'],
+    [/OpenRouter API error 429/i, 'perkhidmatan AI menerima terlalu banyak permintaan pada masa itu. Cuba muat naik semula dalam beberapa minit'],
+    [/OpenRouter API error 5\d\d|APIConnectionError|Connection error|APITimeoutError|Request timed out/i,
+      'perkhidmatan AI tidak dapat dihubungi pada masa itu. Cuba muat naik semula dalam beberapa minit'],
+    [/exceeded .*timeout/i, 'peringkat ini mengambil masa terlalu lama dan dihentikan'],
+    [/returned empty output/i, 'agen tidak memberi sebarang hasil'],
+    [/OCR failed on page\(s\) ([\d, ]+)/i, null],  // handled below: names the pages
+  ];
+
+  function stageCause(raw) {
+    const message = String(raw == null ? '' : raw);
+    if (!message.trim()) return null;
+    const pages = message.match(/OCR failed on page\(s\) ([\d, ]+)/i);
+    if (pages) {
+      const inner = message.slice(pages.index + pages[0].length);
+      const cause = stageCause(inner);
+      return `halaman ${pages[1].trim()} tidak dapat dibaca` + (cause ? ` (${cause})` : '');
+    }
+    for (const [pattern, text] of CAUSES) {
+      if (text && pattern.test(message)) return text;
+    }
+    return null;
+  }
+
   // Messages the page already writes in Malay are shown as they are.
   const ALREADY_MALAY = /^(Sila |Pilih |Teks |Mod |Kata laluan|Terlalu banyak|Proses |Fail |Imej )/;
 
@@ -94,7 +122,7 @@
     return { text: GENERAL, known: false };
   }
 
-  const api = { toMalay, GENERAL };
+  const api = { toMalay, stageCause, GENERAL };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.ErrorMessages = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -8,6 +8,7 @@ Participants use the system on their own devices while it runs on the developer'
 2. Dalam fail `.env` (folder repo), tambah `ACCESS_PASSWORD=` dengan kata laluan baharu sekurang-kurangnya 8 aksara, contohnya tiga perkataan Melayu dan satu nombor. Jangan guna kata laluan peribadi.
 3. **PowerShell 1** (folder repo): `$env:STORAGE_DIR="data\storage_uat_handson"` kemudian `python run_server.py --tunnel`. Pastikan tertulis `Password gate: ON`.
 4. **PowerShell 2:** `cloudflared tunnel --url http://127.0.0.1:8000`. Salin alamat `https://....trycloudflare.com` yang dipaparkan.
+   **PowerShell 3:** `$env:STORAGE_DIR="data\storage_uat_handson"` kemudian `python scripts/preflight.py --public-url <alamat>`. Betulkan setiap `FAIL` sebelum memberi alamat kepada peserta.
 5. Uji dengan telefon sendiri menggunakan **data mudah alih** (bukan Wi-Fi rumah): buka alamat itu, masukkan kata laluan, muat naik `1950_07_003.pdf`, tunggu hingga status akhir, muat turun fail Word, tekan "Log keluar".
 6. Beri alamat kepada peserta dalam chat, dan kata laluan secara berasingan (sebut atau tulis pada kad).
 7. Semasa sesi: jangan tutup kedua-dua tetingkap PowerShell, jangan sunting fail repo, pastikan pengecas disambung dan komputer tidak tidur. `--tunnel` meminta Windows supaya tidak tidur selagi tetingkap 1 berjalan (tertulis `Keep awake: ON`), tetapi menutup penutup komputer riba masih boleh menidurkannya: tetapkan "When I close the lid: Do nothing" (Control Panel > Power Options) untuk "Plugged in".
@@ -46,6 +47,14 @@ Alamat tunnel berubah setiap kali cloudflared dimulakan semula. Jika ia terhenti
    ```
 
    Copy the `https://<random words>.trycloudflare.com` address from the box it prints.
+   Then, in **PowerShell window 3** (repository folder, same storage folder), run the morning check:
+
+   ```powershell
+   $env:STORAGE_DIR="data\storage_uat_handson"
+   python scripts/preflight.py --public-url https://<random words>.trycloudflare.com
+   ```
+
+   It checks the password, storage and free disk, the page limit, the evaluated OCR weights and the GPU, both romanisation methods, the OpenRouter key and one tiny live call (no manuscript text; a `402` means no credit), the Supabase copy, the running server and the public address. Fix every `FAIL` before giving out the address; read every `WARN`. It takes about a minute because it loads the models. Close window 3 afterwards.
 5. Test it from your own phone on **mobile data**, not the laptop's Wi-Fi: the Malay password page appears, a wrong password is refused, the right one opens the system, an upload of `1950_07_003.pdf` shows each stage ticking, the Word file downloads, and "Log keluar" goes back to the password page. This is QATD UX-11.
 6. Run `1950_07_003.pdf` once yourself, and time it. With `JOB_WORKERS=1` (the default) uploads are processed one at a time, so if one run takes 2 minutes, the sixth participant to press "Jalankan" waits about 10 minutes. Plan the session around the time you measure (see the run sheet).
 7. Give participants the address in the chat and the password separately (say it, or write it on the task card). They also need `1950_07_003.pdf` on their device before the session.
@@ -97,4 +106,5 @@ Optional extra layer: cloudflared 2026.9.2 or later can also ask visitors for a 
 | "Terlalu banyak cubaan" | 10 wrong passwords from that device in 10 minutes. Wait 10 minutes, or restart window 1 to clear it. |
 | Progress stops moving | The page shows "Sambungan terputus. Menyambung semula…" and retries for about 3 minutes, also through Cloudflare error pages. If it then shows an error, the run carries on in the server: reloading the page picks the run up again in that browser, or open it from "Dokumen terdahulu". |
 | A participant waits a long time after "Jalankan" | Uploads are queued one at a time and the page shows their place and an estimated wait. Check `queue.unfinished` at `/api/health`; the run starts when the ones before it end. |
+| The review card says the AI credit has run out ("kredit perkhidmatan AI telah habis") | OpenRouter answered `402`. Every new run will get OCR and Rumi but no translation, summary or entities until credit is added at openrouter.ai. Top up, then run `python scripts/preflight.py --quick` to confirm; no restart is needed. |
 | "Sistem sedang sibuk" | `MAX_QUEUED_RUNS` runs are waiting. Ask participants to try again in 5 to 10 minutes, or raise the limit in `.env` and restart window 1 (the address stays the same). |
