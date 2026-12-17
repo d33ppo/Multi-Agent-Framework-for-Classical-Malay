@@ -56,6 +56,7 @@ CONTROLLED_ENV = (
     "STORAGE_DIR",
     "JOB_WORKERS",
     "MAX_QUEUED_RUNS",
+    "UAT_LOG",
     "RUN_SECONDS_ESTIMATE",
     "ACCESS_PASSWORD",  # a real session password in .env must not lock the tests out
     "LIVE_EVENTS",

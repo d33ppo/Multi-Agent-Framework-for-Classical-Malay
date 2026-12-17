@@ -21,6 +21,7 @@ Routes under `/api/` exist in `backend/main.py` today and are marked "implemente
 | `GET /api/runs/{run_id}/events` | Not in the planned API. |
 | `GET /api/runs/{run_id}/events/poll` | Not in the planned API. The same events as JSON batches, for a Cloudflare quick tunnel, which does not carry Server-Sent Events. |
 | `POST /api/login`, `POST /api/logout`, `GET /login` | Not in the planned API. The shared session password for the hands-on UAT (`ACCESS_PASSWORD`); off when it is unset. |
+| `GET /api/session` | Not in the planned API. The UAT participant code given at login, for the reviewer name and the UAT task log (`UAT_LOG`). |
 | `GET /api/runs/{run_id}/pages/{page_number}` | Not in the planned API. The rendered page image of an upload, so the reader view can show the original scan. |
 | `GET /api/runs/{run_id}/export` | Not in the planned API. Download a finished run as Word (.docx) or plain text (.txt). |
 | `POST /api/runs/{run_id}/reviews` | `POST /documents/{document_id}/reviews`: a librarian approves, corrects or rejects a finished run. |
@@ -332,9 +333,12 @@ A failure inside a stage after the stream has started does not change the HTTP s
   "demo_mock": false,
   "max_text_chars": 50000,
   "live_events": true,
-  "access_gate": false
+  "access_gate": false,
+  "uat_log": false
 }
 ```
+
+`uat_log` is true when `UAT_LOG=true`: the server keeps the UAT task log (below, under Session Password).
 
 The frontend builds its model list from `allowed_models` and adds a mock option only when `demo_mock` is true. When `live_events` is false (`LIVE_EVENTS=false`, set by `run_server.py --tunnel`), it follows upload runs with `GET /api/runs/{run_id}/events/poll` and hides the pasted-text mode, which only streams. When `access_gate` is true it shows a "Log keluar" button.
 
@@ -350,8 +354,12 @@ The frontend builds its model list from `allowed_models` and adds a mock option 
 **Request body**
 
 ```json
-{ "password": "the session password" }
+{ "password": "the session password", "participant": "P3" }
 ```
+
+`participant` is optional: the UAT participant code (1 to 12 letters, digits, `-` or `_`; stored in upper case). When given, a second cookie `qalam_participant` (HttpOnly, SameSite=Lax, same lifetime) keeps it; when not, that cookie is cleared. `GET /api/session` answers `{"participant": "P3" or null, "uat_log": true|false}`, and the page uses the code as the reviewer name.
+
+**UAT task log.** With `UAT_LOG=true`, these routes append one line to `<STORAGE_DIR>/uat_log/events.jsonl` with the time, the participant code (`-` when none) and the event: `login`, `logout`, `upload` (run id, file name), `run_end_seen` (the poll route delivered the end of a run to that browser, once per run), `open_run` (`GET /api/runs/{id}`), `page_image` (once per run and page), `review` (decision, review number, corrected fields) and `export` (format, and the number of the latest review it contains). Nothing else about the person is stored: no name, IP address or device. `scripts/uat_log_report.py` turns it into one row of task evidence per participant.
 
 The cookie holds an HMAC-SHA256 of a fixed message keyed with the password, never the password itself. A server restart keeps people signed in; changing `ACCESS_PASSWORD` signs everyone out. `POST /api/logout` clears the cookie and always answers `204`.
 
@@ -359,6 +367,7 @@ The cookie holds an HMAC-SHA256 of a fixed message keyed with the password, neve
 
 | Status | When |
 | --- | --- |
+| `400` | `participant` is not a code (letters, digits, `-`, `_`, at most 12). The password was right but no cookie is set. |
 | `401` | Wrong password. |
 | `404` | `ACCESS_PASSWORD` is not set, so there is nothing to log in to. |
 | `429` | 10 wrong passwords in 10 minutes from one visitor (`CF-Connecting-IP` behind the tunnel, otherwise the client address). Even the right password waits until the window ends. |

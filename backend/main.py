@@ -65,6 +65,7 @@ from llm_text_runtime import (
 )
 from ocr_providers import build_ocr_provider
 from supabase_sync import SupabaseMirror
+from uat_log import PARTICIPANT_COOKIE, UatLog, clean_participant, uat_log_enabled
 from pdf_render import UnreadableDocumentError, count_pages, detect_file_type
 from run_export import EXPORT_FORMATS, ExportNotReadyError, build_export, export_filename
 from pipeline_runner import iter_agent_pipeline, plan_agents
@@ -157,6 +158,24 @@ _job_runner_lock = threading.Lock()
 _login_throttle = LoginThrottle()
 
 
+_uat_logs: dict[str, UatLog] = {}
+
+
+def uat_log() -> UatLog:
+    """The UAT task log in the job runner's storage folder (records only while UAT_LOG=true)."""
+    root = str(getattr(get_job_runner().storage, "root", "storage"))
+    with _job_runner_lock:
+        return _uat_logs.setdefault(root, UatLog(root))
+
+
+def participant_of(connection: Request) -> str | None:
+    """The participant code typed on the login page, or None."""
+    try:
+        return clean_participant(connection.cookies.get(PARTICIPANT_COOKIE))
+    except ValueError:
+        return None
+
+
 def get_job_runner() -> JobRunner:
     """The one job runner of this process, created on first use."""
     global _job_runner
@@ -186,6 +205,7 @@ class ReviewRequest(BaseModel):
 
 class LoginRequest(BaseModel):
     password: str = Field(..., max_length=200)
+    participant: str | None = Field(None, max_length=40)  # UAT participant code, e.g. P3
 
 
 class PipelineRequest(BaseModel):
@@ -261,7 +281,14 @@ def config() -> dict:
         "max_text_chars": max_text_chars(),
         "live_events": live_events_enabled(),
         "access_gate": gate_enabled(),
+        "uat_log": uat_log_enabled(),
     }
+
+
+@app.get("/api/session")
+def session(connection: Request) -> dict:
+    """Who this browser is in a UAT: the participant code given at login (null when none)."""
+    return {"participant": participant_of(connection), "uat_log": uat_log_enabled()}
 
 
 @app.post(LOGIN_ROUTE, status_code=204)
@@ -278,19 +305,37 @@ def login(request: LoginRequest, connection: Request) -> Response:
     if not password_matches(request.password):
         _login_throttle.record_failure(key)
         raise HTTPException(status_code=401, detail="Kata laluan salah. (Wrong password.)")
+    try:
+        participant = clean_participant(request.participant)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail="Kod peserta hanya boleh mengandungi huruf dan nombor, contohnya P3. "
+                   "(A participant code has letters and digits only, for example P3.)",
+        ) from exc
     _login_throttle.clear(key)
     response = Response(status_code=204)
     response.set_cookie(
         COOKIE_NAME, access_token(access_password()), max_age=COOKIE_MAX_AGE_SECONDS,
         httponly=True, samesite="lax", secure=is_https(connection), path="/",
     )
+    if participant:
+        response.set_cookie(
+            PARTICIPANT_COOKIE, participant, max_age=COOKIE_MAX_AGE_SECONDS,
+            httponly=True, samesite="lax", secure=is_https(connection), path="/",
+        )
+    else:
+        response.delete_cookie(PARTICIPANT_COOKIE, path="/")
+    uat_log().record("login", participant)
     return response
 
 
 @app.post(LOGOUT_ROUTE, status_code=204)
-def logout() -> Response:
+def logout(connection: Request) -> Response:
+    uat_log().record("logout", participant_of(connection))
     response = Response(status_code=204)
     response.delete_cookie(COOKIE_NAME, path="/")
+    response.delete_cookie(PARTICIPANT_COOKIE, path="/")
     return response
 
 
@@ -375,7 +420,7 @@ def _check_ocr_models(provider) -> None:
 
 
 @app.post(UPLOAD_ROUTE, status_code=202)
-def upload_document(file: UploadFile = File(...), model: str | None = Form(None)) -> dict:
+def upload_document(connection: Request, file: UploadFile = File(...), model: str | None = Form(None)) -> dict:
     """Store one article (PDF, PNG or JPEG) and start its pipeline run in the background."""
     limit = max_upload_bytes()
     data = file.file.read(limit + 1)
@@ -412,6 +457,7 @@ def upload_document(file: UploadFile = File(...), model: str | None = Form(None)
     except QueueFullError as exc:
         raise HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": "300"}) from exc
     record = run.to_dict()
+    uat_log().record("upload", participant_of(connection), run_id=record["run_id"], file_name=record["file_name"])
     return {
         "document_id": record["document_id"],
         "run_id": record["run_id"],
@@ -433,14 +479,15 @@ def list_runs(limit: int = 20) -> dict:
 
 
 @app.get("/api/runs/{run_id}")
-def get_run(run_id: str) -> dict:
+def get_run(run_id: str, connection: Request) -> dict:
     """Status, stage statuses and outputs of one run, and its place in the queue while it waits."""
     run = _get_run(run_id)
+    uat_log().record("open_run", participant_of(connection), run_id=run_id)
     return {**run.to_dict(), "queue": get_job_runner().queue_status(run)}
 
 
 @app.get("/api/runs/{run_id}/pages/{page_number}")
-def get_run_page(run_id: str, page_number: int) -> Response:
+def get_run_page(run_id: str, page_number: int, connection: Request) -> Response:
     """
     The rendered PNG of one page of the run's upload (numbered from 1), the same image the OCR
     read, so a reader can compare the text with the original scan.
@@ -451,6 +498,7 @@ def get_run_page(run_id: str, page_number: int) -> Response:
     storage = get_job_runner().storage
     if not 1 <= page_number <= rendered or not storage.exists(key):
         raise HTTPException(status_code=404, detail="Page not found.")
+    uat_log().record("page_image", participant_of(connection), once=True, run_id=run_id, page=page_number)
     return Response(
         storage.load(key),
         media_type="image/png",
@@ -459,7 +507,7 @@ def get_run_page(run_id: str, page_number: int) -> Response:
 
 
 @app.post("/api/runs/{run_id}/reviews", status_code=201)
-def submit_review(run_id: str, request: ReviewRequest) -> dict:
+def submit_review(run_id: str, request: ReviewRequest, connection: Request) -> dict:
     """
     A librarian approves, corrects or rejects a finished run. The AI outputs and the run status
     are not changed: the review (with any corrected text) is stored beside them, write-once.
@@ -476,13 +524,16 @@ def submit_review(run_id: str, request: ReviewRequest) -> dict:
         if value.strip() and value.strip() != _output_text(outputs, key).strip()
     }
     try:
-        return get_job_runner().add_review(
+        review = get_job_runner().add_review(
             run, decision=request.decision, reviewer=reviewer, note=request.note.strip(), corrections=corrections,
         )
     except RunNotFinishedError as exc:
         raise HTTPException(status_code=409, detail="The run has not finished yet, so it cannot be reviewed.") from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    uat_log().record("review", participant_of(connection), run_id=run_id, decision=review["decision"],
+                     number=review["number"], corrected=sorted(review["corrections"]))
+    return review
 
 
 def _output_text(outputs: dict, key: str) -> str:
@@ -493,7 +544,7 @@ def _output_text(outputs: dict, key: str) -> str:
 
 
 @app.get("/api/runs/{run_id}/export")
-def export_run(run_id: str, format: str = "docx") -> Response:
+def export_run(run_id: str, connection: Request, format: str = "docx") -> Response:
     """
     Download a finished run as a Word (.docx) or plain text (.txt) file: Jawi OCR text, Rumi,
     translation, summary and knowledge, with the run status and the AI-assisted warning.
@@ -507,6 +558,9 @@ def export_run(run_id: str, format: str = "docx") -> Response:
         data = build_export(record, fmt)
     except ExportNotReadyError as exc:
         raise HTTPException(status_code=409, detail="The run has not finished yet, so it cannot be exported.") from exc
+    reviews = record.get("reviews") or []
+    uat_log().record("export", participant_of(connection), run_id=run_id, format=fmt,
+                     review_number=reviews[-1]["number"] if reviews else None)
     return Response(
         data,
         media_type=EXPORT_FORMATS[fmt],
@@ -519,7 +573,7 @@ def export_run(run_id: str, format: str = "docx") -> Response:
 
 
 @app.get("/api/runs/{run_id}/events/poll")
-def poll_run_events(run_id: str, after: int = 0, wait: float = 10) -> dict:
+def poll_run_events(connection: Request, run_id: str, after: int = 0, wait: float = 10) -> dict:
     """
     The run's events after the first `after` ones, as plain JSON, for clients that cannot read
     the event stream (a Cloudflare quick tunnel does not carry it). Waits up to `wait` seconds
@@ -530,6 +584,9 @@ def poll_run_events(run_id: str, after: int = 0, wait: float = 10) -> dict:
     wait = min(max(wait, 0.0), MAX_POLL_WAIT_SECONDS)
     run = _get_run(run_id)
     events, finished = run.events_since(after, timeout=wait)
+    if finished and events:  # this browser has just received the end of the run
+        uat_log().record("run_end_seen", participant_of(connection), once=True, run_id=run_id,
+                         status=run.to_dict()["status"])
     return {
         "events": events,
         "next": after + len(events),

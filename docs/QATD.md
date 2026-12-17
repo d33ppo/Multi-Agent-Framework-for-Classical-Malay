@@ -396,6 +396,32 @@ Acceptance rule, chosen by the developer on 11 Dec 2026 and restored on 12 Dec 2
 
 Limitations to report: about 5 or 6 participants and one page, so every figure is indicative; the developer is the observer, so Lulus / Dibantu / Gagal is one person's judgement against the criteria above; SKAMA was validated for mobile apps and one phrase was adapted; the acceptance rule is a judgement, not a cited standard; participants use different devices and networks, and the tunnel adds delay that a deployed system would not have.
 
+### Amendment of 17 Dec 2026: unsupervised session, self-report plus server log
+
+Decided by the developer on 17 Dec 2026, one week before the session and before any participant has used the system. It replaces how task results are judged above; the six tasks, the rule that a task passes when more than half of the participants get Lulus, and the overall acceptance rule (at least 5 of 6 tasks and a majority yes or yes with improvements) are unchanged.
+
+**Why.** The hands-on UAT is set for Thursday 24 Dec 2026 as an open window (about 8 am to 2 pm Malaysia time, to be confirmed) in which Za'ba staff use the system on their own devices when they can, with no observer. Lulus / Dibantu / Gagal as written above needs someone watching each participant, which this format cannot give.
+
+**How each task result is now decided.**
+
+| Task | Participant's own report (Google Form) | Evidence the developer checks |
+| --- | --- | --- |
+| UAT-01 | Done without help / done after help / not done | Task log: an `upload` and a `run_end_seen` under the participant code |
+| UAT-02 | Same, plus the person and the place they name | The names match the run's knowledge output or translation |
+| UAT-03 | Same, plus their reason | The reason matches a sentence in that run's "Status semakan" |
+| UAT-04 | Same, plus the name and whether it is spelt right | Task log: `page_image` for their run; the name is one of that run's names to verify |
+| UAT-05 | Same | The saved review has their code as reviewer (task log `review`) |
+| UAT-06 | Same | Task log: `export` in Word format carrying their latest review number |
+
+- **Lulus:** "done without help" and the evidence is there or the answer matches.
+- **Dibantu:** "done after help" (asked someone, or read the guide during the task) and the evidence is there.
+- **Gagal:** "not done", or the evidence is missing, or the answer does not match the run. When the report and the log disagree, the log decides and the disagreement is reported.
+- The 3-minute limit is dropped, because nobody can time a participant's own actions apart from waiting. Minutes from first login to the end of the run, the review and the Word file are reported as description only (`scripts/uat_log_report.py`).
+- Each participant gets a code (P1 to P6) from the developer with the address, types it on the password page, and it becomes their reviewer name. The server runs with `UAT_LOG=true`. No name or IP address is logged; the Form asks for the code, not the name, to match the two.
+- The developer answers only technical failures during the window (server down, address not working). Any other help a participant asks for counts as Dibantu for that task, and the participant is asked to say so in the Form.
+
+**Added limitations.** Self-report tends to overstate success; colleagues may help each other in the library without saying so; the developer cannot see a participant struggle and recover; time on task is not measured; a participant who skips the code can only be matched by hand, which is reported. These make the task results weaker evidence than observation, and the report says so.
+
 ## Acceptance Criteria
 
 | Area | Acceptance Criteria |
