@@ -58,7 +58,7 @@ The QA plan verifies the FYP prototype from upload to OCR, agent processing, sto
 
 | ID | Test Case | Steps | Expected Result | Pass/Fail |
 | --- | --- | --- | --- | --- |
-| OCR-01 | Clear scanned Jawi page | Upload clear sample and run fine-tuned OCR. | OCR text is produced with confidence and stored in `ocr_results`. |  |
+| OCR-01 | Clear scanned Jawi page | Upload clear sample and run fine-tuned OCR. | OCR text is produced with a confidence per line and stored in the run record (`stages.ocr`, locally and in the Supabase `stage_results` copy). Corrected 18 Dec 2026: the `ocr_results` table of the first plan was never built (`docs/DATABASE_SCHEMA.md`). |  |
 | OCR-02 | Blurry scanned Jawi page | Upload blurry sample and run OCR. | OCR either produces low-confidence result or marks `needs_review`. |  |
 | OCR-03 | Low OCR confidence | Use sample expected to produce weak OCR. | System preserves OCR text and warns that downstream output may be unreliable. |  |
 | OCR-04 | Missing text region | Upload page with cropped/missing text. | System logs issue and marks result for review. |  |
@@ -91,7 +91,7 @@ The QA plan verifies the FYP prototype from upload to OCR, agent processing, sto
 | --- | --- | --- | --- | --- |
 | AG-01 | Run full pipeline | Run pipeline on valid OCR result. | All agents complete and outputs are stored. |  |
 | AG-02 | Stop on missing OCR | Run pipeline without OCR result. | API returns validation error. |  |
-| AG-03 | Low-confidence OCR pipeline | Run pipeline on low-confidence OCR. | System blocks or flags run unless user allows continuation. |  |
+| AG-03 | Low-confidence OCR pipeline | Run pipeline on low-confidence OCR. | Not implemented as written (18 Dec 2026). Low-confidence lines are counted (`low_confidence_lines`, technical view) but neither block nor flag the run, because the threshold is not calibrated. The agreement gate and the output checks flag such runs in practice. |  |
 | AG-04 | Invalid agent JSON output | Mock invalid JSON from Knowledge Extraction Agent. | System makes one JSON repair call. If the output is still invalid, the stage is marked incomplete and no further LLM call is made. |  |
 | AG-05 | Failed LLM/API call | Mock an LLM stage that raises. | Stage is retried up to 2 times with backoff. It completes if a later attempt succeeds; otherwise the last valid output is passed through and the stage is marked incomplete. `attempts` is recorded. |  |
 | AG-07 | Retry scope | Mock empty output from an LLM stage, and a failing romanisation method. | Neither is retried: each is called once. |  |
@@ -108,7 +108,7 @@ The QA plan verifies the FYP prototype from upload to OCR, agent processing, sto
 | AG-18 | Grounding check | Summaries with numbers and names that are and are not in the translation. | Missing numbers and names are listed in `ungrounded_numbers` / `ungrounded_names` (`195` is not found inside `1950`; names match case-insensitively; sentence starters, titles and common Malay words in first position that the summary never capitalises mid-sentence are ignored: "Walaupun" is not flagged, "Fatmawati" is). |  |
 | AG-20 | Advisory entity-source check | Knowledge output with a name the agents filled in, a modernised spelling, and common words; run the pipeline. | The filled-in name is listed under `entity_sources.advisories` (`unverified_entities`), the modernised spelling (muhammadiah, Muhammadiyah) and common words are not, and `flag_count` and `needs_review` do not change. |  |
 | AG-19 | Output flags route to review without stopping the run | Fake a one-sentence summary and an English translation; make the checks crash. | The pipeline finishes with the outputs untouched, `output_checks_done` precedes `pipeline_done`, `needs_human_review` is true, and an upload run ends as `needs_review` with `output_checks` and `provenance` stored. A crash in the checks becomes `{error, needs_review: true}`. A clean run stays `completed`. |  |
-| AG-06 | Agent contradiction | Mock translation contradicting source meaning. | System flags contradiction for human review. |  |
+| AG-06 | Agent contradiction | Mock translation contradicting source meaning. | Not implemented (18 Dec 2026). No check compares the meaning of the translation with the source; the librarian review in "Status semakan" is the safeguard, and every translation is labelled AI-assisted. |  |
 
 ## Romanisation Test Cases
 
@@ -170,7 +170,7 @@ Once only. The test run folder is never overwritten and the copy in `v4/` is nev
 | ID | Test Case | Steps | Expected Result | Pass/Fail |
 | --- | --- | --- | --- | --- |
 | TR-01 | Translate valid romanised text | Run Translation Agent. | Modern Malay translation is produced. |  |
-| TR-02 | Hallucinated translation | Mock translation with unsupported added meaning. | Human review or consistency check flags output. |  |
+| TR-02 | Hallucinated translation | Mock translation with unsupported added meaning. | Not implemented as written (18 Dec 2026). The FR06 check (AG-16) catches a translation in the wrong language or of the wrong length, and the grounding check (AG-18) catches names and numbers in the summary that are not in the translation; added meaning inside the translation is left to the librarian review. |  |
 | TR-03 | Human rubric evaluation | Two raters who are not the developer rate a sample for adequacy and fluency (1-5); run `stage_metrics.py rubric`. | Mean and sample standard deviation per criterion, overall and per rater, and quadratic weighted Cohen's kappa between the two raters on the items both rated (`null` with another number of raters or no expected disagreement). Unit test: ratings 1 3 5 5 vs 1 4 5 4 give kappa 0.9 by hand. No LLM-as-a-judge. With `passage_id` and `condition` columns the CLI prints `rubric_report` (TR-04). |  |
 | TR-04 | Rubric report | `stage_metrics.rubric_report` on ratings with conditions, raters and error tags (OMIT, ADD, NAME, MEAN, OLD), and on ratings with adequacy and NAME only (amendment of 12 Dec 2026), where fluency and the other tags are absent from the report, not zero. | Item score = mean of its raters; tag value = share of its raters who ticked it. Per condition: means with 95% bootstrap intervals over passages (10,000 resamples, seed 42), share of items with adequacy 4 or more, tag rates, per-rater summary. Agreement on shared items: quadratic kappa, exact and within-1 agreement, mean rater difference, per-tag agreement and Cohen's kappa. C2 minus C1 as a paired difference by passage. Out-of-range scores and unknown tag values are refused. |  |
 | TR-05 | Downstream harness | `scripts/eval_downstream.py` with the mock runtime on synthetic gold rows and OCR predictions. | Passages close before a row that would pass 150 words unless under 80. `generate` writes passages, translations (C1, C2 per passage), articles (C1, C2, C3), provenance (prompt hashes, response model ids, gold, OCR and lookup SHA-256) and a manifest; a test run is never overwritten, other splits need `--overwrite`, C3 only on test, a live test run needs a clean checkout, and a changed output fails the manifest. `sheets` gives every rater the same items in the same order (both outputs of 4 passages by default, `--passages`, chosen by article in proportion to its passage count by largest remainder with seed 42; amendment of 10 Dec 2026), hides the condition, puts the two outputs of a passage in different halves and never in adjacent rows, writes one sheet per rater (`<rater>_rating.xlsx`) with the source, the translation, one adequacy score and one NAME tick (amendment of 12 Dec 2026), is written as .xlsx with Malay headers, a 1-5 dropdown and a TRUE/FALSE tick, needs exactly two different primary raters (`--raters`, default `zaba,hasnoor`) plus any backup experts (`--backup`) and peers (`--peers`), and runs once. `--replace-unrated` swaps earlier sheets for this layout only when no sheet holds a score, tick or comment and the items are the same, and moves the old key and sheets to `superseded_sheets/<time>/`. `add-raters` adds backups or peers later with the same items. Unit tests also cover the rater rule: the primary pair, a backup stepping in, a peer never stepping in, and every returned sheet reported. `--pilot N` is the developer's layout check, not a rater pilot: both outputs of N random passages (`--pilot` alone means 1), refused on the test split. The key (`rating_key.json`) sits next to, not inside, the sheets folder. `merge` lists a missing or blank sheet as not returned and refuses a partly filled sheet, out-of-range ratings and a sheet whose items differ from the key. `report` scores each split on its own and all splits together, and judges the pre-registered targets on the test run. |  |
@@ -294,7 +294,7 @@ Effect on targets and reporting:
 | ID | Test Case | Steps | Expected Result | Pass/Fail |
 | --- | --- | --- | --- | --- |
 | KE-01 | Extract entities and topics | Run Knowledge Extraction Agent. | JSON has exactly `people`, `places`, `dates`, `organizations`, `themes`, `key_claims` as lists of strings, plus an `evidence` list. Unknown keys are dropped. |  |
-| KE-02 | Inconsistent extracted entity | Mock entity not supported by translation/source. | System flags entity for review. |  |
+| KE-02 | Inconsistent extracted entity | Mock entity not supported by translation/source. | Partly implemented (18 Dec 2026): the entity is listed as advisory under `entity_sources.advisories` (AG-20) but does not route the run to review. |  |
 | KE-03 | Invalid JSON extraction | Return malformed JSON, or JSON that breaks the schema. | One repair call. If the repaired output is valid it is used; otherwise the stage is marked incomplete. |  |
 | KE-04 | Compare to annotation | Run `stage_metrics.py knowledge` against manually tagged gold entities. | Per-article scores and micro and macro precision/recall/F1, overall and per field. A gold item with "\|" variants matches a prediction equal to any variant (case-insensitive, whitespace collapsed), each gold item is matched once (maximum one-to-one matching), and repeated predictions count once. A field with an empty gold list is "n/a" for that article, left out of every average, and its predictions are listed under `na_field_predictions`. A row without `gold` uses the locked reference. |  |
 | KE-07 | Normalised match and empty gold fields | `stage_metrics.entity_f1` with `normalised=True` and gold fields left empty. | Normalised match: lowercase, delete `. , ' -`, strip leading personal titles (royal titles stay; for dates also `tahun`/`pada`), then `ch`->`c`, `sh`->`sy`, initial `dz`->`z`. `micro_empty_gold_fp` counts distinct predictions in empty gold fields as false positives (the primary result for exhaustive references); `micro` keeps them n/a. |  |
@@ -310,10 +310,10 @@ Effect on targets and reporting:
 | ERR-12 | Upload over `MAX_UPLOAD_MB` or `MAX_UPLOAD_PAGES` | Return `413` and store nothing. |  |
 | ERR-13 | Unknown run id | `GET /api/runs/{id}`, its event stream and its page images return `404`. A page number outside the rendered pages also returns `404`. |  |
 | ERR-03 | External API unavailable | Retry up to 2 times with backoff; otherwise pass the last valid output through and mark the stage incomplete. |  |
-| ERR-04 | Supabase write failure | Retry and log failure. |  |
+| ERR-04 | Supabase write failure | No retry (corrected 18 Dec 2026). The local copy is complete and stays the main store; the failure is logged and `GET /api/health` shows the last copy error; `python scripts/supabase_check.py --backfill` copies missed runs later (`tests/test_supabase_sync.py`). |  |
 | ERR-05 | Missing gold standard | Run pipeline but mark metrics unavailable. |  |
 | ERR-07 | Stage timeout or empty output | Runtime Fault Handler logs, passes through last valid output, flags stage incomplete. |  |
-| ERR-06 | Human reviewer correction | Store correction in `validation_reviews` and preserve original output. |  |
+| ERR-06 | Human reviewer correction | Store the correction as a new review record (`runs/{id}/reviews/`, copied to the Supabase `reviews` table) and keep the AI output unchanged; a later review is added, never written over (`tests/test_reviews.py`). Corrected 18 Dec 2026: the `validation_reviews` table of the first plan became `reviews`. |  |
 | ERR-08 | LLM key missing, or external API not allowed | `POST /api/pipeline/run` returns `503` and no mock text. With `APP_MODE=demo_mock` it runs and reports `mode: mock`. |  |
 | ERR-09 | Model not on the server allowlist | Return `400`. No LLM call is made. |  |
 | ERR-10 | Input text over `MAX_TEXT_CHARS` | Return `413`. |  |
@@ -351,6 +351,25 @@ Added 17 Dec 2026. Every automated test file has one level in `tests/levels.py`,
 | ST-04 | Server restarts while a run is in OCR | The run reads "failed" with "The server restarted before this run finished.", no stage left "running", history shows it failed, and a new upload on the restarted server completes. |  |
 | ST-05 | Connection drops mid-run and the page is reloaded | The run carries on in the server; a new page (logged in again) continues polling from the events it had and the two parts together equal the stored events exactly. |  |
 | ST-06 | Refused uploads, then a good one | A Word file named `.pdf` `400`, a damaged PDF `422`, a password-protected PDF `422`, 4 pages over a limit of 3 `413`, a file over 1 MB `413`, a second upload while the queue limit is 1 `503`; nothing is stored for any of them, and the next good uploads finish. |  |
+
+### System tests on the real models (rehearsal, 21 to 23 Dec 2026)
+
+Added 18 Dec 2026. ST-01 to ST-06 run with OCR fixtures and a faked OpenRouter. ST-07 to ST-18 are the same user functions run by hand on the developer's laptop with the real TrOCR v2, YOLO v2 and OpenRouter models, on 1950_07_003 (not a locked test article), through the tunnel unless stated. Each needs a screenshot, numbered as its figure in the report, and the date it passed.
+
+| ID | System test | Expected result | Pass/Fail |
+| --- | --- | --- | --- |
+| ST-07 | Upload a one-page PDF | The run finishes; scan, Jawi, Rumi, translation, summary and key information all appear. |  |
+| ST-08 | Upload a 3-page PDF | Pages are read in order; page buttons show each page image. |  |
+| ST-09 | Upload a PNG and a JPEG of a page | Both are accepted and run like a PDF page. |  |
+| ST-10 | Paste Jawi text (on `http://127.0.0.1:8000`, where the paste tab is shown) | The agents run without OCR. |  |
+| ST-11 | Read "Status semakan" for a flagged run (1950_07_003 is flagged by the gate) | The reasons are in Malay, and the run is "Perlu disemak". |  |
+| ST-12 | Approve, correct, change the decision, reject | The AI text is unchanged; corrected words are marked in the tab; every review is listed in the history. |  |
+| ST-13 | Download Word and text; print to PDF | The Word file opens in Microsoft Word with Jawi right to left; print to PDF works in Chrome and Edge. |  |
+| ST-14 | Close the browser mid-run, open it again | The run carries on and opens again from "Dokumen terdahulu". |  |
+| ST-15 | Check the Supabase copy | Within a minute the run is in `documents`, `pipeline_runs`, `stage_results` and, after a review, `reviews`; `scripts/supabase_check.py` passes. |  |
+| ST-16 | Upload a .docx and a file over the size limit | Both are refused with a Malay message; nothing is stored. |  |
+| ST-17 | On `http://127.0.0.1:8000` (the tunnel needs the internet), turn the laptop's Wi-Fi off as soon as the translation step starts, for about 1 minute | The run ends "Perlu disemak" with the OCR text and Rumi kept and a Malay cause; nothing is lost. |  |
+| ST-18 | Open "Butiran teknikal" | Model, OCR device and confidence, agreement, checks, timings and provenance are shown; closing it returns to the reader view. |  |
 
 Performance under load is measured on the real laptop, not in the automated suite: `scripts/load_rehearsal.py` sends six simulated users through the tunnel during the rehearsal and records each one's queue wait, processing time and total wait (`docs/UAT_TUNNEL.md`). A dependency check before each session is `scripts/preflight.py` (ERR-24).
 
@@ -437,7 +456,7 @@ Decided by the developer on 17 Dec 2026, one week before the session and before 
 | Agents | All agent stages produce stored outputs with status and confidence/uncertainty where possible. |
 | Gold standard | Manual references are used for OCR and agent evaluation. |
 | Failure handling | Low confidence, invalid JSON, failed API calls, and unreadable scans are handled without silent data loss. |
-| Review | Human review comments are stored in `validation_reviews` separately from agent output. |
+| Review | Human reviews are stored in `reviews` separately from agent output. |
 | Demo | Full local prototype demo can be completed on selected samples. |
 
 ## Pass/Fail Table
