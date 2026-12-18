@@ -358,18 +358,20 @@ Added 18 Dec 2026. ST-01 to ST-06 run with OCR fixtures and a faked OpenRouter. 
 
 | ID | System test | Expected result | Pass/Fail |
 | --- | --- | --- | --- |
-| ST-07 | Upload a one-page PDF | The run finishes; scan, Jawi, Rumi, translation, summary and key information all appear. |  |
-| ST-08 | Upload a 3-page PDF | Pages are read in order; page buttons show each page image. |  |
-| ST-09 | Upload a PNG and a JPEG of a page | Both are accepted and run like a PDF page. |  |
-| ST-10 | Paste Jawi text (on `http://127.0.0.1:8000`, where the paste tab is shown) | The agents run without OCR. |  |
-| ST-11 | Read "Status semakan" for a flagged run (1950_07_003 is flagged by the gate) | The reasons are in Malay, and the run is "Perlu disemak". |  |
-| ST-12 | Approve, correct, change the decision, reject | The AI text is unchanged; corrected words are marked in the tab; every review is listed in the history. |  |
-| ST-13 | Download Word and text; print to PDF | The Word file opens in Microsoft Word with Jawi right to left; print to PDF works in Chrome and Edge. |  |
-| ST-14 | Close the browser mid-run, open it again | The run carries on and opens again from "Dokumen terdahulu". |  |
-| ST-15 | Check the Supabase copy | Within a minute the run is in `documents`, `pipeline_runs`, `stage_results` and, after a review, `reviews`; `scripts/supabase_check.py` passes. |  |
-| ST-16 | Upload a .docx and a file over the size limit | Both are refused with a Malay message; nothing is stored. |  |
-| ST-17 | On `http://127.0.0.1:8000` (the tunnel needs the internet), turn the laptop's Wi-Fi off as soon as the translation step starts, for about 1 minute | The run ends "Perlu disemak" with the OCR text and Rumi kept and a Malay cause; nothing is lost. |  |
-| ST-18 | Open "Butiran teknikal" | Model, OCR device and confidence, agreement, checks, timings and provenance are shown; closing it returns to the reader view. |  |
+| ST-07 | Upload a one-page PDF | The run finishes; scan, Jawi, Rumi, translation, summary and key information all appear. | Pass, 18 Dec 2026 (`04_ST07_real_run`) |
+| ST-08 | Upload a 3-page PDF | Pages are read in order; page buttons show each page image. | Pass, 18 Dec 2026 (`06_ST08_3page`) |
+| ST-09 | Upload a PNG and a JPEG of a page | Both are accepted and run like a PDF page. | Pass, 18 Dec 2026, with finding F3 on low-resolution images (`07_ST09_png`, `08_ST09_jpeg`) |
+| ST-10 | Paste Jawi text (on a server started with `python run_server.py --no-reload`; the paste tab is hidden whenever the server runs with `--tunnel`, on any address) | The agents run without OCR. | Pass, 18 Dec 2026 (`10_ST10_paste`) |
+| ST-11 | Read "Status semakan" for a flagged run (1950_07_003 is flagged by the gate) | The reasons are in Malay, and the run is "Perlu disemak". | Pass, 18 Dec 2026 (`04_ST07_real_run/ST11_01`) |
+| ST-12 | Approve, correct, change the decision, reject | The AI text is unchanged; corrected words are marked in the tab; every review is listed in the history. | Pass, 18 Dec 2026 (`05_ST12_ST13_review_export`) |
+| ST-13 | Download Word and text; print to PDF | The Word file opens in Microsoft Word with Jawi right to left; print to PDF works in Chrome and Edge. | Pass, 18 Dec 2026: Word 16 renders the Jawi right to left; print to PDF in Chrome and Edge (`05_ST12_ST13_review_export`) |
+| ST-14 | Close the browser mid-run, open it again | The run carries on and opens again from "Dokumen terdahulu". | Pass, 18 Dec 2026: closed during translation (`04_ST07_real_run/ST14_*`) |
+| ST-15 | Check the Supabase copy | Within a minute the run is in `documents`, `pipeline_runs`, `stage_results` and, after a review, `reviews`; `scripts/supabase_check.py` passes. | Pass, 18 Dec 2026: 1 + 1 + 7 rows and 3 reviews (`19_supabase_preflight`) |
+| ST-16 | Upload a .docx and a file over the size limit | Both are refused with a Malay message; nothing is stored. | Pass, 18 Dec 2026 (`02_refusals`) |
+| ST-17 | On `http://127.0.0.1:8000` (the tunnel needs the internet), turn the laptop's Wi-Fi off as soon as the translation step starts, for about 1 minute | The run ends "Perlu disemak" with the OCR text and Rumi kept and a Malay cause; nothing is lost. | Pass, 18 Dec 2026, simulated: outbound traffic sent to a dead proxy instead of turning Wi-Fi off (`16_ST17_offline`) |
+| ST-18 | Open "Butiran teknikal" | Model, OCR device and confidence, agreement, checks, timings and provenance are shown; closing it returns to the reader view. | Pass, 18 Dec 2026 (`04_ST07_real_run/ST18_*`) |
+
+Run on 18 Dec 2026 at 12796eb, evidence (92 screenshots, downloads and a check log per step) in `data/evidence/2026-12-18/` with its `README.md`. The runs used a scratch server on `127.0.0.1` with the `--tunnel` settings (password gate, polling, no reload) and a separate `STORAGE_DIR`, driven by Chrome and Edge; the Cloudflare address itself was not used, and the tunnel path is covered by the load rehearsal of 17 Dec (`data/rehearsal/`). The page was `1950_07_003` page 1; ST-08 and ST-09 used low-resolution `1950_07_002` page images. Each paid test ran once, $0.069 of OpenRouter credit in all. The same session confirmed live, with no credit spent: ERR-01, ERR-02 (password-protected and unopenable PDF), ERR-08 (through an upload), ERR-12, ERR-14, ERR-15, ERR-18, ERR-19 (a real `401` from a wrong key and a `402` from a local fake: one call per stage, no retry), ERR-21, ERR-22, ERR-23, ERR-24, ERR-25, DB-01 (copy error in `/api/health` with the network cut), and a blank page ending "Gagal" with no AI call. Findings, not fixed (code frozen): with the server down, a new upload says the document is still being processed, though nothing reached the server (F2); low-resolution images lose most lines and such a run can end "Selesai" (F3); a truncated PDF is repaired into a blank page and accepted instead of `422` (F1); a failed run still offers the review buttons (F5).
 
 Performance under load is measured on the real laptop, not in the automated suite: `scripts/load_rehearsal.py` sends six simulated users through the tunnel during the rehearsal and records each one's queue wait, processing time and total wait (`docs/UAT_TUNNEL.md`). A dependency check before each session is `scripts/preflight.py` (ERR-24).
 
