@@ -59,6 +59,8 @@ class ConfigChecks(PreflightTestCase):
         self.assertEqual(list((self.tmp / "store").iterdir()), [])
 
     def test_a_long_page_limit_is_a_warning(self):
+        self.assertEqual(self.statuses(preflight.check_limits())["Page limit"], "PASS")  # default 5 since 18 Dec
+        os.environ["MAX_UPLOAD_PAGES"] = "30"
         self.assertEqual(self.statuses(preflight.check_limits())["Page limit"], "WARN")
         os.environ["MAX_UPLOAD_PAGES"] = "3"
         self.assertEqual(self.statuses(preflight.check_limits())["Page limit"], "PASS")

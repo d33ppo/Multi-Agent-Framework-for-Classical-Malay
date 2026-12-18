@@ -92,7 +92,7 @@ def check_storage() -> list[Check]:
 def check_limits() -> list[Check]:
     from job_runner import job_workers, max_queued_runs
 
-    pages = _get_int_env("MAX_UPLOAD_PAGES") or 30
+    pages = _get_int_env("MAX_UPLOAD_PAGES") or 5
     page_status = PASS if pages <= UAT_MAX_PAGES else WARN
     page_detail = f"MAX_UPLOAD_PAGES={pages}."
     if page_status == WARN:

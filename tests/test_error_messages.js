@@ -31,6 +31,7 @@ const CASES = [
   ["Model 'x/y' is not allowed. Allowed models: a", 'tidak dibenarkan'],
   ['Stage exceeded 180.0s timeout.', 'terlalu lama'],
   ['No OCR text was produced, so the agent stages were skipped.', 'Tiada teks Jawi dikesan'],
+  ['The page does not look like Jawi text, so the AI stages were skipped to save cost. Reason: only 3% of the letters read are Jawi.', 'tidak kelihatan seperti teks Jawi'],
   ['The server restarted before this run finished.', 'dimulakan semula'],
   ['The connection closed before the run finished. Run ID r1: its status is at /api/runs/r1.', 'Sambungan terputus'],
   ['Run not found.', 'tidak dijumpai'],

@@ -270,7 +270,9 @@ bucket "qalam" (or storage/ in local mode)
 - Only the 50 most recent finished runs are kept in memory; older ones are served from storage.
 - A timed-out stage cannot be cancelled (see "Runtime Fault Handler Behaviour").
 
-**Upload checks.** Before anything is stored: the file type is read from the first bytes of the content (PDF, PNG, JPEG), the size is limited by `MAX_UPLOAD_MB`, the document must open and have at most `MAX_UPLOAD_PAGES` pages, and the same model and key checks as the text endpoint apply. The upload file name is never used as a storage path.
+**Upload checks.** Before anything is stored: the file type is read from the first bytes of the content (PDF, PNG, JPEG), the size is limited by `MAX_UPLOAD_MB`, the document must open and have at most `MAX_UPLOAD_PAGES` pages (default 5), and the same model and key checks as the text endpoint apply. The upload file name is never used as a storage path.
+
+**Jawi check before the paid stages (18 Dec 2026).** After OCR, which runs locally, `input_check.check_jawi_text` checks that the text is Jawi at all: enough Arabic-script letters (`MIN_JAWI_LETTERS`, 10), mostly Arabic script (`MIN_JAWI_LETTER_SHARE`, 0.5) and enough words found by the Method B dictionary (`MIN_DICTIONARY_COVERAGE`, 0.3; the Jawi TrOCR writes Jawi-looking letters even for an English page). If any fails, romanisation, the gate and the three LLM stages are skipped, so an English PDF, a photo or a blank page spends no OpenRouter credit, and the run ends `failed` with "The page does not look like Jawi text..." (shown in Malay). The measured values are kept in `stages.ocr.jawi_check`. The limits are cautious so that a real Qalam page is never stopped; the agent workflow itself is unchanged. With the session password, `MAX_UPLOAD_MB`, `MAX_UPLOAD_PAGES`, `MAX_QUEUED_RUNS` and one job at a time, this bounds what one misused session can cost; the hard limit is the OpenRouter key's own credit limit.
 
 ## Validation Mechanisms
 

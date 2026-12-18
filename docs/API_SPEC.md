@@ -420,7 +420,8 @@ model=google/gemini-3.8-flash
 
 - The file type is decided from the first bytes of the content (PDF, PNG, JPEG). The file name and the `Content-Type` header are ignored.
 - The file may be at most `MAX_UPLOAD_MB` megabytes (default 25). A request whose `Content-Length` is clearly over the limit is refused before the body is read.
-- The document must open and may have at most `MAX_UPLOAD_PAGES` pages (default 30).
+- The document must open and may have at most `MAX_UPLOAD_PAGES` pages (default 5).
+- After OCR, a text that does not look like Jawi (too few Arabic-script letters, mostly Latin letters, or too few words in the Method B dictionary; `input_check.py`) skips every agent stage, so no OpenRouter credit is spent. The run ends `failed` with `error` "The page does not look like Jawi text, so the AI stages were skipped to save cost. Reason: ...", and `stages.ocr.jawi_check` holds the measured values and limits.
 - The model and key checks are the same as for `/api/pipeline/run`, and they run before anything is stored.
 - The OCR provider is chosen on the server: `OCR_PROVIDER` when set, otherwise `trocr` when `OCR_MODEL_PATH` is set, otherwise `tesseract`. The client cannot choose it. `ocr_provider` in the run record names the provider used.
 
