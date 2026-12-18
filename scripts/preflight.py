@@ -13,7 +13,8 @@ when anything FAILs. It sends no manuscript text anywhere and never prints a key
 What it checks: session password; storage folder and free disk; upload and queue limits; the UAT task log; the OCR
 provider and its evaluated weights, and whether the GPU is used; Method B dictionary and Method A
 model (one short Jawi word each); OpenRouter key, its spending limit and one tiny live request
-("Reply with the word OK", no manuscript text) through the configured model; the Supabase copy;
+("Reply with the word OK", no manuscript text) through the configured model; Supabase (the main
+store with STORAGE_BACKEND=supabase: tables and a private bucket; otherwise the optional copy);
 the running server (gate on, polling mode, queue); and, if given, the public tunnel address.
 """
 
@@ -213,8 +214,15 @@ def check_openrouter(offline: bool) -> list[Check]:
 # ── Supabase ──────────────────────────────────────────────────────────────
 
 def check_supabase() -> Check:
+    from document_storage import storage_backend
     from supabase_sync import SupabaseMirror
 
+    try:
+        backend = storage_backend()
+    except ValueError as exc:
+        return Check("Supabase store", FAIL, str(exc))
+    if backend == "supabase":
+        return check_supabase_store()
     mirror = SupabaseMirror()
     if not mirror.enabled:
         return Check("Supabase copy", WARN, "not configured: runs are kept in local storage only.")
@@ -223,7 +231,28 @@ def check_supabase() -> Check:
     except Exception as exc:  # noqa: BLE001
         return Check("Supabase copy", WARN, f"{type(exc).__name__}: {exc}. Runs still work and stay local; "
                                             "run `python scripts/supabase_check.py --backfill` afterwards.")
-    return Check("Supabase copy", PASS, f"connected; pipeline_runs has {counts.get('pipeline_runs')} rows.")
+    return Check("Supabase copy", WARN, f"connected; pipeline_runs has {counts.get('pipeline_runs')} rows. "
+                                        "STORAGE_BACKEND is local, so files and runs are kept on this computer "
+                                        "and Supabase only gets a copy. Set STORAGE_BACKEND=supabase for the UAT.")
+
+
+def check_supabase_store() -> Check:
+    """STORAGE_BACKEND=supabase: the tables, the record/events columns and a private bucket must be there."""
+    try:
+        from supabase_store import build_supabase_store
+
+        storage, store = build_supabase_store()
+        result = store.check()
+    except Exception as exc:  # noqa: BLE001 - every problem here stops uploads
+        return Check("Supabase store", FAIL, f"{type(exc).__name__}: {exc}. Uploads will fail with a 503. "
+                                             "Check SUPABASE_URL and SUPABASE_SECRET_KEY, run supabase/schema.sql, "
+                                             "and open the Supabase dashboard in case the project is paused.")
+    bucket = result["bucket"]
+    if bucket["public"]:
+        return Check("Supabase store", FAIL, f"bucket '{bucket['bucket']}' is PUBLIC: anyone with a link can read "
+                                             "the scans. Make it private in Supabase > Storage.")
+    return Check("Supabase store", PASS, f"main store; private bucket '{bucket['bucket']}', "
+                                         f"pipeline_runs has {result['rows'].get('pipeline_runs')} rows.")
 
 
 # ── Running server and tunnel ─────────────────────────────────────────────

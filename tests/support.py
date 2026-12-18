@@ -28,6 +28,8 @@ CONTROLLED_ENV = (
     "SUPABASE_URL",
     "SUPABASE_SECRET_KEY",
     "SUPABASE_DISABLED",
+    "SUPABASE_BUCKET",
+    "STORAGE_BACKEND",
     "OPENROUTER_API_KEY",
     "ALLOW_EXTERNAL_MANUSCRIPT_API",
     "APP_MODE",
@@ -138,6 +140,7 @@ class EnvTestCase(unittest.TestCase):
         self.patch("httpx.Client.send", send_through(self.post))
         # Supabase copies use a requests.Session; a test that reaches the real one fails loudly.
         self.patch("requests.Session.request", mock.Mock(side_effect=AssertionError("unexpected network call")))
+        self.patch("supabase_sync._sleep", mock.Mock())  # no real wait between Supabase retries
 
     def answer_with(self, responder):
         self.post.side_effect = responder

@@ -87,15 +87,16 @@ def evidence(events: list[dict], run_reviews: dict[str, list[dict]]) -> list[dic
 
 
 def saved_reviews(storage: LocalStorage) -> dict[str, list[dict]]:
-    reviews: dict[str, list[dict]] = {}
-    for key in storage.list("runs/"):
-        parts = key.split("/")
-        if len(parts) == 3 and parts[2] == "run.json":
-            try:
-                reviews[parts[1]] = json.loads(storage.load(key))["record"].get("reviews") or []
-            except (OSError, ValueError, KeyError):
-                continue
-    return reviews
+    """Every run's reviews: from Supabase when it is the store (STORAGE_BACKEND=supabase), else from the folder."""
+    from document_storage import storage_backend
+
+    if storage_backend() == "supabase":
+        from supabase_store import build_supabase_store
+
+        return build_supabase_store()[1].reviews_by_run()
+    from job_runner import LocalRunStore
+
+    return LocalRunStore(storage).reviews_by_run()
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -6,13 +6,21 @@
 
 ## Implemented schema (Supabase, 4 tables, chosen 10 Dec 2026)
 
-The developer chose four tables, each used by the running system. They are created by `supabase/schema.sql` (paste into the Supabase SQL Editor once; running it again is safe) and written by `supabase_sync.py`.
+The developer chose four tables, each used by the running system, and (18 Dec 2026) one private Storage bucket. They are created by `supabase/schema.sql` (paste into the Supabase SQL Editor; running it again is safe and adds what is missing).
 
-**Local storage stays the main store.** The API reads runs from `storage/` (behind the `Storage` interface), so the demo never waits for the network. Each run is copied to Supabase in a background thread when it is created, when it finishes, and when a librarian reviews it. Every copy is an upsert of the run's full state, so a copy missed because of a network error is filled in by the next one. A failed copy is logged and shown in `GET /api/health` (`database.last_error`); it never fails or slows a run. `python scripts/supabase_check.py` proves the connection and table setup, and `--backfill` copies every saved local run.
+**Supabase is the only store (since 18 Dec 2026, `STORAGE_BACKEND=supabase`).** The developer decided that the UAT version keeps nothing on the laptop. `supabase_store.py` writes the tables directly and the API reads runs from them:
+
+- `pipeline_runs.record` holds the whole run record and `pipeline_runs.events` its progress events, which is what `GET /api/runs/{id}` and the event routes serve after a restart. The other columns are filled from the same record, so the table can be queried and reported on. The row is upserted after every stage, the documents, stage and review rows when the run is created, finishes or is reviewed.
+- The run record is a row, not a file, because it changes after every stage and the Storage CDN may serve an old copy of a replaced file for a while. Files in the bucket are write-once, so they are never stale.
+- The bucket `qalam` (`SUPABASE_BUCKET`) holds the files under the same keys as the local folder: `documents/{id}/original.{pdf,png,jpg}`, `documents/{id}/preview/page_NNNN.jpg` (the page copy shown on screen), `runs/{id}/ocr/page_NNNN.json` and `ocr_text.txt` (the original OCR output, write-once) and `runs/{id}/reviews/review_NNNN.json`. The full page PNG that OCR reads is rendered into a temporary folder on the OCR machine and deleted after the run; `?full=true` renders it again from the original.
+- The history list reads `pipeline_runs` with its `documents` and `reviews` (no manuscript text); restart recovery reads the rows still `pending` or `running`.
+- Every request has a 5 s connect and 30 s read limit and three attempts (on a timeout, a lost connection, 429 or 5xx). An upload or a read that still fails answers `503` with a Malay message. A progress save that fails does not stop the run; a final save that fails is retried every 30 s and the run is served from memory meanwhile (`GET /api/health` `database.unsaved_runs`).
+
+**Local mode (`STORAGE_BACKEND=local`, the default for tests and the CLI).** The API reads runs from `storage/`, and each run is copied to the tables in a background thread when it is created, when it finishes, and when a librarian reviews it (`supabase_sync.py`). Every copy is an upsert of the run's full state, so a copy missed because of a network error is filled in by the next one. A failed copy is logged and shown in `GET /api/health` (`database.last_error`); it never fails or slows a run. `record` and `events` stay null for these rows, so they are not opened from the history list in Supabase mode. `python scripts/supabase_check.py` proves the connection and table setup (and, in Supabase mode, the columns and a private bucket), and `--backfill` copies every saved local run.
 
 **Security.** The backend uses the project's secret key (`SUPABASE_SECRET_KEY`, never sent to the browser, never committed). Row Level Security is on with no policies, and `anon`/`authenticated` have no grants, so the public key can read or write nothing.
 
-**Manuscript data.** Statuses, timings and error messages are always copied. OCR text, agent outputs and corrected text are copied only when `ALLOW_EXTERNAL_MANUSCRIPT_API=true`, the same switch that allows sending text to OpenRouter. Uploaded files and page images are never copied; `documents.storage_key` says where the original is kept locally.
+**Manuscript data.** In Supabase mode the scans, the OCR text, the agent outputs and corrected text are all kept in Supabase: setting `STORAGE_BACKEND=supabase` is the explicit configuration for that. The bucket is private and has no policies, so only the backend's secret key can read it. In local mode, statuses, timings and error messages are always copied; OCR text, agent outputs and corrected text only when `ALLOW_EXTERNAL_MANUSCRIPT_API=true`; files are never copied. `documents.storage_key` is the key of the original file (in the bucket, or in the local folder).
 
 ```mermaid
 erDiagram
@@ -25,7 +33,7 @@ erDiagram
         text file_name
         text file_type "pdf, png, jpeg"
         int page_count
-        text storage_key "original file in local storage"
+        text storage_key "key of the original file in the bucket"
         timestamptz created_at
     }
     pipeline_runs {
@@ -49,6 +57,8 @@ erDiagram
         timestamptz created_at
         timestamptz started_at
         timestamptz finished_at
+        jsonb record "whole run record (Supabase mode)"
+        jsonb events "progress events (Supabase mode)"
     }
     stage_results {
         uuid run_id PK,FK

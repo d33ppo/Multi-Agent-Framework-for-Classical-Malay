@@ -45,6 +45,7 @@ LEVELS = {
         "test_reviews.py",
         "test_run_export.py",
         "test_run_history.py",
+        "test_supabase_store.py",
         "test_supabase_sync.py",
         "test_uat_log.py",
         "test_upload_jobs.py",
