@@ -45,7 +45,7 @@ LINE_DETECTOR_IMGSZ=1280
 OCR_NUM_BEAMS=1
 OCR_CONFIDENCE_THRESHOLD=0.60
 MAX_UPLOAD_MB=25
-MAX_UPLOAD_PAGES=30
+MAX_UPLOAD_PAGES=5
 PDF_RENDER_DPI=
 OCR_PROVIDER=
 OCR_FIXTURE_DIR=data/ocr_fixtures
@@ -85,7 +85,7 @@ These variables are read by the document upload route and the background job run
 | Variable | Default | Effect |
 | --- | --- | --- |
 | `MAX_UPLOAD_MB` | `25` | Largest file accepted by `POST /api/documents`. Larger files are rejected with `413`. |
-| `MAX_UPLOAD_PAGES` | `30` | Most pages one uploaded document may have. More pages are rejected with `413`. Set it to `3` for a hands-on UAT with a one-page article, so one long PDF cannot hold the queue for everyone. |
+| `MAX_UPLOAD_PAGES` | `5` | Most pages one uploaded document may have (one article; lowered from 30 on 18 Dec 2026). More pages are rejected with `413` before anything is stored. Set it to `3` for a hands-on UAT with a one-page article, so one long PDF cannot hold the queue for everyone. |
 | `PDF_RENDER_DPI` | `400` for `trocr`, `300` otherwise | Resolution used to render PDF pages to PNG images for OCR. When unset it follows the OCR provider: the TrOCR model and the YOLO line detector were trained on 400 DPI pages, so `trocr` gets 400. Setting it overrides this for every provider. The DPI is recorded in `stages.render.dpi` and `stages.ocr.render_dpi`. Image uploads keep their own resolution and record `null`. |
 | `OCR_PROVIDER` | see note | `trocr` runs the fine-tuned TrOCR model, `tesseract` runs the local Tesseract baseline, `fixture` reads saved text instead of running a model. When unset: `trocr` if `OCR_MODEL_PATH` is set, otherwise `tesseract`. |
 | `OCR_FIXTURE_DIR` | `data/ocr_fixtures` | Folder read by the fixture provider. |
@@ -101,6 +101,9 @@ These variables are read by the document upload route and the background job run
 | `OCR_CONFIDENCE_THRESHOLD` | `0.60` | Lines with a TrOCR confidence below this are flagged `low_confidence`. Not calibrated yet (task 3.6): the flag is a hint for the reviewer and does not change the run status. |
 | `OCR_BOX_PAD_X` | `0` | Padding added to the left and right of each detected line box before cropping, as a fraction of the box height. The usual 0.12 x height crop margin is added after it. Given boxes (`--gold-boxes`) are not padded. |
 | `OCR_BOX_PAD_Y` | `0` | The same, at the top and bottom of the box. |
+| `MIN_JAWI_LETTERS` | `10` | The OCR text must have at least this many Arabic-script letters, or the AI stages are skipped and the run fails with "does not look like Jawi text" (no OpenRouter credit spent). `0` turns the check off. |
+| `MIN_JAWI_LETTER_SHARE` | `0.5` | At least this share of the letters OCR read must be Arabic script (an English page read by a Latin OCR fails). `0` turns it off. |
+| `MIN_DICTIONARY_COVERAGE` | `0.3` | At least this share of the words must be found by the Method B dictionary (the Jawi TrOCR writes Jawi-looking letters even for an English page, but they rarely form Malay words). Cautious and not yet calibrated: each run keeps the measured values in `stages.ocr.jawi_check`, so read them from a real Qalam page and a non-Qalam page in the rehearsal before changing it. `0` turns it off. |
 | `STORAGE_BACKEND` | `local` | `supabase`: Supabase is the only store (files in its private bucket, run records in its tables; the UAT setting since 18 Dec 2026). This sends the scans and the manuscript text to Supabase, and setting it is the explicit permission for that. Needs `SUPABASE_URL`, `SUPABASE_SECRET_KEY` and `supabase/schema.sql` run once more (it adds the `record` and `events` columns and the bucket). `local`: the `STORAGE_DIR` folder is the store. Any other value stops the server at the first request. |
 | `SUPABASE_BUCKET` | `qalam` | The private Storage bucket used with `STORAGE_BACKEND=supabase`. `supabase/schema.sql` creates `qalam`. |
 | `STORAGE_DIR` | `storage` | With `STORAGE_BACKEND=local`, the folder for uploads, page copies, OCR output and run records. With `supabase`, only the UAT task log (`uat_log/`) is written here. It is listed in `.gitignore`. The full page images OCR reads are rendered into a temporary folder per run and deleted when the run ends, in both modes. |

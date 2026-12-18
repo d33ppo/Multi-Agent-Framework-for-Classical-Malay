@@ -37,6 +37,7 @@ from typing import Any
 
 from document_storage import Storage, StorageUnavailableError
 from fault_handler import run_stage
+from input_check import NOT_JAWI_ERROR, check_jawi_text, dictionary_coverage
 from llm_text_runtime import LLMTextRuntime, _get_int_env
 from ocr_providers import OCRProvider, PageImage, safe_document_name
 from pdf_render import iter_page_pngs, page_preview_jpeg, render_dpi
@@ -581,8 +582,15 @@ class JobRunner:
             self._save(run)
             page_paths = self._render(run, Path(workdir.name))
             ocr_text = self._ocr(run, page_paths, provider)
-            if ocr_text.strip():
+            jawi_check = check_jawi_text(ocr_text, dictionary_coverage) if ocr_text.strip() else None
+            if jawi_check is not None:
+                run.set_stage("ocr", jawi_check=jawi_check)
+            if jawi_check is not None and jawi_check["passed"]:
                 self._agents(run, ocr_text, runtime)
+            elif jawi_check is not None:
+                # Not Jawi (an English PDF, a photo): no OpenRouter credit is spent on it.
+                error = f"{NOT_JAWI_ERROR} Reason: {jawi_check['reason']}."
+                self._skip_agents(run, error)
             else:
                 error = "No OCR text was produced, so the agent stages were skipped."
                 self._skip_agents(run, error)

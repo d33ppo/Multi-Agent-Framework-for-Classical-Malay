@@ -37,6 +37,7 @@ LEVELS = {
         "test_access_gate.py",
         "test_frontend_assets.py",
         "test_hardening.py",
+        "test_input_check.py",
         "test_langchain_chain.py",
         "test_pipeline.py",
         "test_preflight.py",

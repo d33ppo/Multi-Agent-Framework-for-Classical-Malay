@@ -60,6 +60,8 @@
       () => ['Satu peringkat mengambil masa terlalu lama dan dihentikan. Sila cuba lagi.', 'A step took too long and was stopped. Please try again.']],
 
     // Upload runs.
+    [/does not look like Jawi text/i,
+      () => ['Halaman ini tidak kelihatan seperti teks Jawi, jadi terjemahan dan ringkasan tidak dijalankan. Sila muat naik imbasan halaman Majalah Qalam yang bertulisan Jawi.', 'This page does not look like Jawi text, so no translation or summary was made. Please upload a scan of a Majalah Qalam page written in Jawi.']],
     [/No OCR text was produced/i,
       () => ['Tiada teks Jawi dikesan pada imbasan ini, jadi terjemahan dan ringkasan tidak dijalankan. Pastikan fail ialah imbasan halaman bertulisan Jawi yang jelas dan tidak terbalik.', 'No Jawi text was found on this scan, so no translation or summary was made. Make sure the file is a clear, upright scan of a page in Jawi.']],
     [/server restarted before this run finished/i,

@@ -83,7 +83,9 @@ logger = logging.getLogger(__name__)
 DEFAULT_CORS_ORIGINS = "http://localhost:5173,http://localhost:8000"
 DEFAULT_MAX_TEXT_CHARS = 50000
 DEFAULT_MAX_UPLOAD_MB = 25
-DEFAULT_MAX_UPLOAD_PAGES = 30
+# One Majalah Qalam article is 1 to 4 pages; a longer PDF costs OCR time and OpenRouter credit for
+# everyone in the queue (lowered from 30 on 18 Dec 2026).
+DEFAULT_MAX_UPLOAD_PAGES = 5
 UPLOAD_FORM_OVERHEAD_BYTES = 64 * 1024  # multipart boundaries and the other form fields
 UPLOAD_ROUTE = "/api/documents"
 SSE_KEEPALIVE_SECONDS = 15
