@@ -324,6 +324,27 @@ class SupabaseJourneyTests(SupabaseUploadTestCase):
         self.assertEqual(full.content, render_page_png(original, "pdf", 2, run["stages"]["render"]["dpi"]))
         self.assertNotIn(page_image_key(run["document_id"], 2), self.fake.objects)
 
+    def test_page_switching_is_served_from_memory_without_waiting_for_supabase(self):
+        run = self.upload_article()
+        before = len(self.fake.requests)
+        self.fake.down = True  # even with Supabase away, recent pages still show
+        for page in (1, 2, 1):
+            response = self.client.get(f"/api/runs/{run['run_id']}/pages/{page}")
+            self.assertEqual((response.status_code, response.headers["content-type"]), (200, "image/jpeg"))
+            self.assertEqual(response.content, self.fake.objects[page_preview_key(run["document_id"], page)])
+        self.assertEqual(len(self.fake.requests), before)
+
+    def test_page_copy_is_read_from_supabase_once_after_a_restart(self):
+        run = self.upload_article()
+        self.use_supabase()
+        url = f"/api/runs/{run['run_id']}/pages/2"
+        self.assertEqual(self.client.get(url).status_code, 200)
+        downloads = lambda: sum(1 for method, address in self.fake.requests
+                                if method == "GET" and address.endswith("/preview/page_0002.jpg"))
+        self.assertEqual(downloads(), 1)
+        self.assertEqual(self.client.get(url).status_code, 200)
+        self.assertEqual(downloads(), 1)
+
     def test_health_names_supabase_as_the_main_store_without_the_key(self):
         self.upload_article()
         health = self.client.get("/api/health").json()["database"]
@@ -387,6 +408,21 @@ class FakeTimer:
 
     def cancel(self):
         pass
+
+
+class PreviewCacheTests(unittest.TestCase):
+    def test_oldest_pages_are_dropped_past_the_size_limit(self):
+        from job_runner import PreviewCache
+
+        cache = PreviewCache(max_bytes=10)
+        cache.put("a", b"1234")
+        cache.put("b", b"1234")
+        self.assertEqual(cache.get("a"), b"1234")  # "a" is now the most recently used
+        cache.put("c", b"1234")  # 12 bytes: "b" goes
+        self.assertIsNone(cache.get("b"))
+        self.assertEqual((cache.get("a"), cache.get("c")), (b"1234", b"1234"))
+        cache.put("huge", b"x" * 11)  # bigger than the whole cache: not kept
+        self.assertIsNone(cache.get("huge"))
 
 
 class BackendChoiceTests(EnvTestCase):

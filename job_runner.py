@@ -215,6 +215,40 @@ class Run:
             return self._changed.wait_for(lambda: self.finished, timeout)
 
 
+# Page copies shown on screen, kept in memory so switching pages does not wait for Supabase
+# (each copy is a few hundred KB; 64 MB holds about 150 pages, the newest first).
+DEFAULT_PREVIEW_CACHE_BYTES = 64 * 1024 * 1024
+
+
+class PreviewCache:
+    """A small, thread-safe, size-bounded memory cache of page JPEG copies, oldest dropped first."""
+
+    def __init__(self, max_bytes: int = DEFAULT_PREVIEW_CACHE_BYTES):
+        self.max_bytes = max_bytes
+        self._items: dict[str, bytes] = {}  # insertion order = use order
+        self._size = 0
+        self._lock = threading.Lock()
+
+    def get(self, key: str) -> bytes | None:
+        with self._lock:
+            data = self._items.pop(key, None)
+            if data is not None:
+                self._items[key] = data  # now the most recently used
+            return data
+
+    def put(self, key: str, data: bytes) -> None:
+        if len(data) > self.max_bytes:
+            return
+        with self._lock:
+            old = self._items.pop(key, None)
+            self._size -= len(old) if old is not None else 0
+            self._items[key] = data
+            self._size += len(data)
+            while self._size > self.max_bytes:
+                oldest = next(iter(self._items))
+                self._size -= len(self._items.pop(oldest))
+
+
 def _is_run_record_key(key: str) -> bool:
     parts = key.split("/")
     return len(parts) == 3 and parts[2] == "run.json" and bool(RUN_ID_PATTERN.match(parts[1]))
@@ -299,6 +333,7 @@ class JobRunner:
         # store is given (supabase_store.SupabaseRunStore when STORAGE_BACKEND=supabase).
         self.store = store or LocalRunStore(storage, mirror)
         self.mirror = getattr(self.store, "mirror", None) or DisabledMirror()
+        self.previews = PreviewCache()
         self.workers = workers or job_workers()
         self._pool = ThreadPoolExecutor(max_workers=self.workers, thread_name_prefix="pipeline-job")
         self._runs: dict[str, Run] = {}  # in submission order, which is also the order runs start in
@@ -652,7 +687,10 @@ class JobRunner:
     def _save_preview(self, document_id: str, number: int, png: bytes) -> None:
         """Keep the JPEG copy shown on screen. If it fails the page route makes it again from the original."""
         try:
-            self.storage.save(page_preview_key(document_id, number), page_preview_jpeg(png))
+            jpeg = page_preview_jpeg(png)
+            key = page_preview_key(document_id, number)
+            self.previews.put(key, jpeg)  # shown from memory even if the save below fails
+            self.storage.save(key, jpeg)
         except FileExistsError:
             pass
         except Exception:  # noqa: BLE001 - the screen copy must never stop OCR
