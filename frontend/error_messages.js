@@ -33,6 +33,9 @@
       () => ['Fail tidak dapat dibuka. Fail mungkin rosak. Simpan atau imbas semula dokumen, kemudian muat naik lagi.', 'The file could not be opened and may be damaged. Save or scan the document again, then upload it.']],
     [/The system is busy: (\d+) documents are waiting/i,
       m => [`Sistem sedang sibuk: ${m[1]} dokumen sedang menunggu giliran. Sila cuba muat naik semula dalam 5 hingga 10 minit.`, `The system is busy: ${m[1]} documents are waiting. Please upload again in 5 to 10 minutes.`]],
+    // Supabase, the store (STORAGE_BACKEND=supabase), could not be reached after three attempts.
+    [/online storage cannot be reached|SupabaseError/i,
+      () => ['Storan dalam talian tidak dapat dihubungi sekarang. Cuba lagi dalam beberapa minit. Jika masih gagal, sila hubungi pentadbir sistem.', 'The online storage cannot be reached right now. Try again in a few minutes. If it still fails, please contact the system administrator.']],
     [/OCR is not available|OCR model check failed/i,
       () => ['Model pembacaan Jawi (OCR) tidak tersedia pada pelayan. Sila hubungi pentadbir sistem.', 'Jawi text recognition (OCR) is not available on the server. Please contact the system administrator.']],
 

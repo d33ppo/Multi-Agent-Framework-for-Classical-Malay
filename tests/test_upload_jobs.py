@@ -24,7 +24,7 @@ from document_storage import LocalStorage
 from job_runner import STAGES, JobRunner, page_image_key, page_preview_key, run_key
 from llm_text_runtime import DEFAULT_MODEL
 from ocr_providers import FixtureOCRProvider
-from pdf_render import PREVIEW_MAX_WIDTH, page_preview_jpeg
+from pdf_render import PREVIEW_MAX_WIDTH, page_preview_jpeg, render_page_png
 from tests.support import (
     LIVE,
     FakeNeural,
@@ -228,8 +228,10 @@ class UploadRunTests(UploadTestCase):
             self.stored_files(),
             [
                 f"{document}/original.pdf",
-                f"{document}/pages/page_0001.png",
-                f"{document}/pages/page_0002.png",
+                # Only the screen copy of each page is kept; the PNG the OCR read was in a
+                # temporary folder for the run and is rendered again from the original on request.
+                f"{document}/preview/page_0001.jpg",
+                f"{document}/preview/page_0002.jpg",
                 f"{run_folder}/ocr/ocr_text.txt",
                 f"{run_folder}/ocr/page_0001.json",
                 f"{run_folder}/ocr/page_0002.json",
@@ -396,18 +398,49 @@ class RunPageImageTests(UploadTestCase):
         for page in (1, 2):
             with self.subTest(page=page):
                 url = f"/api/runs/{run['run_id']}/pages/{page}"
-                png = self.storage.load(page_image_key(run["document_id"], page))
+                png = render_page_png(self.storage.load(f"documents/{run['document_id']}/original.pdf"), "pdf", page,
+                                      run["stages"]["render"]["dpi"])
+                self.assertFalse(self.storage.exists(page_image_key(run["document_id"], page)))
                 shown = self.client.get(url)
                 self.assertEqual((shown.status_code, shown.headers["content-type"]), (200, "image/jpeg"))
                 self.assertEqual(shown.headers["x-content-type-options"], "nosniff")
                 self.assertTrue(shown.content.startswith(b"\xff\xd8\xff"))
-                # Made once and kept beside the page; the PNG the OCR read is not changed.
+                # Kept when the page was rendered; the full page is rendered again exactly as OCR saw it.
                 self.assertEqual(shown.content, self.storage.load(page_preview_key(run["document_id"], page)))
                 self.assertEqual(self.client.get(url).content, shown.content)
                 full = self.client.get(f"{url}?full=true")
                 self.assertEqual((full.status_code, full.headers["content-type"]), (200, "image/png"))
                 self.assertEqual(full.content, png)
-                self.assertEqual(self.storage.load(page_image_key(run["document_id"], page)), png)
+
+    def test_page_images_for_ocr_live_only_in_a_temporary_folder_for_the_run(self):
+        made = []
+        real = job_runner.tempfile.TemporaryDirectory
+
+        def recording(*args, **kwargs):
+            folder = real(*args, **kwargs)
+            made.append(Path(folder.name))
+            return folder
+
+        self.patch("job_runner.tempfile.TemporaryDirectory", recording)
+        self.write_fixture("article_1.txt", PAGE_1)
+        self.write_fixture("article_2.txt", PAGE_2)
+        run = self.finished_run(self.upload(make_pdf(pages=2)))
+        self.assertEqual(run["outputs"]["ocr_text"], f"{PAGE_1}\n{PAGE_2}")
+        self.assertEqual(len(made), 1)
+        self.assertFalse(made[0].exists())  # deleted when the run ended
+
+    def test_older_run_with_a_kept_png_still_shows_it(self):
+        self.write_fixture("scan.txt", PAGE_1)
+        run = self.finished_run(self.upload(make_image("png"), name="scan.png"))
+        # A run from before 18 Dec 2026: the PNG was kept and the screen copy made on first request.
+        legacy = make_image("png")
+        self.storage.save(page_image_key(run["document_id"], 1), legacy)
+        (self.storage.root / page_preview_key(run["document_id"], 1)).unlink()
+        url = f"/api/runs/{run['run_id']}/pages/1"
+        self.assertEqual(self.client.get(f"{url}?full=true").content, legacy)
+        shown = self.client.get(url)
+        self.assertEqual(shown.headers["content-type"], "image/jpeg")
+        self.assertEqual(self.storage.load(page_preview_key(run["document_id"], 1)), shown.content)
 
     def test_large_page_is_scaled_down_for_the_screen(self):
         buffer = io.BytesIO()
@@ -418,6 +451,7 @@ class RunPageImageTests(UploadTestCase):
 
     def test_page_is_still_shown_when_the_small_copy_cannot_be_made(self):
         self.patch("backend.main.page_preview_jpeg", mock.Mock(side_effect=OSError("broken image")))
+        self.patch("job_runner.page_preview_jpeg", mock.Mock(side_effect=OSError("broken image")))
         self.write_fixture("scan.txt", PAGE_1)
         run = self.finished_run(self.upload(make_image("png"), name="scan.png"))
         response = self.client.get(f"/api/runs/{run['run_id']}/pages/1")

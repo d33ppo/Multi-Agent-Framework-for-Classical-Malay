@@ -244,17 +244,21 @@ flowchart LR
 
 **Original OCR output.** The provider output is saved per page, and the joined article text is saved once, before any agent runs. Storage saves are write-once, so later stages cannot overwrite them. Agents receive the text as input, and their outputs go into the run record.
 
-**Storage interface.** All files go through `Storage` (`save`, `load`, `exists`, `list`). `LocalStorage` keeps them under `STORAGE_DIR` (default `storage/`, not committed) and stays the main store.
+**Storage interface.** All files go through `Storage` (`save`, `load`, `exists`, `list`), and run records through a run store (`create`, `save`, `publish`, `load`, `recent`, `unfinished_ids`). `STORAGE_BACKEND` picks the pair:
 
-**Supabase database copy.** When `SUPABASE_URL` and `SUPABASE_SECRET_KEY` are set, `JobRunner` hands each run record to `SupabaseMirror` (`supabase_sync.py`) when the run is created, when it finishes and when it is reviewed. One background thread upserts it into four tables (`documents`, `pipeline_runs`, `stage_results`, `reviews`; see `DATABASE_SCHEMA.md`) through Supabase's REST API. The API never reads from Supabase, so a slow or missing network cannot slow or fail a run; a failed copy is logged and reported in `GET /api/health`. Manuscript text is copied only when `ALLOW_EXTERNAL_MANUSCRIPT_API=true`; files and page images stay local.
+- `supabase` (the deployed setting since 18 Dec 2026, so the UAT version keeps no data on the laptop): `SupabaseStorage` keeps the files in a private Supabase Storage bucket and `SupabaseRunStore` keeps each run record in its `pipeline_runs` row (`record` and `events` columns), next to the `documents`, `stage_results` and `reviews` rows (`supabase_store.py`, `DATABASE_SCHEMA.md`). The API reads runs, history and restart recovery from Supabase. The record is a row rather than a file because it changes after every stage and the Storage CDN can serve a replaced file stale; bucket files are write-once. Requests have time limits and three attempts; an upload or read that still fails answers `503` with a Malay message, a failed progress save never stops a run, and a failed final save is retried every 30 s while the run is served from memory.
+- `local` (default; tests and CLI): `LocalStorage` keeps files under `STORAGE_DIR` (default `storage/`, not committed) and `LocalRunStore` writes `runs/{id}/run.json`. When `SUPABASE_URL` and `SUPABASE_SECRET_KEY` are set, `SupabaseMirror` (`supabase_sync.py`) upserts a copy of each run into the four tables in a background thread when it is created, finishes and is reviewed; manuscript text only with `ALLOW_EXTERNAL_MANUSCRIPT_API=true`, files never.
+
+The page images OCR reads are rendered into a temporary folder for each run (the OCR models run on the machine with the GPU) and deleted when the run ends. Only a smaller JPEG copy of each page is kept for the screen; the full page is rendered again from the original when asked for.
 
 ```text
-storage/
+bucket "qalam" (or storage/ in local mode)
   documents/{document_id}/original.pdf      the upload, unchanged
-  documents/{document_id}/pages/page_0001.png
-  runs/{run_id}/ocr/page_0001.json          provider output for one page
+  documents/{document_id}/preview/page_0001.jpg   page copy shown on screen, saved at render time
+  runs/{run_id}/ocr/page_0001.json          provider output for one page, write-once
   runs/{run_id}/ocr/ocr_text.txt            article OCR text, write-once
-  runs/{run_id}/run.json                    run record and events, rewritten after each stage
+  runs/{run_id}/reviews/review_0001.json    one librarian decision, write-once
+  runs/{run_id}/run.json                    local mode only: run record and events (Supabase mode: pipeline_runs row)
 ```
 
 **Job runner.** Runs execute on a thread pool inside the API process (`JOB_WORKERS`, default 1). There is no external queue. Extra uploads wait as `pending`, in upload order; the run status, the poll route and the event stream tell a waiting client its place and a rough wait, and an upload is refused with `503` once `MAX_QUEUED_RUNS` runs are unfinished. When the process starts, saved runs left `pending` or `running` by a stopped process are marked `failed`. Each run keeps its list of events, so `GET /api/runs/{id}/events` can replay them from the start and then follow the run live.
@@ -371,7 +375,7 @@ The planned `extracted_knowledge` table uses different field names (`entities`, 
 - The three LLM agents reach OpenRouter through LangChain `ChatOpenAI`. No other LangChain component makes a network call.
 - LangSmith tracing must stay off. If `LANGSMITH_TRACING` or `LANGCHAIN_TRACING_V2` is set to `true` together with a LangSmith key, LangChain uploads chain inputs and outputs, which are manuscript text, to LangSmith. This is outside the `ALLOW_EXTERNAL_MANUSCRIPT_API` check. Neither variable is set by this project, and the tests clear both.
 - Romanisation runs locally and sends nothing out. Method A downloads its model weights from HuggingFace on first use.
-- Uploaded documents, rendered pages, OCR output and run records stay on the machine under `STORAGE_DIR`. All three OCR providers used by the upload pipeline (`trocr`, `tesseract`, `fixture`) run locally. The `trocr` provider loads its models from local files only (`local_files_only` for `transformers`), and Ultralytics runs in offline mode with settings sync off, so it makes no network call.
+- With `STORAGE_BACKEND=supabase` (the UAT setting), uploaded documents, the page copies, OCR output, run records and reviews are kept in the Supabase project (private bucket, Row Level Security on, secret key on the backend only); setting it is the explicit configuration for sending manuscript data there. With `local` they stay on the machine under `STORAGE_DIR`. In both modes the full page images exist only in a temporary folder during OCR. All three OCR providers used by the upload pipeline (`trocr`, `tesseract`, `fixture`) run locally. The `trocr` provider loads its models from local files only (`local_files_only` for `transformers`), and Ultralytics runs in offline mode with settings sync off, so it makes no network call.
 - The API never substitutes mock text for a live result. Without a key, or without the flag, `POST /api/pipeline/run` returns `503`. Mock output is served only when `APP_MODE=demo_mock` is set, and such runs report `mode: mock`.
 - The client cannot choose an arbitrary model. `OPENROUTER_ALLOWED_MODELS` is the server-side allowlist, and `GET /api/config` exposes it so the frontend offers only those models.
 - CORS origins come from `CORS_ALLOWED_ORIGINS`, and `jawi_text` is limited by `MAX_TEXT_CHARS`.
@@ -385,7 +389,7 @@ The prototype is not deployed. For the hands-on UAT, participants reach the serv
 - **Bahasa Melayu / English.** `frontend/i18n.js` switches the page and the login page between Malay (default) and English and keeps the choice in `localStorage`. Static text carries its English in `data-en` attributes; text the script writes uses `I18n.L(malay, english)`; `frontend/error_messages.js` has both languages for every error rule and stage cause. The AI outputs and the downloaded Word and text files stay as generated (Malay); the technical view stays in English.
 - **No live event stream.** Quick tunnels do not carry Server-Sent Events. `run_server.py --tunnel` sets `LIVE_EVENTS=false`, and the page follows each run with `GET /api/runs/{run_id}/events/poll`, a long poll of at most 25 seconds that returns the same events. The page also falls back to polling when a stream breaks off before `pipeline_done`, and retries a dropped connection up to 5 times. The pasted-text mode streams only, so it is hidden in this mode.
 - **No reload, local address only.** `--tunnel` turns off uvicorn's reload (an edited file would otherwise restart the server and fail the running job) and listens on `127.0.0.1`, so the tunnel is the only way in from outside. It refuses to start without a password of at least 8 characters.
-- **Boundary.** Page images and outputs travel to participants through Cloudflare over HTTPS. Storage, OCR and the OpenRouter setting are unchanged: uploads stay under `STORAGE_DIR` on the laptop. A quick tunnel has no uptime guarantee and at most 200 requests in flight, which a session of about 6 participants stays well under.
+- **Boundary.** Page images and outputs travel to participants through Cloudflare over HTTPS. OCR and the OpenRouter setting are unchanged. With `STORAGE_BACKEND=supabase` the laptop keeps no uploads or runs (only the UAT task log and each run's temporary page folder); the server, OCR and the tunnel still run on it. A quick tunnel has no uptime guarantee and at most 200 requests in flight, which a session of about 6 participants stays well under.
 
 ## Retry Strategy
 
@@ -396,9 +400,9 @@ The prototype is not deployed. For the hands-on UAT, participants reach the serv
 | LLM agent call | Implemented in the Runtime Fault Handler. Retry up to 2 times on an exception or a timeout, with exponential backoff and jitter. Same prompt each time. Not retried on empty output, nor when OpenRouter refuses the key or the account (401, 402 no credit, 403: `LLMAccountError`, since 12 Dec 2026), because a retry fails the same way. The LangChain client itself does not retry. |
 | JSON parsing (Knowledge Extraction) | Implemented. One repair call that sends the invalid output back and asks for valid JSON only. No further retry. |
 | Romanisation Method A and Method B | No retry. Both run locally. |
-| Supabase write | Retry up to 3 times for temporary network errors. (Planned.) |
+| Supabase request | Implemented 18 Dec 2026 (`supabase_sync.send`). 5 s connect and 30 s read limit, three attempts with 1 s and 3 s waits, on a timeout, a lost connection, HTTP 429 or 5xx. Not retried on other 4xx (a setup error). A write-once upload that answers "already exists" after a lost answer counts as saved. In Supabase mode a final run save that still fails is retried every 30 s until it lands. |
 
-Retries must be logged in `system_logs` and linked to `agent_runs` where relevant. Until Supabase is connected they are written to the Python log.
+Retries are written to the Python log; `GET /api/health` shows the last Supabase error and the runs not yet saved.
 
 ## Fallback Strategy
 

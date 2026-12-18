@@ -8,11 +8,20 @@ Copy run records to the Supabase database (Postgres), as four tables:
 
 The tables are created by supabase/schema.sql (paste it into the Supabase SQL Editor once).
 
-Local storage stays the main store: the API reads runs from it and the demo never waits for the
-network. This module sends a copy of each run to Supabase in the background: when the run is
-created, when it finishes, and when a librarian reviews it. A failed copy is logged and kept as
-the last error; it never fails or slows a run. The next copy of the same run sends its full state
-again (an upsert), so a run that missed one copy is complete after the next.
+Two ways of using these tables:
+
+- STORAGE_BACKEND=supabase (the deployed setting since 18 Dec 2026): Supabase is the only store.
+  supabase_store.py writes the tables directly, with the full run record, and files go to a
+  private Storage bucket. See that module.
+- STORAGE_BACKEND=local (the default, used by the tests and the CLI): local storage is the main
+  store and this module sends a copy of each run to Supabase in the background (SupabaseMirror):
+  when the run is created, when it finishes, and when a librarian reviews it. A failed copy is
+  logged and kept as the last error; it never fails or slows a run. The next copy of the same run
+  sends its full state again (an upsert), so a run that missed one copy is complete after the next.
+
+Every request has a connect and a read time limit and is retried on a timeout, a lost connection,
+HTTP 429 or a 5xx answer (`send`), because one Supabase copy on 12 Dec 2026 hit a 10 s read timeout
+and was not retried.
 
 Turned on by SUPABASE_URL and SUPABASE_SECRET_KEY in .env (the secret key is used by the backend
 only and never reaches the browser). Manuscript text (OCR text and the agents' outputs) is only
@@ -27,19 +36,59 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Any
 
 import requests
 
+from document_storage import StorageUnavailableError
 from llm_text_runtime import env_flag, env_value, external_api_allowed
 
 logger = logging.getLogger(__name__)
 
 TABLES = ("documents", "pipeline_runs", "stage_results", "reviews")
-REQUEST_TIMEOUT_SECONDS = 10
+# (connect, read) seconds. Reading allows for a slow upload of a 25 MB scan on a home connection.
+REQUEST_TIMEOUT_SECONDS = (5, 30)
+# Waits between the three attempts of one request.
+RETRY_DELAYS_SECONDS = (1.0, 3.0)
+RETRY_STATUSES = {408, 429, 500, 502, 503, 504}
 MAX_ERROR_CHARS = 500
+_sleep = time.sleep  # replaced in tests
+
+
+class SupabaseError(StorageUnavailableError):
+    """Supabase refused a request or could not be reached. Its message never contains the key."""
+
+
+def send(session: Any, method: str, url: str, **kwargs: Any) -> tuple[Any, bool]:
+    """
+    One HTTP request to Supabase, tried up to three times on a timeout, a lost connection, HTTP 429
+    or a 5xx answer. Returns the last response and whether an earlier attempt was lost (so a
+    write-once upload that answers "already exists" after a retry is known to be our own).
+    Raises SupabaseError when every attempt failed to connect or ended in a retryable status.
+    """
+    kwargs.setdefault("timeout", REQUEST_TIMEOUT_SECONDS)
+    call = getattr(session, method.lower())
+    retried = False
+    for attempt in range(len(RETRY_DELAYS_SECONDS) + 1):
+        last = attempt == len(RETRY_DELAYS_SECONDS)
+        try:
+            response = call(url, **kwargs)
+        except (requests.ConnectionError, requests.Timeout) as exc:
+            if last:
+                raise SupabaseError(f"{type(exc).__name__}: {exc}"[:MAX_ERROR_CHARS]) from exc
+        except requests.RequestException as exc:  # e.g. a body that is not valid JSON: retrying cannot help
+            raise SupabaseError(f"{type(exc).__name__}: {exc}"[:MAX_ERROR_CHARS]) from exc
+        else:
+            if response.status_code not in RETRY_STATUSES:
+                return response, retried
+            if last:
+                raise SupabaseError(f"HTTP {response.status_code} {response.text[:300]}")
+        retried = True
+        _sleep(RETRY_DELAYS_SECONDS[attempt])
+    raise AssertionError("unreachable")
 
 
 def _now() -> str:
@@ -65,7 +114,8 @@ def document_row(record: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": _uuid(record["document_id"]),
         "file_name": record.get("file_name") or "",
-        "file_type": record.get("file_type"),
+        # Uploads say "jpg" (pdf_render.detect_file_type); the table's check allows pdf, png and jpeg.
+        "file_type": {"jpg": "jpeg"}.get(record.get("file_type"), record.get("file_type")),
         "page_count": record.get("page_count"),
         "storage_key": f"documents/{record['document_id']}/original.{record.get('file_type')}",
         "created_at": record.get("created_at"),
@@ -146,10 +196,6 @@ def review_row(run_id: str, review: dict[str, Any], *, include_text: bool) -> di
 # ── Client ──────────────────────────────────────────────────────────────
 
 
-class SupabaseError(Exception):
-    pass
-
-
 class SupabaseMirror:
     """Sends run records to Supabase in one background thread. Disabled when not configured."""
 
@@ -189,21 +235,22 @@ class SupabaseMirror:
     def _upsert(self, table: str, rows: list[dict[str, Any]], conflict: str) -> None:
         if not rows:
             return
-        response = self._session.post(
-            f"{self.url}/rest/v1/{table}",
-            params={"on_conflict": conflict},
-            json=rows,
-            headers=self._headers(),
-            timeout=REQUEST_TIMEOUT_SECONDS,
+        response, _ = send(
+            self._session, "POST", f"{self.url}/rest/v1/{table}",
+            params={"on_conflict": conflict}, json=rows, headers=self._headers(),
         )
         if response.status_code >= 300:
             raise SupabaseError(f"{table}: HTTP {response.status_code} {response.text[:300]}")
 
-    def push_run(self, record: dict[str, Any]) -> None:
-        """Upsert the document, the run and its stages and reviews. Runs in the caller's thread."""
-        include_text = external_api_allowed()
+    def push_run(self, record: dict[str, Any], *, extra_run_fields: dict[str, Any] | None = None,
+                 include_text: bool | None = None) -> None:
+        """
+        Upsert the document, the run and its stages and reviews. Runs in the caller's thread.
+        `extra_run_fields` adds columns to the run row (the full record when Supabase is the store).
+        """
+        include_text = external_api_allowed() if include_text is None else include_text
         self._upsert("documents", [document_row(record)], "id")
-        self._upsert("pipeline_runs", [run_row(record, include_text=include_text)], "id")
+        self._upsert("pipeline_runs", [{**run_row(record, include_text=include_text), **(extra_run_fields or {})}], "id")
         self._upsert("stage_results", stage_rows(record), "run_id,stage")
         reviews = [review_row(record["run_id"], review, include_text=include_text) for review in record.get("reviews") or []]
         self._upsert("reviews", reviews, "run_id,review_number")
@@ -232,11 +279,9 @@ class SupabaseMirror:
             raise SupabaseError("SUPABASE_URL and SUPABASE_SECRET_KEY are not both set in .env.")
         counts = {}
         for table in TABLES:
-            response = self._session.get(
-                f"{self.url}/rest/v1/{table}",
-                params={"select": "*", "limit": "1"},
-                headers={**self._headers(), "Prefer": "count=exact"},
-                timeout=REQUEST_TIMEOUT_SECONDS,
+            response, _ = send(
+                self._session, "GET", f"{self.url}/rest/v1/{table}",
+                params={"select": "*", "limit": "1"}, headers={**self._headers(), "Prefer": "count=exact"},
             )
             if response.status_code >= 300:
                 raise SupabaseError(f"{table}: HTTP {response.status_code} {response.text[:300]}")

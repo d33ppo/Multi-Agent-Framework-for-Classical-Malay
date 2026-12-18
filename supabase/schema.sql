@@ -1,5 +1,11 @@
--- Supabase database for the Classical Malay pipeline: 4 tables.
--- Paste this whole file into Supabase > SQL Editor > New query, then click Run. Running it again is safe.
+-- Supabase database for the Classical Malay pipeline: 4 tables and 1 private Storage bucket.
+-- Paste this whole file into Supabase > SQL Editor > New query, then click Run. Running it again is safe,
+-- and it is how an existing project gets the columns and the bucket added on 18 Dec 2026.
+--
+-- With STORAGE_BACKEND=supabase these are the system's only store: pipeline_runs.record holds the whole
+-- run record and pipeline_runs.events its progress events (what the API serves), and the bucket "qalam"
+-- holds the files (original upload, page copies shown on screen, OCR output per page, reviews).
+-- With STORAGE_BACKEND=local they only receive a copy, and record and events stay null.
 --
 --   documents       one row per uploaded file
 --   pipeline_runs   one row per pipeline run of a document (status, error, outputs)
@@ -14,7 +20,7 @@ create table if not exists public.documents (
     file_name    text not null default '',
     file_type    text check (file_type in ('pdf', 'png', 'jpeg')),
     page_count   integer check (page_count >= 0),
-    storage_key  text not null,              -- where the original file is kept in local storage
+    storage_key  text not null,              -- key of the original file in the bucket (or the local folder)
     created_at   timestamptz not null default now()
 );
 
@@ -67,8 +73,13 @@ create table if not exists public.reviews (
     primary key (run_id, review_number)
 );
 
+-- Added 18 Dec 2026 for STORAGE_BACKEND=supabase (null for rows copied from local storage).
+alter table public.pipeline_runs add column if not exists record jsonb;   -- the whole run record
+alter table public.pipeline_runs add column if not exists events jsonb;   -- its progress events, in order
+
 create index if not exists pipeline_runs_document_idx on public.pipeline_runs (document_id);
 create index if not exists pipeline_runs_created_idx on public.pipeline_runs (created_at desc);
+create index if not exists pipeline_runs_status_idx on public.pipeline_runs (status);
 
 alter table public.documents     enable row level security;
 alter table public.pipeline_runs enable row level security;
@@ -77,3 +88,10 @@ alter table public.reviews       enable row level security;
 
 revoke all on public.documents, public.pipeline_runs, public.stage_results, public.reviews from anon, authenticated;
 grant select, insert, update on public.documents, public.pipeline_runs, public.stage_results, public.reviews to service_role;
+
+-- The private bucket for the files (STORAGE_BACKEND=supabase). Private: only the backend's secret key
+-- can read or write it; there are no storage policies for the public key. Change the name here and in
+-- SUPABASE_BUCKET together. The 50 MB limit is the free plan's largest file; uploads stop at MAX_UPLOAD_MB.
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('qalam', 'qalam', false, 52428800)
+on conflict (id) do update set public = false;

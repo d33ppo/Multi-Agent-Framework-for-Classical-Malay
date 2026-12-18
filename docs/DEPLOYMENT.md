@@ -101,7 +101,9 @@ These variables are read by the document upload route and the background job run
 | `OCR_CONFIDENCE_THRESHOLD` | `0.60` | Lines with a TrOCR confidence below this are flagged `low_confidence`. Not calibrated yet (task 3.6): the flag is a hint for the reviewer and does not change the run status. |
 | `OCR_BOX_PAD_X` | `0` | Padding added to the left and right of each detected line box before cropping, as a fraction of the box height. The usual 0.12 x height crop margin is added after it. Given boxes (`--gold-boxes`) are not padded. |
 | `OCR_BOX_PAD_Y` | `0` | The same, at the top and bottom of the box. |
-| `STORAGE_DIR` | `storage` | Folder for uploads, rendered pages, OCR output and run records. It is listed in `.gitignore`. |
+| `STORAGE_BACKEND` | `local` | `supabase`: Supabase is the only store (files in its private bucket, run records in its tables; the UAT setting since 18 Dec 2026). This sends the scans and the manuscript text to Supabase, and setting it is the explicit permission for that. Needs `SUPABASE_URL`, `SUPABASE_SECRET_KEY` and `supabase/schema.sql` run once more (it adds the `record` and `events` columns and the bucket). `local`: the `STORAGE_DIR` folder is the store. Any other value stops the server at the first request. |
+| `SUPABASE_BUCKET` | `qalam` | The private Storage bucket used with `STORAGE_BACKEND=supabase`. `supabase/schema.sql` creates `qalam`. |
+| `STORAGE_DIR` | `storage` | With `STORAGE_BACKEND=local`, the folder for uploads, page copies, OCR output and run records. With `supabase`, only the UAT task log (`uat_log/`) is written here. It is listed in `.gitignore`. The full page images OCR reads are rendered into a temporary folder per run and deleted when the run ends, in both modes. |
 | `JOB_WORKERS` | `1` | Number of uploaded documents processed at the same time. Extra uploads wait, and the page shows each waiting user their place and an estimated wait. |
 | `MAX_QUEUED_RUNS` | `10` | Uploads waiting or running at once. One more is refused with `503` and a Malay "Sistem sedang sibuk" message, and nothing is stored. |
 | `RUN_SECONDS_ESTIMATE` | `150` | Seconds one run is assumed to take for the wait estimate, until this server has finished a run of its own; then the average of the last 10 runs is used. |
@@ -180,20 +182,25 @@ http://localhost:8000
 
 ## Supabase Setup
 
-Optional: without it the system runs on local storage only. See [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) for the four tables.
+Required for the UAT, where Supabase is the only store (`STORAGE_BACKEND=supabase`). Without it the system runs on local storage only. See [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) for the four tables and the bucket.
 
 1. Create a Supabase project in an organization where you are Owner or Admin (otherwise the API keys are hidden). Region: Southeast Asia (Singapore).
-2. In the project, open SQL Editor > New query, paste the whole of `supabase/schema.sql`, and click Run.
+2. In the project, open SQL Editor > New query, paste the whole of `supabase/schema.sql`, and click Run. A project set up before 18 Dec 2026 must run it once more: it adds the `record` and `events` columns of `pipeline_runs` and the private bucket `qalam`, and changes nothing else.
 3. Copy the Project URL (Connect dialog) and a secret key (Project Settings > API Keys, starts with `sb_secret_`) into `.env` as `SUPABASE_URL` and `SUPABASE_SECRET_KEY`. Never commit them and never put the secret key in frontend code.
-4. Run `python scripts/supabase_check.py`. It prints "Connection OK" and the row count of each table.
-5. Optional: `python scripts/supabase_check.py --backfill` copies the runs already saved under `storage/`.
+4. Add `STORAGE_BACKEND=supabase` to `.env` to make Supabase the only store.
+5. Run `python scripts/supabase_check.py`. It prints "Connection OK", the row count of each table and, with `STORAGE_BACKEND=supabase`, "Main store OK" with the private bucket.
+6. Optional, local mode only: `python scripts/supabase_check.py --backfill` copies the runs already saved under `storage/` to the tables (rows only; they are not opened from the history list in Supabase mode).
+
+Keep rehearsal runs out of the UAT history: the history list shows every run in the project. Either use a second free Supabase project for rehearsals (swap `SUPABASE_URL` and `SUPABASE_SECRET_KEY` in `.env`), or empty the tables (`truncate public.documents cascade;` in the SQL Editor) and the `qalam` bucket (Storage) after the last rehearsal. Both delete nothing else, but the second cannot be undone.
+
+A free Supabase project is paused after a week without use. Open the dashboard the day before a session; a paused project makes every upload answer `503` "Storan dalam talian tidak dapat dihubungi", and preflight reports it as `FAIL`. The free plan stores 1 GB of files: an upload keeps its original (at most `MAX_UPLOAD_MB`) and one JPEG of a few hundred KB per page, so a UAT session uses far less.
 
 ### Morning check before a session
 
-`python scripts/preflight.py` (with the server already running) checks everything a participant depends on and prints `PASS`, `WARN` or `FAIL` per item: session password, storage folder and free disk, page and queue limits, the evaluated OCR weights and the GPU, Method A and Method B on one Jawi word, the OpenRouter key (`GET /api/v1/key`) and one tiny live request through the configured model (`402` means no credit), the Supabase copy, and the running server (password gate on, polling mode, queue). `--public-url https://<words>.trycloudflare.com` also checks the tunnel from outside. `--offline` skips OpenRouter and `--quick` skips loading the models. It exits with 1 when anything fails, and never prints a key or sends manuscript text.
-6. Start the server, upload a page, and check Table Editor in Supabase: one new row in `documents` and `pipeline_runs`, seven in `stage_results`.
+`python scripts/preflight.py` (with the server already running) checks everything a participant depends on and prints `PASS`, `WARN` or `FAIL` per item: session password, storage folder and free disk, page and queue limits, the evaluated OCR weights and the GPU, Method A and Method B on one Jawi word, the OpenRouter key (`GET /api/v1/key`) and one tiny live request through the configured model (`402` means no credit), Supabase (with `STORAGE_BACKEND=supabase`: the tables, the new columns and a private bucket, `FAIL` when any is missing or the project is paused; with `local`: the optional copy, as a `WARN` that the UAT should use Supabase), and the running server (password gate on, polling mode, queue). `--public-url https://<words>.trycloudflare.com` also checks the tunnel from outside. `--offline` skips OpenRouter and `--quick` skips loading the models. It exits with 1 when anything fails, and never prints a key or sends manuscript text.
+7. Start the server, upload a page, and check Table Editor in Supabase: one new row in `documents` and `pipeline_runs` (with `record` filled), seven in `stage_results`, and in Storage > `qalam` the original and one JPEG per page.
 
-To stop copying without removing the key, set `SUPABASE_DISABLED=true`.
+In local mode, to stop copying without removing the key, set `SUPABASE_DISABLED=true` (with `STORAGE_BACKEND=supabase` it stops the server from starting instead).
 
 ## OCR Dependency Setup
 
@@ -360,3 +367,4 @@ Demo flow:
 | An OCR page is marked failed with "Stage exceeded ... timeout" | The page took longer than `OCR_PAGE_TIMEOUT_SECONDS` (default 600), usually on a CPU-only laptop. | Raise `OCR_PAGE_TIMEOUT_SECONDS` in `.env`, or run OCR on a GPU (`stages.ocr.device` shows which one ran). |
 | Knowledge extraction JSON invalid | LLM output did not follow schema. | One repair call is made automatically. If it still fails, the stage is marked incomplete for human review. |
 | Supabase write fails | Invalid key, table missing, network issue. | Check Supabase URL, keys, schema, and logs. |
+| Uploads and the history list answer `503` "Storan dalam talian tidak dapat dihubungi" | `STORAGE_BACKEND=supabase` and Supabase cannot be reached after three attempts: no internet, a paused free project, a wrong key, or `schema.sql` not run again after 18 Dec 2026. | Open the Supabase dashboard (resume the project if paused), run `python scripts/supabase_check.py`, then `python scripts/preflight.py`. A run that was already going finishes and is saved when Supabase is back (`GET /api/health` shows `unsaved_runs`). |

@@ -98,6 +98,11 @@ class RowTests(unittest.TestCase):
         self.assertEqual(run["document_id"], document_row(record)["id"])
         self.assertEqual(document_row(record)["storage_key"], f"documents/{DOC_ID}/original.pdf")
 
+    def test_jpeg_upload_fits_the_file_type_check_of_the_table(self):
+        row = document_row(sample_record(file_type="jpg"))
+        self.assertEqual(row["file_type"], "jpeg")  # schema.sql allows pdf, png, jpeg
+        self.assertTrue(row["storage_key"].endswith("/original.jpg"))  # the real key is unchanged
+
     def test_manuscript_text_only_when_allowed(self):
         with_text = run_row(sample_record(), include_text=True)
         self.assertEqual((with_text["ocr_text"], with_text["romanisation"], with_text["translation"]), ("ايبو", "ibu", "Ibu."))

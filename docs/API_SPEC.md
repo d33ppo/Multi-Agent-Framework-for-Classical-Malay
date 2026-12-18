@@ -12,7 +12,7 @@ Routes under `/api/` exist in `backend/main.py` today and are marked "implemente
 
 | Implemented route | Covers this part of the planned API |
 | --- | --- |
-| `GET /api/health` | Health check. Also reports the Supabase copy: `{"status": "ok", "version": "0.1.0", "database": {"backend": "supabase" or "local_only", "enabled", "copies_manuscript_text", "last_success", "last_error", "last_error_at"}, "queue": {"unfinished", "max", "workers"}}`. `queue.unfinished` counts upload runs waiting or running in this process. Never contains a key. |
+| `GET /api/health` | Health check. Also reports where runs are kept: `{"status": "ok", "version": "0.1.0", "database": {...}, "queue": {"unfinished", "max", "workers"}}`. With `STORAGE_BACKEND=supabase`, `database` is `{"backend": "supabase", "role": "main store", "enabled": true, "bucket", "copies_manuscript_text": true, "unsaved_runs", "last_success", "last_error", "last_error_at"}`, where `unsaved_runs` counts finished runs whose final save is still being retried. With `local` it describes the optional copy: `{"backend": "supabase" or "local_only", "enabled", "copies_manuscript_text", "last_success", "last_error", "last_error_at"}`. `queue.unfinished` counts upload runs waiting or running in this process. Never contains a key. |
 | `GET /api/config` | Not in the planned API. |
 | `POST /api/pipeline/run` | Agent pipeline on pasted Jawi text. |
 | `POST /api/documents` | `POST /documents`, `POST /documents/{document_id}/ocr` and `POST /ocr-results/{ocr_result_id}/pipeline` in one call: upload, OCR and the agent pipeline run as one background job. |
@@ -29,7 +29,9 @@ Routes under `/api/` exist in `backend/main.py` today and are marked "implemente
 
 **Session password.** When `ACCESS_PASSWORD` is set, every route except `GET /login`, `POST /api/login` and `POST /api/logout` needs the access cookie that `POST /api/login` sets. Without it, routes under `/api/` answer `401` and every other path (the page, `/assets/...`, `/docs`) redirects to `/login` with `303`. When `ACCESS_PASSWORD` is unset, nothing changes and the login routes answer `404`. Setup for a session: `docs/UAT_TUNNEL.md`.
 
-Uploads and run records are kept in local storage, which the API reads. When Supabase is configured, each run is also copied to the 4 tables in `DATABASE_SCHEMA.md` in the background; no route reads from Supabase.
+Where uploads and run records are kept depends on `STORAGE_BACKEND` (`DATABASE_SCHEMA.md`). With `supabase` (the UAT setting since 18 Dec 2026) Supabase is the only store: files are in a private bucket, and the routes read runs, the history list and page images from Supabase. With `local` (default) they are in the `STORAGE_DIR` folder, which the routes read, and each run is copied to the 4 tables in the background when Supabase is configured.
+
+**Storage unavailable.** When Supabase cannot be reached after three attempts (or refuses the request), any route that has to read or write it (upload, `GET /api/runs`, a run that is no longer in memory, page image, review) answers `503` with `Retry-After: 60` and `{"detail": "The online storage cannot be reached right now. Try again in a few minutes."}`, which the page shows in Malay ("Storan dalam talian tidak dapat dihubungi sekarang...", `frontend/error_messages.js`). The cause is written to the server log, never to the response.
 
 ## Common Error Response
 
@@ -609,13 +611,13 @@ The client calls again with `after` set to `next` until `finished` is true; the 
 | --- | --- |
 | Method | `GET` |
 | Route | `/api/runs/{run_id}/pages/{page_number}` |
-| Purpose | One page of the run's upload, numbered from 1, so the reader view can show the original scan beside the text. By default a smaller JPEG copy (at most 1600 px wide, quality 82), made from the stored PNG on the first request and kept as `documents/{document_id}/preview/page_NNNN.jpg`; a 400 DPI PNG is several megabytes, which loaded slowly through the UAT tunnel (17 Dec 2026). With `?full=true`, the rendered PNG the OCR read (`documents/{document_id}/pages/page_NNNN.png`), unchanged; the page links to it as "open full size". If the copy cannot be made, the PNG is sent instead. |
+| Purpose | One page of the run's upload, numbered from 1, so the reader view can show the original scan beside the text. By default a smaller JPEG copy (at most 1600 px wide, quality 82), kept as `documents/{document_id}/preview/page_NNNN.jpg` when the page is rendered (or made on the first request if that save failed); a 400 DPI PNG is several megabytes, which loaded slowly through the UAT tunnel (17 Dec 2026). With `?full=true`, the page image the OCR read: since 18 Dec 2026 it is no longer kept, so it is rendered again from the stored original at the run's DPI (`stages.render.dpi`), which gives the same image; runs from before that date still have `documents/{document_id}/pages/page_NNNN.png`, which is sent as it is. The page links to it as "open full size". If the JPEG copy cannot be made, the PNG is sent instead. |
 | Query | `full` (optional, default `false`) |
 | Success status | `200 OK` (`image/jpeg`, or `image/png` with `full=true`; `Cache-Control: private, max-age=3600`, `X-Content-Type-Options: nosniff`) |
 
 The frontend requests page 1 when the `render` stage's `agent_done` event arrives (its `result.pages` gives the page count) and offers one button per page for longer articles.
 
-**Errors:** `404` when the run does not exist, when `page_number` is below 1 or above `stages.render.pages` (also when rendering failed and no page was stored), or when the stored image is missing. `422` when `page_number` is not a whole number.
+**Errors:** `404` when the run does not exist, when `page_number` is below 1 or above `stages.render.pages` (also when rendering failed), or when the original upload is missing. `422` when `page_number` is not a whole number. `503` when Supabase cannot be reached.
 
 ### Submit Run Review (implemented prototype)
 

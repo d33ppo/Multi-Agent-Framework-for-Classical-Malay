@@ -94,6 +94,22 @@ def iter_page_pngs(data: bytes, file_type: str, dpi: int | None = None) -> Itera
             yield page.get_pixmap(dpi=dpi, alpha=False).tobytes("png")
 
 
+def render_page_png(data: bytes, file_type: str, page_number: int, dpi: int | None = None) -> bytes:
+    """
+    One page as a PNG, numbered from 1, exactly as iter_page_pngs renders it for OCR. Used to show
+    the full-size page again without keeping every rendered PNG. IndexError for a page out of range.
+    """
+    if file_type != "pdf":
+        if page_number != 1:
+            raise IndexError(page_number)
+        return _open_image(data).tobytes("png")
+    dpi = dpi or render_dpi()
+    with _open_pdf(data) as document:
+        if not 1 <= page_number <= document.page_count:
+            raise IndexError(page_number)
+        return document[page_number - 1].get_pixmap(dpi=dpi, alpha=False).tobytes("png")
+
+
 def page_preview_jpeg(png: bytes, max_width: int = PREVIEW_MAX_WIDTH) -> bytes:
     """A smaller JPEG copy of a rendered page for the screen. The stored PNG (what OCR read) is unchanged."""
     with Image.open(io.BytesIO(png)) as image:

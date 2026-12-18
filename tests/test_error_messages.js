@@ -42,6 +42,8 @@ const CASES = [
   ['HTTP 530', 'sambungan terputus). Tunggu'],
   ['The system is busy: 10 documents are waiting. Try again in a few minutes.', '10 dokumen sedang menunggu'],
   ['The connection closed before the run finished.', 'jangan muat naik semula'],
+  ['The online storage cannot be reached right now. Try again in a few minutes.', 'Storan dalam talian'],
+  ['No OCR text was produced, so the agent stages were skipped. Cause: SupabaseError: HTTP 503 busy', 'Storan dalam talian'],
 ];
 
 test('each known server message becomes a Malay sentence', () => {

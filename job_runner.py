@@ -10,7 +10,14 @@ Handler and its status is recorded on the run.
 
 Runs execute on a small thread pool inside the API process. There is no
 external queue. Each run keeps its progress events so a client can replay and
-follow them, and the run record is saved to storage after every stage.
+follow them, and the run record is saved after every stage.
+
+Where things are kept: files (the upload, the page copies shown on screen, the
+OCR output, reviews) go to a Storage (document_storage), and the run record goes
+to a run store: LocalRunStore below (run.json files, with an optional Supabase
+copy) or supabase_store.SupabaseRunStore (the pipeline_runs table) when
+STORAGE_BACKEND=supabase. The page images that OCR reads are rendered into a
+temporary folder for the length of the run and deleted afterwards.
 """
 
 from __future__ import annotations
@@ -19,18 +26,20 @@ import copy
 import json
 import logging
 import re
+import tempfile
 import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
-from document_storage import Storage
+from document_storage import Storage, StorageUnavailableError
 from fault_handler import run_stage
 from llm_text_runtime import LLMTextRuntime, _get_int_env
 from ocr_providers import OCRProvider, PageImage, safe_document_name
-from pdf_render import iter_page_pngs, render_dpi
+from pdf_render import iter_page_pngs, page_preview_jpeg, render_dpi
 from pipeline_runner import iter_agent_pipeline, plan_agents
 from supabase_sync import DisabledMirror, SupabaseMirror
 
@@ -103,12 +112,15 @@ def document_key(document_id: str, file_type: str) -> str:
 
 
 def page_image_key(document_id: str, page_number: int) -> str:
-    """The stored PNG of one rendered page, numbered from 1. OCR reads this image."""
+    """
+    Where runs before 18 Dec 2026 stored the PNG of one rendered page. New runs no longer keep it:
+    the PNG is rendered again from the original when asked for (the page route), the same way.
+    """
     return f"documents/{document_id}/pages/page_{page_number:04d}.png"
 
 
 def page_preview_key(document_id: str, page_number: int) -> str:
-    """The smaller JPEG copy of a page shown on screen, made on first request (pdf_render.page_preview_jpeg)."""
+    """The smaller JPEG copy of a page shown on screen (pdf_render.page_preview_jpeg), saved at render time."""
     return f"documents/{document_id}/preview/page_{page_number:04d}.jpg"
 
 
@@ -163,6 +175,11 @@ class Run:
         with self._changed:
             return copy.deepcopy(self.record)
 
+    def state(self) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        """Copies of the record and the events, taken together."""
+        with self._changed:
+            return copy.deepcopy(self.record), copy.deepcopy(self.events)
+
     def snapshot(self) -> bytes:
         with self._changed:
             return json.dumps({"record": self.record, "events": self.events}, ensure_ascii=False).encode("utf-8")
@@ -198,11 +215,90 @@ class Run:
             return self._changed.wait_for(lambda: self.finished, timeout)
 
 
-class JobRunner:
-    def __init__(self, storage: Storage, workers: int | None = None, mirror: SupabaseMirror | None = None):
+def _is_run_record_key(key: str) -> bool:
+    parts = key.split("/")
+    return len(parts) == 3 and parts[2] == "run.json" and bool(RUN_ID_PATTERN.match(parts[1]))
+
+
+class LocalRunStore:
+    """
+    Run records as runs/{run_id}/run.json in a Storage, replaced after every stage, with a copy sent
+    to Supabase in the background when a mirror is configured (STORAGE_BACKEND=local).
+    """
+
+    name = "local"
+
+    def __init__(self, storage: Storage, mirror: SupabaseMirror | None = None):
         self.storage = storage
-        # Copies run records to Supabase in the background; local storage stays the main store.
         self.mirror = mirror or DisabledMirror()
+
+    def _write(self, run: Run) -> None:
+        self.storage.save(run_key(run.run_id), run.snapshot(), overwrite=True)
+
+    def create(self, run: Run) -> None:
+        self._write(run)
+        # Queued for Supabase before the job can start, so the "pending" copy never lands
+        # after the final status (the mirror sends its copies in order).
+        self.mirror.submit(run.to_dict())
+
+    def save(self, run: Run) -> bool:
+        self._write(run)
+        return True
+
+    def publish(self, run: Run) -> bool:
+        self._write(run)
+        self.mirror.submit(run.to_dict())
+        return True
+
+    def flush(self) -> None:
+        self.mirror.shutdown()
+
+    def load(self, run_id: str) -> tuple[dict[str, Any], list[dict[str, Any]]] | None:
+        if not self.storage.exists(run_key(run_id)):
+            return None
+        saved = json.loads(self.storage.load(run_key(run_id)))
+        return saved["record"], saved["events"]
+
+    def _records(self) -> list[dict[str, Any]]:
+        """Every saved run record. A file that cannot be read is skipped, so one bad file never hides the rest."""
+        records = []
+        for key in self.storage.list("runs/"):
+            if not _is_run_record_key(key):
+                continue
+            try:
+                records.append(json.loads(self.storage.load(key))["record"])
+            except (OSError, ValueError, KeyError):
+                logger.warning("Skipping unreadable run record %s", key)
+        return records
+
+    def recent(self, limit: int) -> list[dict[str, Any]]:
+        newest = sorted(self._records(), key=lambda record: record.get("created_at") or "", reverse=True)
+        return [run_summary(record) for record in newest[:limit]]
+
+    def unfinished_ids(self) -> list[str]:
+        return [record["run_id"] for record in self._records()
+                if record.get("status") not in TERMINAL_STATUSES and RUN_ID_PATTERN.match(record.get("run_id", ""))]
+
+    def reviews_by_run(self) -> dict[str, list[dict[str, Any]]]:
+        return {record["run_id"]: record.get("reviews") or [] for record in self._records() if "run_id" in record}
+
+    def status(self) -> dict[str, Any]:
+        return self.mirror.status()
+
+
+class JobRunner:
+    def __init__(
+        self,
+        storage: Storage,
+        workers: int | None = None,
+        mirror: SupabaseMirror | None = None,
+        store: Any = None,
+    ):
+        self.storage = storage
+        # Where run records are kept: LocalRunStore (with an optional Supabase copy) unless a
+        # store is given (supabase_store.SupabaseRunStore when STORAGE_BACKEND=supabase).
+        self.store = store or LocalRunStore(storage, mirror)
+        self.mirror = getattr(self.store, "mirror", None) or DisabledMirror()
         self.workers = workers or job_workers()
         self._pool = ThreadPoolExecutor(max_workers=self.workers, thread_name_prefix="pipeline-job")
         self._runs: dict[str, Run] = {}  # in submission order, which is also the order runs start in
@@ -212,7 +308,11 @@ class JobRunner:
 
     def shutdown(self) -> None:
         self._pool.shutdown(wait=True)
-        self.mirror.shutdown()
+        self.store.flush()
+
+    def storage_status(self) -> dict[str, Any]:
+        """Where runs are kept and the last save result, for /api/health. Never contains a key."""
+        return self.store.status()
 
     # ── Creating and finding runs ─────────────────────────────────
 
@@ -228,7 +328,8 @@ class JobRunner:
     ) -> Run:
         """
         Store the upload, create its run, and queue the run. Returns at once.
-        Raises QueueFullError, before anything is stored, when MAX_QUEUED_RUNS runs are unfinished.
+        Raises QueueFullError, before anything is stored, when MAX_QUEUED_RUNS runs are unfinished,
+        and StorageUnavailableError when the upload or its record cannot be saved.
         """
         document_id, run_id = uuid.uuid4().hex, uuid.uuid4().hex
         run = Run({
@@ -253,20 +354,20 @@ class JobRunner:
             "error": None,
             "reviews": [],
         })
-        # One lock around the limit check, the queue entry and the hand-over to the pool, so two
-        # uploads at the same moment cannot both pass a full queue, and runs start in the order
-        # they are listed (which is the order queue_status counts in).
+        # The limit is checked before the upload is stored. Storing it can take seconds on Supabase,
+        # so it happens outside the lock (queue polls must not wait for it); a second upload that
+        # passed the check at the same moment may then take the queue one place over the limit.
         with self._lock:
             waiting = sum(1 for other in self._runs.values() if not other.finished)
             if waiting >= max_queued_runs():
                 raise QueueFullError(waiting)
-            self.storage.save(document_key(document_id, file_type), data)
+        self.storage.save(document_key(document_id, file_type), data)
+        self.store.create(run)
+        # One lock around the queue entry and the hand-over to the pool, so runs start in the
+        # order they are listed (which is the order queue_status counts in).
+        with self._lock:
             self._runs[run_id] = run
             self._drop_old_finished_runs()
-            self._save(run)
-            # Queued for Supabase before the job can start, so the "pending" copy never lands
-            # after the final status (the mirror sends its copies in order).
-            self.mirror.submit(run.to_dict())
             self._pool.submit(self._execute, run, runtime, provider)
         return run
 
@@ -318,8 +419,7 @@ class JobRunner:
                 json.dumps(review, ensure_ascii=False).encode("utf-8"),
             )
             reviews.append(review)
-        self._save(run)
-        self.mirror.submit(run.to_dict())
+        self.store.publish(run)
         return copy.deepcopy(review)
 
     # ── Queue ─────────────────────────────────────────────────────
@@ -360,24 +460,18 @@ class JobRunner:
         """
         recovered = []
         try:
-            keys = self.storage.list("runs/")
+            run_ids = self.store.unfinished_ids()
         except OSError:
             logger.warning("Could not list saved runs to recover interrupted ones.")
             return recovered
-        for key in keys:
-            parts = key.split("/")
-            if len(parts) != 3 or parts[2] != "run.json" or not RUN_ID_PATTERN.match(parts[1]):
-                continue
+        for run_id in run_ids:
             with self._lock:
-                if parts[1] in self._runs:
+                if run_id in self._runs:
                     continue
             try:
-                saved = json.loads(self.storage.load(key))
-                if saved["record"]["status"] in TERMINAL_STATUSES:
-                    continue
-                run = self._load(parts[1])
+                run = self._load(run_id)
             except (OSError, ValueError, KeyError):
-                logger.warning("Skipping unreadable run record %s", key)
+                logger.warning("Skipping unreadable run record %s", run_id)
                 continue
             if run is not None:
                 recovered.append(run.run_id)
@@ -387,21 +481,16 @@ class JobRunner:
 
     def recent_runs(self, limit: int = 20) -> list[dict[str, Any]]:
         """
-        The newest runs first, as short summaries for the history list: in-memory runs plus every
-        saved run record. A record that cannot be read is skipped, so one bad file never hides the rest.
+        The newest runs first, as short summaries for the history list: in-memory runs plus the
+        newest saved runs. A saved run that cannot be read is skipped, so one bad record never hides
+        the rest. Raises StorageUnavailableError when the store cannot be reached.
         """
         with self._lock:
-            records = {run_id: run.to_dict() for run_id, run in self._runs.items()}
-        for key in self.storage.list("runs/"):
-            parts = key.split("/")
-            if len(parts) != 3 or parts[2] != "run.json" or parts[1] in records or not RUN_ID_PATTERN.match(parts[1]):
-                continue
-            try:
-                records[parts[1]] = json.loads(self.storage.load(key))["record"]
-            except (OSError, ValueError, KeyError):
-                logger.warning("Skipping unreadable run record %s", key)
-        newest = sorted(records.values(), key=lambda record: record.get("created_at") or "", reverse=True)
-        return [run_summary(record) for record in newest[:limit]]
+            summaries = {run_id: run_summary(run.to_dict()) for run_id, run in self._runs.items()}
+        for summary in self.store.recent(limit):
+            summaries.setdefault(summary["run_id"], summary)
+        newest = sorted(summaries.values(), key=lambda summary: summary.get("created_at") or "", reverse=True)
+        return newest[:limit]
 
     def get(self, run_id: str) -> Run | None:
         if not RUN_ID_PATTERN.match(run_id):
@@ -412,10 +501,10 @@ class JobRunner:
 
     def _load(self, run_id: str) -> Run | None:
         """Read a run that is no longer in memory from its saved record."""
-        if not self.storage.exists(run_key(run_id)):
+        saved = self.store.load(run_id)
+        if saved is None:
             return None
-        saved = json.loads(self.storage.load(run_key(run_id)))
-        run = Run(saved["record"], saved["events"])
+        run = Run(*saved)
         if not run.finished:
             # Only finished runs are dropped from memory, so the process that owned this one is gone.
             error = RESTART_ERROR
@@ -423,12 +512,22 @@ class JobRunner:
                 if stage.get("status") == "running":
                     stage["status"] = "incomplete"
             run.finish("failed", self._done_event(run, "failed", error, None), error=error, needs_human_review=True)
-            self._save(run)  # once, so history and later reads agree
-            self.mirror.submit(run.to_dict())
+            self.store.publish(run)  # once, so history and later reads agree
         return run
 
     def _save(self, run: Run) -> None:
-        self.storage.save(run_key(run.run_id), run.snapshot(), overwrite=True)
+        """A progress save. The run state is kept in memory too, so a failed save never stops the run."""
+        try:
+            self.store.save(run)
+        except OSError:
+            logger.exception("Progress save of run %s failed; the next save sends it again.", run.run_id)
+
+    def _keep(self, key: str, data: bytes) -> None:
+        """A write-once copy of OCR output. Its content is also in the run record, so a failure is only logged."""
+        try:
+            self.storage.save(key, data)
+        except (StorageUnavailableError, FileExistsError):
+            logger.exception("Could not keep %s; the run record still has this output.", key)
 
     def _drop_old_finished_runs(self) -> None:
         finished = [run_id for run_id, run in self._runs.items() if run.finished]
@@ -440,11 +539,13 @@ class JobRunner:
     def _execute(self, run: Run, runtime: LLMTextRuntime, provider: OCRProvider) -> None:
         started = time.time()
         error = None
+        # The page images OCR reads exist only in this folder, which is deleted when the run ends.
+        workdir = tempfile.TemporaryDirectory(prefix="qalam-run-")
         try:
             run.update(status="running", started_at=_now())
             self._save(run)
-            page_keys = self._render(run)
-            ocr_text = self._ocr(run, page_keys, provider)
+            page_paths = self._render(run, Path(workdir.name))
+            ocr_text = self._ocr(run, page_paths, provider)
             if ocr_text.strip():
                 self._agents(run, ocr_text, runtime)
             else:
@@ -457,6 +558,8 @@ class JobRunner:
         except Exception as exc:  # noqa: BLE001 - a run must always reach a final status
             logger.exception("Run %s failed outside the fault handler.", run.run_id)
             error = f"{type(exc).__name__}: {exc}"
+        finally:
+            workdir.cleanup()
         self._finish(run, error, started)
 
     def _finish(self, run: Run, error: str | None, started: float) -> None:
@@ -483,8 +586,7 @@ class JobRunner:
         if status != "failed":  # a run that fails early says nothing about how long a real one takes
             with self._lock:
                 self._durations = (self._durations + [duration])[-RECENT_DURATIONS_KEPT:]
-        self._save(run)
-        self.mirror.submit(run.to_dict())
+        self.store.publish(run)
 
     @staticmethod
     def _done_event(run: Run, status: str, error: str | None, total_duration: float | None) -> dict[str, Any]:
@@ -511,13 +613,13 @@ class JobRunner:
     def _mark_incomplete(self, run: Run, names: list[str]) -> None:
         run.update(incomplete_stages=run.to_dict()["incomplete_stages"] + names)
 
-    def _render(self, run: Run) -> list[str]:
-        """Stage 1: turn the upload into one stored PNG per page. Returns the page keys."""
+    def _render(self, run: Run, workdir: Path) -> list[Path]:
+        """Stage 1: turn the upload into one PNG per page in the run's working folder. Returns the paths."""
         record = run.to_dict()
         self._start_stage(run, "render", "Page Rendering")
         dpi = render_dpi(record["ocr_provider"]) if record["file_type"] == "pdf" else None
         outcome = run_stage(
-            "render", self._render_pages, record["document_id"], record["file_type"], dpi, fallback=[]
+            "render", self._render_pages, record["document_id"], record["file_type"], dpi, workdir, fallback=[]
         )
 
         run.set_stage(
@@ -537,16 +639,26 @@ class JobRunner:
         self._save(run)
         return outcome.output
 
-    def _render_pages(self, document_id: str, file_type: str, dpi: int | None) -> list[str]:
+    def _render_pages(self, document_id: str, file_type: str, dpi: int | None, workdir: Path) -> list[Path]:
         data = self.storage.load(document_key(document_id, file_type))
-        keys = []
+        paths = []
         for number, png in enumerate(iter_page_pngs(data, file_type, dpi), start=1):
-            key = page_image_key(document_id, number)
-            self.storage.save(key, png)
-            keys.append(key)
-        return keys
+            path = workdir / f"page_{number:04d}.png"
+            path.write_bytes(png)
+            paths.append(path)
+            self._save_preview(document_id, number, png)
+        return paths
 
-    def _ocr(self, run: Run, page_keys: list[str], provider: OCRProvider) -> str:
+    def _save_preview(self, document_id: str, number: int, png: bytes) -> None:
+        """Keep the JPEG copy shown on screen. If it fails the page route makes it again from the original."""
+        try:
+            self.storage.save(page_preview_key(document_id, number), page_preview_jpeg(png))
+        except FileExistsError:
+            pass
+        except Exception:  # noqa: BLE001 - the screen copy must never stop OCR
+            logger.exception("Could not keep the screen copy of page %s of document %s", number, document_id)
+
+    def _ocr(self, run: Run, page_keys: list[Path], provider: OCRProvider) -> str:
         """
         Stage 2: OCR every page and return the article text (pages joined in order).
 
@@ -565,7 +677,7 @@ class JobRunner:
         document_name = safe_document_name(record["file_name"])
 
         def recognise(number: int, key: str) -> list:
-            page = PageImage(document_name, number, len(page_keys), self.storage.load(key))
+            page = PageImage(document_name, number, len(page_keys), key.read_bytes())
             return provider.recognise_page(page)
 
         pages, texts = [], []
@@ -582,7 +694,7 @@ class JobRunner:
                 "mean_confidence": _mean([line["confidence"] for line in lines if line["confidence"] is not None]),
                 "lines": lines,
             }
-            self.storage.save(
+            self._keep(
                 f"runs/{run.run_id}/ocr/page_{number:04d}.json",
                 json.dumps({"provider": provider.name, **page}, ensure_ascii=False).encode("utf-8"),
             )
@@ -591,7 +703,7 @@ class JobRunner:
                 texts.append("\n".join(line["text"] for line in lines))
 
         ocr_text = "\n".join(texts)
-        self.storage.save(f"runs/{run.run_id}/ocr/ocr_text.txt", ocr_text.encode("utf-8"))
+        self._keep(f"runs/{run.run_id}/ocr/ocr_text.txt", ocr_text.encode("utf-8"))
 
         failed = [page for page in pages if page["status"] != "completed"]
         error = None

@@ -44,13 +44,19 @@ from backend.access_gate import (
     is_https,
     password_matches,
 )
-from document_storage import LocalStorage
+from document_storage import (
+    STORAGE_UNAVAILABLE_MESSAGE,
+    LocalStorage,
+    StorageUnavailableError,
+    storage_backend,
+)
 from job_runner import (
     REVIEW_DECISIONS,
     JobRunner,
     QueueFullError,
     Run,
     RunNotFinishedError,
+    document_key,
     max_queued_runs,
     page_image_key,
     page_preview_key,
@@ -68,7 +74,7 @@ from llm_text_runtime import (
 from ocr_providers import build_ocr_provider
 from supabase_sync import SupabaseMirror
 from uat_log import PARTICIPANT_COOKIE, UatLog, clean_participant, uat_log_enabled
-from pdf_render import UnreadableDocumentError, count_pages, detect_file_type, page_preview_jpeg
+from pdf_render import UnreadableDocumentError, count_pages, detect_file_type, page_preview_jpeg, render_page_png
 from run_export import EXPORT_FORMATS, ExportNotReadyError, build_export, export_filename
 from pipeline_runner import iter_agent_pipeline, plan_agents
 
@@ -145,6 +151,13 @@ class UploadSizeLimit:
 
 app = FastAPI(title="Classical Malay Pipeline API", version="0.1.0")
 
+
+@app.exception_handler(StorageUnavailableError)
+async def storage_unavailable(_request: Request, exc: StorageUnavailableError) -> JSONResponse:
+    """Supabase (or the storage folder) could not be reached: a clear Malay message, never a raw error."""
+    logger.error("Storage unavailable: %s", exc)
+    return JSONResponse({"detail": STORAGE_UNAVAILABLE_MESSAGE}, status_code=503, headers={"Retry-After": "60"})
+
 # The last middleware added runs first: CORS, then the access gate (ACCESS_PASSWORD), then the
 # upload size check, so CORS headers are also set on a 401 or 413 and nobody can upload without
 # the password.
@@ -166,8 +179,11 @@ _uat_logs: dict[str, UatLog] = {}
 
 
 def uat_log() -> UatLog:
-    """The UAT task log in the job runner's storage folder (records only while UAT_LOG=true)."""
-    root = str(getattr(get_job_runner().storage, "root", "storage"))
+    """
+    The UAT task log in the job runner's storage folder (records only while UAT_LOG=true). With
+    Supabase as the store the log stays in the local STORAGE_DIR: it is a server log, not system data.
+    """
+    root = str(getattr(get_job_runner().storage, "root", None) or LocalStorage().root)
     with _job_runner_lock:
         return _uat_logs.setdefault(root, UatLog(root))
 
@@ -185,8 +201,21 @@ def get_job_runner() -> JobRunner:
     global _job_runner
     with _job_runner_lock:
         if _job_runner is None:
-            _job_runner = JobRunner(LocalStorage(), mirror=SupabaseMirror())
+            _job_runner = build_job_runner()
         return _job_runner
+
+
+def build_job_runner() -> JobRunner:
+    """
+    STORAGE_BACKEND=supabase: Supabase is the only store (files in its bucket, runs in its tables).
+    Otherwise the local folder is the store and runs are copied to Supabase when it is configured.
+    """
+    if storage_backend() == "supabase":
+        from supabase_store import build_supabase_store
+
+        storage, store = build_supabase_store()
+        return JobRunner(storage, store=store)
+    return JobRunner(LocalStorage(), mirror=SupabaseMirror())
 
 
 MAX_REVIEW_TEXT_CHARS = 100000
@@ -275,7 +304,7 @@ def health() -> dict:
     return {
         "status": "ok",
         "version": "0.1.0",
-        "database": runner.mirror.status(),
+        "database": runner.storage_status(),
         "queue": {"unfinished": runner.unfinished_count(), "max": max_queued_runs(), "workers": runner.workers},
     }
 
@@ -495,37 +524,62 @@ def get_run(run_id: str, connection: Request) -> dict:
     return {**run.to_dict(), "queue": get_job_runner().queue_status(run)}
 
 
-# One preview is made at a time, so two readers opening the same page never write the same file.
-_preview_lock = threading.Lock()
-
-
 @app.get("/api/runs/{run_id}/pages/{page_number}")
 def get_run_page(run_id: str, page_number: int, connection: Request, full: bool = False) -> Response:
     """
     One page of the run's upload (numbered from 1), so a reader can compare the text with the
-    original scan. By default a smaller JPEG copy (made once, then kept beside the page), which
-    loads quickly through the tunnel; with ?full=true the rendered PNG that the OCR read.
+    original scan. By default the smaller JPEG copy kept when the page was rendered, which loads
+    quickly through the tunnel; with ?full=true the page image the OCR read, rendered again from
+    the stored original at the run's DPI (runs before 18 Dec 2026 kept that PNG; it is used as is).
     """
     record = _get_run(run_id).to_dict()
-    rendered = record.get("stages", {}).get("render", {}).get("pages") or 0
+    render = record.get("stages", {}).get("render", {})
+    rendered = render.get("pages") or 0
     document_id = record.get("document_id", "")
-    key = page_image_key(document_id, page_number)
-    storage = get_job_runner().storage
-    if not 1 <= page_number <= rendered or not storage.exists(key):
+    if not 1 <= page_number <= rendered:
         raise HTTPException(status_code=404, detail="Page not found.")
+    storage = get_job_runner().storage
     uat_log().record("page_image", participant_of(connection), once=True, run_id=run_id, page=page_number,
                      full=full)
     headers = {"Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff"}
+    preview = page_preview_key(document_id, page_number)
     if not full:
-        preview = page_preview_key(document_id, page_number)
         try:
-            with _preview_lock:
-                if not storage.exists(preview):
-                    storage.save(preview, page_preview_jpeg(storage.load(key)), overwrite=True)
             return Response(storage.load(preview), media_type="image/jpeg", headers=headers)
-        except Exception:  # noqa: BLE001 - a failed copy must not hide the page: send the PNG instead
-            logger.exception("Page preview failed for run %s page %s; sending the full PNG", run_id, page_number)
-    return Response(storage.load(key), media_type="image/png", headers=headers)
+        except FileNotFoundError:
+            pass  # not kept (an older run, or the save failed): made below from the page image
+    png = _page_png(record, page_number)
+    if full:
+        return Response(png, media_type="image/png", headers=headers)
+    try:
+        jpeg = page_preview_jpeg(png)
+    except Exception:  # noqa: BLE001 - a failed copy must not hide the page: send the PNG instead
+        logger.exception("Page preview failed for run %s page %s; sending the full PNG", run_id, page_number)
+        return Response(png, media_type="image/png", headers=headers)
+    try:
+        storage.save(preview, jpeg)
+    except (FileExistsError, StorageUnavailableError):
+        pass  # another reader kept it first, or it is kept next time
+    return Response(jpeg, media_type="image/jpeg", headers=headers)
+
+
+def _page_png(record: dict, page_number: int) -> bytes:
+    """The page image the OCR read: the PNG an older run kept, or the page rendered again from the original."""
+    storage = get_job_runner().storage
+    document_id = record.get("document_id", "")
+    try:
+        return storage.load(page_image_key(document_id, page_number))
+    except FileNotFoundError:
+        pass
+    try:
+        original = storage.load(document_key(document_id, record.get("file_type", "")))
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Page not found.") from exc
+    dpi = (record.get("stages", {}).get("render") or {}).get("dpi")
+    try:
+        return render_page_png(original, record.get("file_type", ""), page_number, dpi)
+    except (UnreadableDocumentError, IndexError, ValueError) as exc:
+        raise HTTPException(status_code=404, detail="Page not found.") from exc
 
 
 @app.post("/api/client-errors", status_code=204)

@@ -1,8 +1,10 @@
 """
 Storage for uploaded documents, rendered pages, OCR output and run records.
 
-Callers only use the small Storage interface, so the local folder used today
-can be replaced by Supabase Storage later without changing them.
+Callers only use the small Storage interface. Two stores implement it:
+LocalStorage (a folder, the default, used by the tests and the CLI) and
+SupabaseStorage in supabase_store.py (a private Supabase Storage bucket, chosen
+with STORAGE_BACKEND=supabase, the deployed setting since 18 Dec 2026).
 
 Saves are write-once by default. That is how the original OCR output is kept
 safe: once a key is written, a second save to it fails unless the caller asks
@@ -19,6 +21,23 @@ from llm_text_runtime import env_value
 
 PROJECT_DIR = Path(__file__).resolve().parent
 DEFAULT_STORAGE_DIR = "storage"
+STORAGE_BACKENDS = ("local", "supabase")
+
+# The API `detail` when the store cannot be reached. Like every API message it is English; the page
+# shows it in Malay ("Storan dalam talian tidak dapat dihubungi...", frontend/error_messages.js).
+STORAGE_UNAVAILABLE_MESSAGE = "The online storage cannot be reached right now. Try again in a few minutes."
+
+
+class StorageUnavailableError(OSError):
+    """The store could not be reached or refused the request after its retries."""
+
+
+def storage_backend() -> str:
+    """STORAGE_BACKEND from .env: "local" (default) or "supabase". Anything else is a setup error."""
+    backend = (env_value("STORAGE_BACKEND", "local") or "local").strip().lower()
+    if backend not in STORAGE_BACKENDS:
+        raise ValueError(f"STORAGE_BACKEND must be one of {', '.join(STORAGE_BACKENDS)}, not {backend!r}.")
+    return backend
 
 
 class Storage(Protocol):
