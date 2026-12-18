@@ -25,8 +25,9 @@ public key (supabase/schema.sql).
 
 Failures: every request has a time limit and three attempts (supabase_sync.send). An upload or a
 read that still fails raises SupabaseError, which the API turns into HTTP 503 with a Malay message.
-A progress save during a run is not allowed to stop the run: it is logged and the next save sends
-the full state again. A final save that fails is retried in the background every 30 seconds until
+A progress save during a run is sent by a background thread, so the
+run never waits for the network, and it is not allowed to stop the run: a failure is logged and the
+next save sends the full state again. A final save that fails is retried in the background every 30 seconds until
 it lands, and the run stays readable from memory meanwhile.
 """
 
@@ -35,6 +36,7 @@ from __future__ import annotations
 import logging
 import mimetypes
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from urllib.parse import quote
 
@@ -193,6 +195,10 @@ class SupabaseRunStore:
         self._send_lock = threading.Lock()
         self._lock = threading.Lock()
         self._unsaved: dict[str, Any] = {}  # run_id -> Run whose final save has not landed yet
+        # Progress saves go through one background thread. A run with a save already waiting is not
+        # queued again: that save reads the run's state when it is sent, so it carries the newest.
+        self._saver = ThreadPoolExecutor(max_workers=1, thread_name_prefix="supabase-save")
+        self._waiting_saves: set[str] = set()
         self._timer: threading.Timer | None = None
         self.last_success: str | None = None
         self.last_error: str | None = None
@@ -226,15 +232,30 @@ class SupabaseRunStore:
         self._note(None)
 
     def save(self, run: Any) -> bool:
-        """A progress save during the run. A failure is logged, never raised: the next save sends everything."""
+        """A progress save during the run, sent in the background. Returns at once."""
+        with self._lock:
+            if run.run_id in self._waiting_saves:
+                return True
+            self._waiting_saves.add(run.run_id)
+        try:
+            self._saver.submit(self._send_progress, run)
+        except RuntimeError:  # shutting down: send it now instead
+            self._send_progress(run)
+        return True
+
+    def _send_progress(self, run: Any) -> None:
+        """A failure is logged, never raised: the next save sends everything."""
+        with self._lock:
+            self._waiting_saves.discard(run.run_id)
         try:
             self._push(run, full=False)
         except StorageUnavailableError as exc:
             logger.warning("Supabase progress save of run %s failed: %s", run.run_id, exc)
             self._note(exc)
-            return False
-        self._note(None)
-        return True
+        except Exception:  # noqa: BLE001 - a background save must never kill its thread
+            logger.exception("Supabase progress save of run %s failed", run.run_id)
+        else:
+            self._note(None)
 
     def publish(self, run: Any) -> bool:
         """
@@ -264,8 +285,13 @@ class SupabaseRunStore:
         for run in runs:
             self.publish(run)
 
+    def wait_for_saves(self) -> None:
+        """Wait until the progress saves queued so far have been sent (tests and shutdown)."""
+        self._saver.submit(lambda: None).result()
+
     def flush(self) -> None:
-        """Try once more to save every run whose final save failed (at shutdown)."""
+        """Send the waiting progress saves, then try once more every run whose final save failed (at shutdown)."""
+        self._saver.shutdown(wait=True)
         with self._lock:
             if self._timer is not None:
                 self._timer.cancel()

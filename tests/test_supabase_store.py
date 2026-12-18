@@ -246,6 +246,16 @@ class SupabaseUploadTestCase(UploadTestCase):
         self.addCleanup(self.runner.shutdown)
         return self.runner
 
+    def finished_run(self, response):
+        run = super().finished_run(response)
+        self.settle()
+        return run
+
+    def settle(self):
+        """Wait until the job thread has made its final save and the background saves are sent."""
+        self.runner._pool.submit(lambda: None).result(timeout=30)
+        self.store.wait_for_saves()
+
     def upload_article(self):
         self.write_fixture("article_1.txt", PAGE_1)
         self.write_fixture("article_2.txt", PAGE_2)
@@ -328,7 +338,6 @@ class SupabaseFailureTests(SupabaseUploadTestCase):
         response = self.upload(make_pdf(pages=1))
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.json()["detail"], STORAGE_UNAVAILABLE_MESSAGE)
-        self.assertTrue(response.json()["detail"].startswith("Storan dalam talian"))
         self.assertEqual(self.runner.unfinished_count(), 0)
 
     def test_history_and_old_runs_while_supabase_is_down_get_the_same_message(self):
@@ -352,7 +361,7 @@ class SupabaseFailureTests(SupabaseUploadTestCase):
         self.runner._render = render_then_drop
         run = self.finished_run(self.upload(make_image("png"), name="scan.png"))
         self.assertIn(run["status"], ("completed", "needs_review"))  # served from memory
-        self.assertEqual(self.fake.run_row(run["run_id"])["record"]["status"], "running")
+        self.assertIn(self.fake.run_row(run["run_id"])["record"]["status"], ("pending", "running"))
         self.assertEqual(self.client.get("/api/health").json()["database"]["unsaved_runs"], 1)
 
         self.fake.down = False

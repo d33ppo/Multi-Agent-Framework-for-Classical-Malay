@@ -23,11 +23,9 @@ PROJECT_DIR = Path(__file__).resolve().parent
 DEFAULT_STORAGE_DIR = "storage"
 STORAGE_BACKENDS = ("local", "supabase")
 
-# Shown to the reader when the store cannot be reached (Malay first, as on the rest of the page).
-STORAGE_UNAVAILABLE_MESSAGE = (
-    "Storan dalam talian tidak dapat dihubungi sekarang. Cuba lagi dalam beberapa minit. "
-    "(The online storage cannot be reached right now. Try again in a few minutes.)"
-)
+# The API `detail` when the store cannot be reached. Like every API message it is English; the page
+# shows it in Malay ("Storan dalam talian tidak dapat dihubungi...", frontend/error_messages.js).
+STORAGE_UNAVAILABLE_MESSAGE = "The online storage cannot be reached right now. Try again in a few minutes."
 
 
 class StorageUnavailableError(OSError):
