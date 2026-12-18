@@ -67,6 +67,9 @@ class FakeSupabase:
     def head(self, url, **kwargs):
         return self._handle("HEAD", url, **kwargs)
 
+    def delete(self, url, **kwargs):
+        return self._handle("DELETE", url, **kwargs)
+
     def _handle(self, method, url, params=None, json=None, data=None, headers=None, timeout=None):
         assert timeout is not None, "every Supabase request needs a time limit"
         self.requests.append((method, url))
@@ -91,6 +94,9 @@ class FakeSupabase:
             return Answer(200, {"id": BUCKET, "public": False})
         if path.startswith("bucket/"):
             return Answer(400, {"statusCode": "404", "error": "Bucket not found"})
+        if method == "DELETE" and path.startswith(f"object/{BUCKET}/"):
+            self.objects.pop(path[len(f"object/{BUCKET}/"):], None)
+            return Answer(200, [])
         if method == "POST" and path.startswith(f"object/{BUCKET}/"):
             key = path[len(f"object/{BUCKET}/"):]
             if key in self.objects and headers.get("x-upsert") != "true":
@@ -218,8 +224,11 @@ class SupabaseStorageTests(EnvTestCase):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 self.storage.save(key, b"x")
 
-    def test_check_reports_a_private_bucket(self):
+    def test_check_reports_a_private_bucket_and_the_probe_leaves_nothing(self):
         self.assertEqual(self.storage.check(), {"bucket": BUCKET, "public": False})
+        self.storage.probe()
+        self.assertEqual(self.fake.objects, {})
+        self.assertIn("DELETE", [method for method, _ in self.fake.requests])
         with self.assertRaises(SupabaseError):
             SupabaseStorage(make_client(self.fake), "other").check()
 

@@ -79,6 +79,8 @@ def send(session: Any, method: str, url: str, **kwargs: Any) -> tuple[Any, bool]
         except (requests.ConnectionError, requests.Timeout) as exc:
             if last:
                 raise SupabaseError(f"{type(exc).__name__}: {exc}"[:MAX_ERROR_CHARS]) from exc
+        except requests.RequestException as exc:  # e.g. a body that is not valid JSON: retrying cannot help
+            raise SupabaseError(f"{type(exc).__name__}: {exc}"[:MAX_ERROR_CHARS]) from exc
         else:
             if response.status_code not in RETRY_STATUSES:
                 return response, retried

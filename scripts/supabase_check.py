@@ -57,7 +57,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"FAILED: bucket '{bucket['bucket']}' is public. Make it private in Supabase > Storage.")
             return 1
         print(f"Main store OK (STORAGE_BACKEND=supabase): private bucket '{bucket['bucket']}', "
-              "pipeline_runs has the record and events columns. Scans and manuscript text are kept in Supabase.")
+              "pipeline_runs has the record and events columns, and a test file was written, read back and deleted. "
+              "Scans and manuscript text are kept in Supabase.")
     else:
         print("Manuscript text is copied: " + ("yes" if external_api_allowed() else "no (ALLOW_EXTERNAL_MANUSCRIPT_API is not true)"))
 

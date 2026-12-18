@@ -36,6 +36,7 @@ from __future__ import annotations
 import logging
 import mimetypes
 import threading
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from urllib.parse import quote
@@ -167,6 +168,16 @@ class SupabaseStorage:
                     break
                 offset += 1000
         return sorted(keys)
+
+    def probe(self) -> None:
+        """Upload, read back and delete one tiny file, to prove the key can use the bucket. For the setup checks."""
+        key = f"healthcheck/{uuid.uuid4().hex}.txt"
+        self.save(key, b"ok")
+        if self.load(key) != b"ok":
+            raise SupabaseError("The test file read back from the bucket differs from what was written.")
+        response, _ = send(self.client._session, "DELETE", self._object_url(key), headers=self._headers())
+        if response.status_code >= 300:
+            raise SupabaseError(f"Storage delete of {key}: HTTP {response.status_code} {response.text[:300]}")
 
     def check(self) -> dict[str, Any]:
         """Prove the bucket exists and is private. For preflight and supabase_check."""
@@ -371,8 +382,11 @@ class SupabaseRunStore:
                 "last_error_at": self.last_error_at,
             }
 
-    def check(self) -> dict[str, Any]:
-        """Prove the tables (with the record and events columns) and the bucket are there."""
+    def check(self, *, probe: bool = True) -> dict[str, Any]:
+        """
+        Prove the tables (with the record and events columns) and the bucket are there, and (probe)
+        that a file can be written, read and deleted in the bucket.
+        """
         counts = self.client.check()
         try:
             self._get("pipeline_runs", {"select": "id,record,events", "limit": "1"})
@@ -381,6 +395,8 @@ class SupabaseRunStore:
                 "pipeline_runs has no record/events columns yet. Run supabase/schema.sql again. " + str(exc)
             ) from exc
         bucket = self.storage.check() if self.storage else None
+        if self.storage and probe:
+            self.storage.probe()
         return {"rows": counts, "bucket": bucket}
 
 
