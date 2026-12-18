@@ -615,7 +615,7 @@ The client calls again with `after` set to `next` until `finished` is true; the 
 | Query | `full` (optional, default `false`) |
 | Success status | `200 OK` (`image/jpeg`, or `image/png` with `full=true`; `Cache-Control: private, max-age=3600`, `X-Content-Type-Options: nosniff`) |
 
-The frontend requests page 1 when the `render` stage's `agent_done` event arrives (its `result.pages` gives the page count) and offers one button per page for longer articles.
+The frontend requests page 1 when the `render` stage's `agent_done` event arrives (its `result.pages` gives the page count) and offers one button per page for longer articles. Once page 1 is shown it fetches the other pages one after another into the browser cache, so a page button shows its page at once, and while a page is still loading the old one is dimmed with "Memuatkan halaman..." (18 Dec 2026). The server keeps recent JPEG copies in memory (`job_runner.PreviewCache`, 64 MB, oldest dropped first), filled when the page is rendered, so with Supabase as the store a page is not downloaded from the bucket again for every reader.
 
 **Errors:** `404` when the run does not exist, when `page_number` is below 1 or above `stages.render.pages` (also when rendering failed), or when the original upload is missing. `422` when `page_number` is not a whole number. `503` when Supabase cannot be reached.
 

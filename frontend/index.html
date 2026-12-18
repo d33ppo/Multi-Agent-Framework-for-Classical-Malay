@@ -64,7 +64,8 @@
       border-color: var(--rule) var(--rule) #fff; border-top: 3px solid var(--navy); }
     .out-tab.hidden, .panel-off { display: none; }
     .output-col > .box { border-top: 0; }
-    #scanImage { max-height: 55vh; }
+    #scanImage { max-height: 55vh; transition: opacity .15s; }
+    #scanImage.loading { opacity: .35; }
     .history-scroll { max-height: 20rem; overflow-y: auto; }
     /* A librarian's correction, compared word by word with the AI text (frontend/text_diff.js). */
     ins.edit-add { background: #d8f0dc; color: #0b3d17; text-decoration: underline; text-decoration-color: #1e7b34; text-underline-offset: 2px; }
@@ -444,6 +445,7 @@
         <a id="scanLink" href="#" target="_blank" rel="noopener" class="block bg-slate-100 border border-slate-300 p-2 text-center" title="Buka dalam saiz penuh di tab baharu" data-en-title="Open full size in a new tab">
           <img id="scanImage" alt="" class="mx-auto max-w-full object-contain" />
         </a>
+        <p id="scanLoading" class="hidden no-print text-sm text-slate-500 mt-2" role="status" data-en="Loading the page...">Memuatkan halaman...</p>
         <p id="scanError" class="hidden text-sm text-red-700 mt-2" data-en="The page image cannot be shown. The original file is still kept by the system.">Imej halaman tidak dapat dipaparkan. Fail asal masih disimpan oleh sistem.</p>
       </div>
 
@@ -806,6 +808,7 @@
 
     // ── Original page scan ────────────────────────────────────────
     let currentRunId = null;
+    let scanPreloads = [];  // the other pages, fetched once page 1 is shown, so switching is instant
 
     function pageUrl(page) {
       return `/api/runs/${encodeURIComponent(currentRunId)}/pages/${page}`;
@@ -816,6 +819,10 @@
       const img = document.getElementById('scanImage');
       document.getElementById('scanError').classList.add('hidden');
       img.classList.remove('hidden');
+      if (img.getAttribute('src') !== url) {
+        img.classList.add('loading');  // the old page stays dimmed until the new one arrives
+        document.getElementById('scanLoading').classList.remove('hidden');
+      }
       img.src = url;
       img.alt = L(`Imej halaman ${page} daripada ${total} dalam imbasan asal`, `Original scan, page ${page} of ${total}`);
       document.getElementById('scanLink').href = `${url}?full=true`;  // the image itself is the small copy
@@ -845,6 +852,25 @@
       }
       tabs.classList.toggle('hidden', total < 2);
       showScanPage(1, total);
+      preloadScanPages(total);
+    }
+
+    // After page 1 has arrived, fetch the other pages one after another into the browser cache
+    // (the server allows an hour), so a page button shows its page at once.
+    function preloadScanPages(total) {
+      const runId = currentRunId;
+      scanPreloads = [];
+      const first = document.getElementById('scanImage');
+      const next = page => {
+        if (page > total || runId !== currentRunId) return;
+        const image = new Image();
+        image.onload = image.onerror = () => next(page + 1);
+        image.src = pageUrl(page);
+        scanPreloads.push(image);
+      };
+      const start = () => next(2);
+      if (first.complete && first.naturalWidth > 0) start();
+      else first.addEventListener('load', start, { once: true });
     }
 
     function resetScan() {
@@ -853,6 +879,9 @@
       document.getElementById('resultsBody').classList.remove('has-scan');
       document.getElementById('scanPages').innerHTML = '';
       document.getElementById('scanImage').removeAttribute('src');
+      document.getElementById('scanImage').classList.remove('loading');
+      document.getElementById('scanLoading').classList.add('hidden');
+      scanPreloads = [];
       document.getElementById('scanLink').href = '#';
       document.getElementById('scanError').classList.add('hidden');
     }
@@ -2041,8 +2070,14 @@
 
     try { document.getElementById('reviewerName').value = localStorage.getItem('qalam-reviewer') || ''; } catch (_) {}
     document.getElementById('fileInput').addEventListener('change', showFileName);
+    document.getElementById('scanImage').addEventListener('load', () => {
+      document.getElementById('scanImage').classList.remove('loading');
+      document.getElementById('scanLoading').classList.add('hidden');
+    });
     document.getElementById('scanImage').addEventListener('error', () => {
       if (!document.getElementById('scanImage').getAttribute('src')) return;  // cleared by resetScan
+      document.getElementById('scanImage').classList.remove('loading');
+      document.getElementById('scanLoading').classList.add('hidden');
       document.getElementById('scanImage').classList.add('hidden');
       document.getElementById('scanError').classList.remove('hidden');
     });

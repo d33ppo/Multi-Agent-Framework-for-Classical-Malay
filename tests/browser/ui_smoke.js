@@ -58,9 +58,20 @@ async function waitDone(page) {
       document.getElementById('card-knowledge').offsetParent !== null && document.getElementById('card-translation').offsetParent === null);
     check('a tab shows its output and hides the others', oneAtATime);
 
-    // Page image: the second page loads as the small JPEG copy.
+    // Page image: the other pages are fetched in the background once page 1 is shown.
+    const preloaded = await page.waitForFunction(
+      () => performance.getEntriesByType('resource').some(entry => /\/pages\/2$/.test(entry.name)),
+      null, { timeout: 15000 }).then(() => true, () => false);
+    check('page 2 is fetched before it is clicked', preloaded);
+
+    // The second page loads as the small JPEG copy, and the loading note goes away.
     await page.click('#scanPages button[data-page="2"]');
     await page.waitForFunction(() => document.getElementById('scanImage').complete && document.getElementById('scanImage').naturalWidth > 0);
+    await page.waitForFunction(() => document.getElementById('scanLoading').classList.contains('hidden'), null, { timeout: 5000 })
+      .catch(() => {});
+    const loadingCleared = await page.evaluate(() => document.getElementById('scanLoading').classList.contains('hidden')
+      && !document.getElementById('scanImage').classList.contains('loading'));
+    check('no loading note once the page is shown', loadingCleared);
     const image = await page.evaluate(async () => {
       const res = await fetch(document.getElementById('scanImage').src);
       return { type: res.headers.get('content-type'), full: document.getElementById('scanLink').href.endsWith('?full=true') };

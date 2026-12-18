@@ -538,14 +538,20 @@ def get_run_page(run_id: str, page_number: int, connection: Request, full: bool 
     document_id = record.get("document_id", "")
     if not 1 <= page_number <= rendered:
         raise HTTPException(status_code=404, detail="Page not found.")
-    storage = get_job_runner().storage
+    runner = get_job_runner()
+    storage = runner.storage
     uat_log().record("page_image", participant_of(connection), once=True, run_id=run_id, page=page_number,
                      full=full)
     headers = {"Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff"}
     preview = page_preview_key(document_id, page_number)
     if not full:
+        cached = runner.previews.get(preview)  # recent pages are served from memory, not Supabase
+        if cached is not None:
+            return Response(cached, media_type="image/jpeg", headers=headers)
         try:
-            return Response(storage.load(preview), media_type="image/jpeg", headers=headers)
+            jpeg = storage.load(preview)
+            runner.previews.put(preview, jpeg)
+            return Response(jpeg, media_type="image/jpeg", headers=headers)
         except FileNotFoundError:
             pass  # not kept (an older run, or the save failed): made below from the page image
     png = _page_png(record, page_number)
@@ -556,6 +562,7 @@ def get_run_page(run_id: str, page_number: int, connection: Request, full: bool 
     except Exception:  # noqa: BLE001 - a failed copy must not hide the page: send the PNG instead
         logger.exception("Page preview failed for run %s page %s; sending the full PNG", run_id, page_number)
         return Response(png, media_type="image/png", headers=headers)
+    runner.previews.put(preview, jpeg)
     try:
         storage.save(preview, jpeg)
     except (FileExistsError, StorageUnavailableError):

@@ -436,6 +436,7 @@ class RunPageImageTests(UploadTestCase):
         legacy = make_image("png")
         self.storage.save(page_image_key(run["document_id"], 1), legacy)
         (self.storage.root / page_preview_key(run["document_id"], 1)).unlink()
+        self.runner.previews = job_runner.PreviewCache()  # as after a restart: nothing in memory
         url = f"/api/runs/{run['run_id']}/pages/1"
         self.assertEqual(self.client.get(f"{url}?full=true").content, legacy)
         shown = self.client.get(url)
