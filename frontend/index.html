@@ -701,6 +701,21 @@
       renderReview();
     }
 
+    // ── Scan check: a low-resolution or (nearly) empty page makes the run "needs review" ──
+    function handleScanCheck(event) {
+      review.scan = event;
+      if (!event.passed) {
+        const row = document.getElementById('step-ocr');
+        if (row) {
+          row.classList.remove('bg-green-50');
+          row.classList.add('bg-amber-50');
+          row.querySelector('.agent-icon').innerHTML = ICON_WARN;
+          row.title = (event.flags || []).map(flag => flag.message).join('; ');
+        }
+      }
+      renderReview();
+    }
+
     // ── SSE dispatcher ────────────────────────────────────────────
     function handleSSEEvent(event) {
       if (event.type === 'queue_status') { showQueue(event); return; }
@@ -743,6 +758,9 @@
 
       } else if (event.type === 'output_checks_done') {
         renderOutputChecks(event);
+
+      } else if (event.type === 'scan_check_done') {
+        handleScanCheck(event);
 
       } else if (event.type === 'pipeline_done') {
         pipelineDone = true;
@@ -788,8 +806,9 @@
     function markRunningAsError() {
       ['render', 'ocr', 'romanisation', 'translation', 'summary', 'knowledge'].forEach(id => {
         const row = document.getElementById(`step-${id}`);
-        if (row && row.classList.contains('bg-blue-50')) setAgentStatus(id, 'error');
+        if (row && (row.classList.contains('bg-blue-50') || pausedSteps.includes(id))) setAgentStatus(id, 'error');
       });
+      pausedSteps = [];
     }
 
     // ── Upload runs: rendering and OCR ────────────────────────────
@@ -1050,9 +1069,13 @@
         renderReview();
         document.getElementById('pipelineLog').scrollIntoView({ behavior: 'smooth' });
       } catch (err) {
-        showQueue(null);
-        showError(isRetryable(err) ? 'The connection closed before the run finished.' : err.message,
-                  isRetryable(err) ? '' : msg('Dokumen tidak dapat dibuka. ', 'The document could not be opened. '));
+        if (isRetryable(err)) {
+          showServerUnreachable();
+        } else {
+          showQueue(null);
+          showError(err.message, msg('Dokumen tidak dapat dibuka. ', 'The document could not be opened. '));
+          markRunningAsError();
+        }
       } finally {
         endRun();
       }
@@ -1261,15 +1284,62 @@
       box.classList.remove('hidden');
     }
 
+    // While the server cannot be reached the page does not know whether the run is still going (the
+    // laptop or the server may be off), so it says so and stops the spinners instead of looking busy.
     function showReconnecting(attempt) {
       lastAttempt = attempt;
       const box = document.getElementById('connNotice');
-      if (!attempt) { box.classList.add('hidden'); return; }
-      box.textContent = L(`Sambungan terputus. Menyambung semula (cubaan ${attempt})… ` +
-        'Dokumen anda masih diproses di pelayan, jadi jangan muat naik semula.',
-        `Connection lost. Reconnecting (attempt ${attempt})… ` +
-        'Your document is still being processed, so do not upload it again.');
+      if (!attempt) {
+        box.classList.add('hidden');
+        resumePausedSteps();
+        if (loading) setLoading(true);
+        return;
+      }
+      pauseRunningSteps();
+      if (loading) {
+        document.getElementById('iconSpin').classList.add('hidden');
+        document.getElementById('btnLabel').textContent = L('Menunggu pelayan…', 'Waiting for the server…');
+      }
+      const total = POLL_RETRY_DELAYS_MS.length;
+      box.textContent = L(`Pelayan sistem tidak dapat dihubungi. Mencuba semula (cubaan ${attempt} daripada ${total})… ` +
+        'Status dokumen anda tidak dapat dikemas kini sehingga pelayan dapat dihubungi semula. Jangan muat naik semula dokumen ini buat masa sekarang.',
+        `The server cannot be reached. Trying again (attempt ${attempt} of ${total})… ` +
+        'The status of your document cannot be updated until the server answers again. Do not upload this document again for now.');
       box.classList.remove('hidden');
+    }
+
+    // Steps that were running when the server stopped answering: their spinner is paused, and put
+    // back if the server answers again (a later event for the step then updates it as usual).
+    let pausedSteps = [];
+    function pauseRunningSteps() {
+      ['render', 'ocr', 'romanisation', 'translation', 'summary', 'knowledge'].forEach(id => {
+        const row = document.getElementById(`step-${id}`);
+        if (!row || !row.classList.contains('bg-blue-50')) return;
+        row.classList.remove('bg-blue-50');
+        row.classList.add('bg-amber-50');
+        row.querySelector('.agent-icon').innerHTML = ICON_WARN;
+        row.title = L('Menunggu pelayan: status tidak diketahui', 'Waiting for the server: status unknown');
+        pausedSteps.push(id);
+      });
+    }
+    function resumePausedSteps() {
+      pausedSteps.forEach(id => {
+        const row = document.getElementById(`step-${id}`);
+        if (row && row.classList.contains('bg-amber-50')) { setAgentStatus(id, 'running'); row.removeAttribute('title'); }
+      });
+      pausedSteps = [];
+    }
+
+    // The page gave up reaching the server: nothing on it may still look busy, because nobody knows
+    // whether the run finished, failed or stopped with the server.
+    const SERVER_UNREACHABLE = 'The server could not be reached, so the status of this document is unknown.';
+    function showServerUnreachable() {
+      showQueue(null);
+      markRunningAsError();
+      showReconnecting(0);
+      showError(SERVER_UNREACHABLE);
+      review.unreachable = true;
+      renderReview();
     }
 
     // The run being followed is remembered in this browser, so a reload or a closed tab can pick it up again.
@@ -1362,7 +1432,8 @@
           showReconnecting(0);
         } catch (err) {
           if (!isRetryable(err) || failures >= POLL_RETRY_DELAYS_MS.length) {
-            showReconnecting(0);
+            // Out of retries: the caller says the server is unreachable, so the notice stays until then.
+            if (!isRetryable(err)) showReconnecting(0);
             throw err;
           }
           failures += 1;
@@ -1448,10 +1519,15 @@
         }
       } catch (err) {
         showQueue(null);
-        // A dropped connection keeps the run remembered, so reloading the page picks it up again.
-        showError(isRetryable(err) ? 'The connection closed before the run finished.' : err.message);
-        markRunningAsError();
-        // The server refused the upload (wrong type, too large, model not allowed): no run started.
+        if (runId && isRetryable(err)) {
+          // The run stays remembered, so reloading the page once the server is back picks it up again.
+          showServerUnreachable();
+        } else {
+          // No run started (server off, or the upload refused: wrong type, too large, model not
+          // allowed): "Failed to fetch" becomes "the server cannot be reached" in Malay.
+          showError(err.message);
+          markRunningAsError();
+        }
         if (!runId) document.getElementById('pipelineLog').classList.add('hidden');
       } finally {
         endRun();
@@ -1645,7 +1721,7 @@
 
     function newReview() {
       // reopened: the librarian chose "Ubah keputusan" after a saved decision, so the buttons show again.
-      return { gate: null, checks: null, status: null, incomplete: [], errors: {}, done: false, human: null, reopened: false };
+      return { gate: null, checks: null, scan: null, status: null, incomplete: [], errors: {}, done: false, human: null, reopened: false, unreachable: false };
     }
 
     // ── Librarian review: approve, correct or reject (POST /api/runs/{run_id}/reviews) ──
@@ -1863,6 +1939,18 @@
           (cause ? `: ${cause}.` : '.') +
           L(' Hasil peringkat sebelumnya dipaparkan.', ' The output of the earlier steps is shown.'));
       });
+      // One sentence per kind of scan problem, naming the pages (no DPI or letter counts in the reader view).
+      const scanPages = code => ((review.scan || {}).flags || []).filter(flag => flag.code === code).map(flag => flag.page);
+      const pageList = pages => pages.length > 1
+        ? `${pages.slice(0, -1).join(', ')} ${L('dan', 'and')} ${pages[pages.length - 1]}` : String(pages[0]);
+      const lowRes = scanPages('low_resolution');
+      if (lowRes.length) reasons.push(L(
+        `Imbasan halaman ${pageList(lowRes)} beresolusi terlalu rendah untuk dibaca dengan tepat, jadi perkataan mungkin tertinggal atau tersilap baca. Semak teks dengan imej asal, atau imbas semula halaman itu pada 400 DPI dan muat naik semula.`,
+        `The scan of page ${pageList(lowRes)} has too low a resolution to be read accurately, so words may be missing or misread. Check the text against the original page, or scan the page again at 400 DPI and upload it again.`));
+      const littleText = scanPages('little_text');
+      if (littleText.length) reasons.push(L(
+        `Hampir tiada teks Jawi dibaca daripada halaman ${pageList(littleText)}. Halaman itu mungkin kosong, kabur atau kebanyakannya gambar. Semak dengan imej asal.`,
+        `Almost no Jawi text was read from page ${pageList(littleText)}. The page may be blank, blurred or mostly pictures. Check it against the original page.`));
       const checks = review.checks;
       if (checks && checks.error) reasons.push(L('Semakan automatik tidak dapat dijalankan. Sila semak hasil secara manual.',
         'The automatic checks could not run. Please check the result by hand.'));
@@ -1898,8 +1986,15 @@
       });
 
       const failed = review.status === 'failed';
+      const unknown = !review.done && review.unreachable;
       const needsReview = review.status === 'needs_review' || reasons.length > 0;
-      if (!reasons.length) {
+      if (unknown) {
+        const li = document.createElement('li');
+        li.className = 'text-red-800';
+        li.textContent = L('Pelayan sistem tidak dapat dihubungi, jadi status dokumen ini tidak diketahui. Apabila pelayan berjalan semula, muat semula halaman ini atau buka dokumen dari senarai "Dokumen terdahulu".',
+                           'The server cannot be reached, so the status of this document is unknown. When the server is running again, reload this page or open the document from "Earlier documents".');
+        list.appendChild(li);
+      } else if (!reasons.length) {
         const li = document.createElement('li');
         li.className = 'text-slate-600';
         li.textContent = !review.done ? L('Sedang diproses. Status akan dikemas kini apabila setiap peringkat selesai.',
@@ -1912,6 +2007,7 @@
 
       const badge = document.getElementById('reviewBadge');
       const [text, colour] = failed ? [L('Gagal', 'Failed'), 'bg-red-100 text-red-800']
+        : unknown ? [L('Status tidak diketahui', 'Status unknown'), 'bg-red-100 text-red-800']
         : needsReview ? [L('Perlu disemak', 'Needs review'), 'bg-amber-100 text-amber-800']
         : review.done ? [L('Selesai', 'Done'), 'bg-green-100 text-green-800']
         : [L('Sedang diproses', 'Processing'), 'bg-slate-100 text-slate-600'];

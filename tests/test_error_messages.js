@@ -43,6 +43,7 @@ const CASES = [
   ['HTTP 530', 'sambungan terputus). Tunggu'],
   ['The system is busy: 10 documents are waiting. Try again in a few minutes.', '10 dokumen sedang menunggu'],
   ['The connection closed before the run finished.', 'jangan muat naik semula'],
+  ['The server could not be reached, so the status of this document is unknown.', 'status dokumen ini tidak diketahui'],
   ['The online storage cannot be reached right now. Try again in a few minutes.', 'Storan dalam talian'],
   ['No OCR text was produced, so the agent stages were skipped. Cause: SupabaseError: HTTP 503 busy', 'Storan dalam talian'],
 ];
@@ -125,4 +126,20 @@ test('every known stage failure has an English cause', () => {
     assert.ok(cause && !MALAY_WORDS.test(cause), `${raw} -> ${cause}`);
   }
   assert.match(stageCause('OCR failed on page(s) 2: Stage exceeded 600s timeout.', 'en'), /page\(s\) 2 could not be read \(this step took too long/);
+});
+
+// UAT bug of 19 Dec 2026: with the server off, the page must never claim the document is still being processed.
+test('an unreachable server or a closed connection never says the document is still processing', () => {
+  const lost = [
+    'The server could not be reached, so the status of this document is unknown.',
+    'The connection closed before the run finished.',
+    'Failed to fetch',
+    'HTTP 530',
+  ];
+  for (const raw of lost) {
+    for (const lang of ['ms', 'en']) {
+      const { text } = require(path.join(__dirname, '..', 'frontend', 'error_messages.js')).translate(raw, lang);
+      assert.doesNotMatch(text, /masih diproses|still being processed|still processing/i, `${raw} (${lang}) -> ${text}`);
+    }
+  }
 });

@@ -94,6 +94,41 @@ def iter_page_pngs(data: bytes, file_type: str, dpi: int | None = None) -> Itera
             yield page.get_pixmap(dpi=dpi, alpha=False).tobytes("png")
 
 
+def scan_resolution(data: bytes, file_type: str) -> list[dict]:
+    """
+    How much detail each page of the upload really has, before it is rendered.
+
+    A PDF page is rendered at 400 DPI for TrOCR whatever its source, so a 100 DPI scan inside a PDF
+    becomes a 400 DPI image with no more detail in it. The real resolution is that of the scanned
+    image on the page: its pixels over the space it fills, in dots per inch. Only an image covering
+    at least half the page counts as the scan; a page without one (a born-digital PDF) gets None.
+    The area is used, not the width, so a scan placed sideways gives the same number.
+
+    A PNG or JPEG has no reliable page size (phone photos say 72 DPI whatever their size), so it
+    gets dpi None and the length of its long side in pixels instead.
+    """
+    if file_type != "pdf":
+        pixmap = _open_image(data)
+        return [{"page": 1, "source": "image", "dpi": None, "long_side_px": max(pixmap.width, pixmap.height)}]
+
+    pages = []
+    with _open_pdf(data) as document:
+        for number, page in enumerate(document, start=1):
+            page_area = page.rect.width * page.rect.height
+            best_area, dpi = 0.0, None
+            for info in page.get_image_info():
+                x0, y0, x1, y1 = info["bbox"]
+                area = (x1 - x0) * (y1 - y0)  # in points, 72 to the inch
+                if area <= best_area or info.get("width", 0) <= 0 or info.get("height", 0) <= 0:
+                    continue
+                best_area = area
+                dpi = ((info["width"] * info["height"]) / area) ** 0.5 * 72
+            if page_area <= 0 or best_area < 0.5 * page_area:
+                dpi = None
+            pages.append({"page": number, "source": "pdf", "dpi": round(dpi, 1) if dpi else None, "long_side_px": None})
+    return pages
+
+
 def render_page_png(data: bytes, file_type: str, page_number: int, dpi: int | None = None) -> bytes:
     """
     One page as a PNG, numbered from 1, exactly as iter_page_pngs renders it for OCR. Used to show

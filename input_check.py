@@ -93,6 +93,74 @@ def check_jawi_text(text: str, coverage: Callable[[str], float] | None = None) -
     return result
 
 
+# ── Scan quality: flags a run for review, never stops it ─────────────────────────────────────
+#
+# The TrOCR model and the YOLO line detector were trained on Qalam pages rendered at 400 DPI
+# (pdf_render.TROCR_RENDER_DPI). Below half of that, each line has under half the pixel height the
+# models learned from, and words are dropped or misread while the text can still look like Jawi
+# and pass the checks above. Such a run must not end "completed" (shown as "Selesai"): it ends
+# "needs_review", with the reason shown in Malay. The output is kept, as for the agreement gate.
+#
+#     MIN_SCAN_DPI    a scan below this resolution is flagged (default 200, half the training DPI).
+#                     For a PDF this is the DPI of the scanned image on the page (pdf_render.scan_resolution).
+#                     A PNG or JPEG has no reliable page size, so its long side must be at least
+#                     MIN_SCAN_DPI x 8.27 in (A5, smaller than a Qalam page), 1654 px at the default:
+#                     any Qalam page scanned at MIN_SCAN_DPI or more passes.
+#     a page whose OCR text has fewer than MIN_JAWI_LETTERS Jawi letters (10, the floor above for a
+#                     whole upload) is flagged as near empty, so one blank or unreadable page in a
+#                     longer upload is not hidden by the others.
+#
+# 0 turns MIN_SCAN_DPI off; MIN_JAWI_LETTERS=0 turns the near-empty page check off with the other one.
+
+DEFAULT_MIN_SCAN_DPI = 200
+# The long side of an A5 page in inches. A Qalam page is larger, so this never flags a real page at the minimum DPI.
+SMALLEST_PAGE_LONG_SIDE_IN = 8.27
+
+
+def check_scan_quality(resolution: list[dict], ocr_pages: list[dict], *, check_resolution: bool = True) -> dict[str, Any]:
+    """
+    Flags for a low-resolution page and for a page whose OCR text is (nearly) empty.
+
+    `resolution` comes from pdf_render.scan_resolution, `ocr_pages` from the OCR stage (pages that
+    failed are skipped: they already mark the stage incomplete). `check_resolution` is False for an
+    OCR provider that never looks at the image (the test fixture).
+    """
+    min_dpi = _setting("MIN_SCAN_DPI", DEFAULT_MIN_SCAN_DPI)
+    min_letters = _setting("MIN_JAWI_LETTERS", DEFAULT_MIN_JAWI_LETTERS)
+    min_long_side = round(min_dpi * SMALLEST_PAGE_LONG_SIDE_IN)
+    flags: list[dict[str, Any]] = []
+
+    if check_resolution and min_dpi > 0:
+        for entry in resolution:
+            dpi, long_side = entry.get("dpi"), entry.get("long_side_px")
+            if dpi is not None and dpi < min_dpi:
+                flags.append({"code": "low_resolution", "page": entry["page"], "dpi": dpi,
+                              "message": f"page {entry['page']} was scanned at about {dpi:.0f} DPI (at least {min_dpi:.0f} needed)"})
+            elif dpi is None and long_side is not None and long_side < min_long_side:
+                flags.append({"code": "low_resolution", "page": entry["page"], "long_side_px": long_side,
+                              "message": f"page {entry['page']} is {long_side} px on its long side (at least {min_long_side} needed)"})
+
+    if min_letters > 0:
+        for page in ocr_pages:
+            if page.get("status") != "completed":
+                continue
+            text = " ".join(line.get("text") or "" for line in page.get("lines") or [])
+            letters = sum(1 for ch in text if is_arabic_letter(ch))
+            if letters < min_letters:
+                flags.append({"code": "little_text", "page": page["page"], "jawi_letters": letters,
+                              "message": f"only {letters} Jawi letters were read from page {page['page']}"})
+
+    return {
+        "passed": not flags,
+        "flags": flags,
+        "pages": resolution,
+        "resolution_checked": bool(check_resolution and min_dpi > 0),
+        "min_scan_dpi": min_dpi,
+        "min_long_side_px": min_long_side,
+        "min_jawi_letters_per_page": min_letters,
+    }
+
+
 def dictionary_coverage(text: str) -> float:
     """Method B dictionary coverage of the text (the same lookup the romanisation stage uses)."""
     import romanisation_agent

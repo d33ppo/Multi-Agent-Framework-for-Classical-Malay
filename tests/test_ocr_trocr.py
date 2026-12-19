@@ -430,6 +430,8 @@ class UploadWithTrOCRTests(UploadTestCase):
         provider, _, _ = provider_with(column(100, 1000, [100, 150]), [("ايبو ڤد ايبو ڤد ايبو", 0.9),
                                                                        ("ڤد ايبو ڤد ايبو ڤد", 0.3)])
         self.patch("backend.main.build_ocr_provider", lambda: provider)
+        # The test page is far smaller than a real scan; the resolution check has its own tests (test_scan_check.py).
+        os.environ["MIN_SCAN_DPI"] = "0"
         run = self.finished_run(self.upload(page_png(), name="page.png"))
 
         self.assertEqual(run["ocr_provider"], "trocr")

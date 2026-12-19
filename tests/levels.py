@@ -46,12 +46,14 @@ LEVELS = {
         "test_reviews.py",
         "test_run_export.py",
         "test_run_history.py",
+        "test_scan_check.py",
         "test_supabase_store.py",
         "test_supabase_sync.py",
         "test_uat_log.py",
         "test_upload_jobs.py",
     ),
     "system": (
+        "test_browser_server_down.py",  # the reader page with the server gone (skipped without Node + Playwright)
         "test_browser_smoke.py",  # the reader page in headless Chromium (skipped without Node + Playwright)
         "test_system.py",
     ),
