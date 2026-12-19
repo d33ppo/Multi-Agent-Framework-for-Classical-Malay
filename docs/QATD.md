@@ -300,9 +300,19 @@ This is not a new amendment. It records how rule 3 of the amendment of 12 Dec 20
 | --- | --- | --- | --- | --- |
 | SUM-01 | Summarise valid translation | Run Summarisation Agent. | Summary and key points are stored. |  |
 | SUM-02 | Summary stage fails | Mock summary exception or empty output. | Runtime Fault Handler marks the stage incomplete; knowledge extraction still completes. |  |
-| SUM-03 | ROUGE evaluation | Run `stage_metrics.py summary` against 20-30 human reference summaries. | ROUGE-1/2/L are recorded. A row without `reference` uses the locked reference `data/gold/references/<id>.json`. |  |
+| SUM-03 | ROUGE evaluation | Run `stage_metrics.py summary` against the locked human reference summaries (8 since the amendment of 19 Dec 2026: 6 test, 2 train). | ROUGE-1/2/L are recorded. A row without `reference` uses the locked reference `data/gold/references/<id>.json`. |  |
 | SUM-05 | Downstream summary report | `scripts/eval_downstream.py report` on a mock run with locked synthetic references. | Per condition and article: ROUGE-1/2/L F and chrF for the agent and for lead-3 (first 3 sentences of the translation), summary length, FR07 and grounding flag rates, means with bootstrap intervals over articles, and the count of articles where the agent beats lead-3 on both ROUGE-L and chrF. A changed reference stops the report. |  |
 | SUM-04 | Locked references | Run `stage_metrics.py verify-references`; change, remove and add a reference file in a temporary copy, then score summary and knowledge. | Matching files pass (exit 0). A changed, missing or unlisted file fails (exit 1), and summary and knowledge scoring refuse to run (exit 2, nothing scored). The references are only read, never written. |  |
+
+### Amendment of 19 Dec 2026: train references cut from 14 to 2
+
+Dated 19 Dec 2026. The design of 5 Dec 2026 planned 20 reference summaries with gold entities: the 6 test articles plus 14 train articles drawn with seed 42. Only 2 of the 14 train references were written. The developer decided on 19 Dec 2026 to stop at 2 because of time.
+
+1. **Locked set.** 8 references: the 6 test articles (`1950_11_009`, `1950_11_013`, `1950_12_003`, `1950_12_007`, `1950_12_010`, `1950_12_014`) and 2 train articles (`1950_11_002`, `1950_11_004`). The 2 train references were written by the developer from the Za'ba Rumi without AI on 7 Dec 2026 (their `written_on`), copied byte for byte from `data/gold/references_drafts/` to `data/gold/references/` on 19 Dec 2026 without any change, and their SHA-256 added to `ocr_training/results/references_sha256.txt`. The other 12 drawn train articles have no reference and are not scored.
+2. **Order.** The 2 train references are locked before any train-split downstream output exists (no `data/downstream_eval/train` run on 19 Dec 2026). The test summaries and entities in `data/downstream_eval/test/articles.jsonl` are opened and scored only after this amendment is merged.
+3. **What the results rest on.** Summary (ROUGE-1/2/L, chrF, lead-3 baseline) and knowledge extraction (entity F1) results rest on the 6 test articles. The 2 train articles, if a train run is generated, are reported apart as a descriptive aside and support no claim; with 2 items they add no statistical weight, and Method B's word list comes from train Rumi (DEVIATIONS D3, D23), which favours C2 there.
+4. **Limitation.** 6 articles is a small sample: bootstrap intervals over 6 articles are wide and are reported as indicative. The references and gold entities are written by one person (the developer) and no Za'ba librarian check is recorded. Both are reported as limitations.
+5. Prompts, model, conditions, passages, metrics, the test references and the targets are unchanged.
 
 ## Knowledge Extraction Test Cases
 
