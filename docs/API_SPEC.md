@@ -265,6 +265,7 @@ All of these are checked before the stream starts, so a rejected request gets a 
 | `agreement_gate_done` | `status` (`passed`, `flagged`, `skipped`), `agreement`, `threshold`, `method_b_coverage`, `reason`, `needs_human_review` |
 | `agent_skipped` | `agent`, `reason` (summary skipped for short text) |
 | `output_checks_done` | `translation`, `summary`, `grounding` (each `{status, flags, metrics}`), `flag_count`, `needs_review` |
+| `scan_check_done` | Upload runs, right after the OCR `agent_done` (since 19 Dec 2026): `passed`, `flags` (each `{code, page, message}` with `dpi`, `long_side_px` or `jawi_letters`), `pages` (the scan resolution per page), `resolution_checked`, `min_scan_dpi`, `min_long_side_px`, `min_jawi_letters_per_page`. Codes: `low_resolution` (a PDF scan under `MIN_SCAN_DPI`, or an image whose long side is under `min_long_side_px`) and `little_text` (a page whose OCR text has fewer than `MIN_JAWI_LETTERS` Jawi letters). Any flag makes the run end `needs_review`, never `completed`; the run is not stopped. Kept in `stages.ocr.scan_check`; the measured resolution is also in `stages.render.scan_resolution` (`[{page, source, dpi, long_side_px}]`, `dpi` null for a born-digital PDF page or an image). |
 | `pipeline_done` | `total_duration`, `model`, `mode`, `incomplete_stages`, `output_checks`, `provenance`, `needs_human_review` |
 | `error` | `message` (unexpected failure outside the stage fault handler) |
 

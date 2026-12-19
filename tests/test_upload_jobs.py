@@ -208,10 +208,10 @@ class UploadRunTests(UploadTestCase):
 
         order = [(event["type"], event.get("agent")) for event in events]
         self.assertEqual(
-            order[:6],
+            order[:7],
             [
                 ("agent_start", "render"), ("agent_done", "render"),
-                ("agent_start", "ocr"), ("agent_done", "ocr"),
+                ("agent_start", "ocr"), ("agent_done", "ocr"), ("scan_check_done", None),
                 ("orchestrator_decision", None), ("agent_start", "romanisation"),
             ],
         )

@@ -37,10 +37,10 @@ from typing import Any
 
 from document_storage import Storage, StorageUnavailableError
 from fault_handler import run_stage
-from input_check import NOT_JAWI_ERROR, check_jawi_text, dictionary_coverage
+from input_check import NOT_JAWI_ERROR, check_jawi_text, check_scan_quality, dictionary_coverage
 from llm_text_runtime import LLMTextRuntime, _get_int_env
 from ocr_providers import OCRProvider, PageImage, safe_document_name
-from pdf_render import iter_page_pngs, page_preview_jpeg, render_dpi
+from pdf_render import iter_page_pngs, page_preview_jpeg, render_dpi, scan_resolution
 from pipeline_runner import iter_agent_pipeline, plan_agents
 from supabase_sync import DisabledMirror, SupabaseMirror
 
@@ -582,6 +582,7 @@ class JobRunner:
             self._save(run)
             page_paths = self._render(run, Path(workdir.name))
             ocr_text = self._ocr(run, page_paths, provider)
+            self._check_scan(run, provider)
             jawi_check = check_jawi_text(ocr_text, dictionary_coverage) if ocr_text.strip() else None
             if jawi_check is not None:
                 run.set_stage("ocr", jawi_check=jawi_check)
@@ -613,9 +614,11 @@ class JobRunner:
 
         gate_flagged = record["stages"]["agreement_gate"]["status"] in ("flagged", "skipped")
         checks_flagged = bool((record.get("output_checks") or {}).get("needs_review"))
+        # A low-resolution or (nearly) empty page: the text may look fine and still miss words.
+        scan_flagged = (record["stages"]["ocr"].get("scan_check") or {}).get("passed") is False
         if error:
             status = "failed"
-        elif record["incomplete_stages"] or gate_flagged or checks_flagged:
+        elif record["incomplete_stages"] or gate_flagged or checks_flagged or scan_flagged:
             status = "needs_review"
         else:
             status = "completed"
@@ -661,8 +664,10 @@ class JobRunner:
         record = run.to_dict()
         self._start_stage(run, "render", "Page Rendering")
         dpi = render_dpi(record["ocr_provider"]) if record["file_type"] == "pdf" else None
+        resolution: list[dict] = []
         outcome = run_stage(
-            "render", self._render_pages, record["document_id"], record["file_type"], dpi, workdir, fallback=[]
+            "render", self._render_pages, record["document_id"], record["file_type"], dpi, workdir, resolution,
+            fallback=[],
         )
 
         run.set_stage(
@@ -670,6 +675,8 @@ class JobRunner:
             status="incomplete" if outcome.incomplete else "completed",
             duration=outcome.duration, error=outcome.error, attempts=outcome.attempts,
             pages=len(outcome.output), dpi=dpi,
+            # The detail the upload really has (the render DPI above is only the size it was drawn at).
+            scan_resolution=list(resolution),
         )
         if outcome.incomplete:
             self._mark_incomplete(run, ["render"])
@@ -682,8 +689,14 @@ class JobRunner:
         self._save(run)
         return outcome.output
 
-    def _render_pages(self, document_id: str, file_type: str, dpi: int | None, workdir: Path) -> list[Path]:
+    def _render_pages(self, document_id: str, file_type: str, dpi: int | None, workdir: Path,
+                      resolution: list[dict] | None = None) -> list[Path]:
         data = self.storage.load(document_key(document_id, file_type))
+        if resolution is not None:
+            try:
+                resolution.extend(scan_resolution(data, file_type))
+            except Exception:  # noqa: BLE001 - measuring the scan must never stop the rendering
+                logger.exception("Could not measure the scan resolution of document %s", document_id)
         paths = []
         for number, png in enumerate(iter_page_pngs(data, file_type, dpi), start=1):
             path = workdir / f"page_{number:04d}.png"
@@ -792,6 +805,26 @@ class JobRunner:
         })
         self._save(run)
         return ocr_text
+
+    def _check_scan(self, run: Run, provider: OCRProvider) -> None:
+        """
+        Flag a low-resolution or (nearly) empty page (input_check.check_scan_quality). The flag makes
+        the run end "needs_review" instead of "completed"; it never stops the run or changes outputs.
+        """
+        record = run.to_dict()
+        pages = (record.get("outputs") or {}).get("ocr_pages") or []
+        resolution = record["stages"]["render"].get("scan_resolution") or []
+        if not pages and not resolution:
+            return
+        try:
+            # The fixture provider returns saved text and never looks at the image, so its resolution cannot matter.
+            check = check_scan_quality(resolution, pages, check_resolution=getattr(provider, "reads_image", True))
+        except Exception:  # noqa: BLE001 - a check must never stop the run
+            logger.exception("Scan check of run %s could not run.", run.run_id)
+            return
+        run.set_stage("ocr", scan_check=check)
+        run.emit({"type": "scan_check_done", **check})
+        self._save(run)
 
     def _agents(self, run: Run, ocr_text: str, runtime: LLMTextRuntime) -> None:
         """Stages 3 to 7: the same agent pipeline as the text endpoint, on the whole article text."""

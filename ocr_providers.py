@@ -68,6 +68,8 @@ class FixtureOCRProvider:
     """
 
     name = "fixture"
+    # It returns saved text whatever the image, so the scan resolution check does not apply to it.
+    reads_image = False
 
     def __init__(self, fixture_dir: str | Path | None = None):
         folder = Path(fixture_dir or env_value("OCR_FIXTURE_DIR", DEFAULT_FIXTURE_DIR))
