@@ -279,6 +279,21 @@ Effect on targets and reporting:
 - The adequacy targets and kappa (now on adequacy only) are as in the amendment of 10 Dec 2026; kappa on 8 items stays indicative only.
 - The automatic translation checks are unchanged.
 
+### Record of 19 Dec 2026: how the rule of 12 Dec was applied
+
+This is not a new amendment. It records how rule 3 of the amendment of 12 Dec 2026 was applied, and the dates that rule 5 asks for.
+
+| Slot | Rater | Sheet returned | Note |
+|---|---|---|---|
+| `zaba` (primary) | Pn Rohaizah, Za'ba library staff member | 18 Dec 2026 | Complete, 8 of 8 items |
+| `zaba2` (backup) | En Haslan, Za'ba library staff member | 18 Dec 2026 | Complete, 8 of 8 items |
+| `hasnoor` (primary) | Dr Hasnoor | Not returned by the deadline | Contact went only through the supervisor: he agreed through him on 10 Dec, and the sheet was sent through him on 12 Dec. No sheet or reply had come back by 18 Dec 2026, 23:59 |
+
+- Nobody had assigned the two librarians to the `zaba` and `zaba2` slots before the sheets came back: all five sheets were identical copies. The developer assigned them on 18 Dec 2026. Under rule 3 this assignment does not change the primary result, because with `hasnoor` not returned the primary pair is `zaba` plus `zaba2` either way.
+- `merge` was run once, on 19 Dec 2026 just after midnight Malaysia time (repository commit 0b742b5), on the two returned sheets. It is not run again. A sheet from Dr Hasnoor that arrives later is reported on its own (rule 3) and does not change the primary pair.
+- Each rater recorded no time taken on their sheet. The time per rater is reported as not recorded unless the raters give it later.
+- Both raters work at the Za'ba library, the project's collaborator. They are not the developer and did not build or test the system. Report this tie as a limitation beside the result.
+
 ## Summarisation Test Cases
 
 | ID | Test Case | Steps | Expected Result | Pass/Fail |
