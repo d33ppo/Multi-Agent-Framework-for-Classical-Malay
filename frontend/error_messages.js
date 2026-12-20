@@ -66,8 +66,11 @@
       () => ['Tiada teks Jawi dikesan pada imbasan ini, jadi terjemahan dan ringkasan tidak dijalankan. Pastikan fail ialah imbasan halaman bertulisan Jawi yang jelas dan tidak terbalik.', 'No Jawi text was found on this scan, so no translation or summary was made. Make sure the file is a clear, upright scan of a page in Jawi.']],
     [/server restarted before this run finished/i,
       () => ['Pelayan dimulakan semula sebelum proses selesai. Sila muat naik dokumen sekali lagi.', 'The server restarted before processing finished. Please upload the document again.']],
+    // The page gave up reaching the server: it cannot know whether the run is still going, so it never says it is.
+    [/server could not be reached, so the status of this document is unknown/i,
+      () => ['Pelayan sistem tidak dapat dihubungi, jadi status dokumen ini tidak diketahui. Pelayan mungkin telah berhenti, jadi proses mungkin tidak selesai. Jangan muat naik semula dahulu: apabila pelayan berjalan semula, muat semula halaman ini atau buka dokumen itu dari senarai "Dokumen terdahulu" untuk melihat keputusannya.', 'The server cannot be reached, so the status of this document is unknown. The server may have stopped, so processing may not have finished. Do not upload it again yet: when the server is running again, reload this page or open the document from "Earlier documents" to see the result.']],
     [/connection closed before the run finished/i,
-      () => ['Sambungan terputus sebelum proses selesai. Dokumen anda masih diproses di pelayan, jadi jangan muat naik semula. Muat semula halaman ini dalam beberapa minit untuk melihat hasilnya, atau buka dokumen itu dari senarai "Dokumen terdahulu".', 'The connection closed before processing finished. Your document is still being processed, so do not upload it again. Reload this page in a few minutes to see the result, or open it from "Earlier documents".']],
+      () => ['Sambungan terputus sebelum keputusan diterima. Status dokumen ini belum diketahui, jadi jangan muat naik semula dahulu. Muat semula halaman ini dalam beberapa minit, atau buka dokumen itu dari senarai "Dokumen terdahulu".', 'The connection closed before the result arrived. The status of this document is not known yet, so do not upload it again yet. Reload this page in a few minutes, or open it from "Earlier documents".']],
     [/Run not found|Page not found/i,
       () => ['Rekod dokumen ini tidak dijumpai.', 'This document record was not found.']],
     [/has not finished yet/i,
