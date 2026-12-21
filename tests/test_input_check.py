@@ -9,7 +9,7 @@ import os
 import unittest
 from unittest import mock
 
-from input_check import NOT_JAWI_ERROR, check_jawi_text
+from input_check import NOT_JAWI_ERROR, UNSURE_OCR_ERROR, check_jawi_text
 from ocr_providers import FixtureOCRProvider, OCRLine
 from tests.support import EnvTestCase, make_pdf
 from tests.test_upload_jobs import PAGE_1, PAGE_2, UploadTestCase
@@ -56,6 +56,7 @@ class CheckTests(EnvTestCase):
         result = check_jawi_text(f"{PAGE_1} {PAGE_2}", coverage=lambda text: 0.8487, mean_confidence=0.6283)
         self.assertFalse(result["passed"])
         self.assertIn("unsure of what it read", result["reason"])
+        self.assertEqual(result["check"], "ocr_confidence")
         self.assertEqual(result["ocr_mean_confidence"], 0.6283)
         self.assertIsNone(result["dictionary_coverage"])  # stopped before the dictionary lookup
 
@@ -125,7 +126,8 @@ class UploadTests(UploadTestCase):
         self.write_fixture("article_2.txt", PAGE_2)
         run = self.finished_run(self.upload(make_pdf(pages=2)))
         self.assertEqual(run["status"], "failed")
-        self.assertTrue(run["error"].startswith(NOT_JAWI_ERROR), run["error"])
+        # Not "does not look like Jawi": real Jawi the model cannot read (a 150 DPI scan) is stopped too.
+        self.assertTrue(run["error"].startswith(UNSURE_OCR_ERROR), run["error"])
         self.assertIn("unsure of what it read", run["error"])
         self.assertEqual(self.post.call_count, 0)
         check = run["stages"]["ocr"]["jawi_check"]

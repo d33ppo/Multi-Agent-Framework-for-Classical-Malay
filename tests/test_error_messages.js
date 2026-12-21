@@ -32,6 +32,7 @@ const CASES = [
   ['Stage exceeded 180.0s timeout.', 'terlalu lama'],
   ['No OCR text was produced, so the agent stages were skipped.', 'Tiada teks Jawi dikesan'],
   ['The page does not look like Jawi text, so the AI stages were skipped to save cost. Reason: only 3% of the letters read are Jawi.', 'tidak kelihatan seperti teks Jawi'],
+  ['The OCR model could not read this page with confidence, so the AI stages were skipped to save cost. Reason: the OCR model was unsure of what it read (mean confidence 0.72, at least 0.85 needed).', 'tidak dapat membaca tulisan pada halaman ini dengan yakin'],
   ['The server restarted before this run finished.', 'dimulakan semula'],
   ['The connection closed before the run finished. Run ID r1: its status is at /api/runs/r1.', 'Sambungan terputus'],
   ['Run not found.', 'tidak dijumpai'],
