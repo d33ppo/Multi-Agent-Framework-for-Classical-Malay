@@ -47,6 +47,10 @@ DEFAULT_MIN_DICTIONARY_COVERAGE = 0.3
 DEFAULT_MIN_OCR_MEAN_CONFIDENCE = 0.85
 
 NOT_JAWI_ERROR = "The page does not look like Jawi text, so the AI stages were skipped to save cost."
+# The confidence check also stops real Jawi that TrOCR cannot read: a Qalam page scanned at 150 DPI
+# with 23 letters read (1950_07_001, 0.72), a modern Jawi PDF (0.63). "Not Jawi" would be untrue there.
+UNSURE_OCR_ERROR = ("The OCR model could not read this page with confidence, so the AI stages were skipped "
+                    "to save cost.")
 
 
 def _setting(name: str, default: float) -> float:
@@ -96,7 +100,7 @@ def check_jawi_text(text: str, coverage: Callable[[str], float] | None = None,
         result.update(passed=False, reason=f"only {share:.0%} of the letters read are Jawi")
         return result
     if mean_confidence is not None and mean_confidence < limits["min_ocr_mean_confidence"]:
-        result.update(passed=False, reason=(
+        result.update(passed=False, check="ocr_confidence", reason=(
             f"the OCR model was unsure of what it read (mean confidence {mean_confidence:.2f}, "
             f"at least {limits['min_ocr_mean_confidence']:.2f} needed)"))
         return result
@@ -178,6 +182,12 @@ def check_scan_quality(resolution: list[dict], ocr_pages: list[dict], *, check_r
         "min_long_side_px": min_long_side,
         "min_jawi_letters_per_page": min_letters,
     }
+
+
+def skip_error(jawi_check: dict[str, Any]) -> str:
+    """The run's error when the check failed: why the AI stages were skipped, with the measured reason."""
+    message = UNSURE_OCR_ERROR if jawi_check.get("check") == "ocr_confidence" else NOT_JAWI_ERROR
+    return f"{message} Reason: {jawi_check['reason']}."
 
 
 def dictionary_coverage(text: str) -> float:
