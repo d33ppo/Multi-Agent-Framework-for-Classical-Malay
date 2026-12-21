@@ -583,7 +583,10 @@ class JobRunner:
             page_paths = self._render(run, Path(workdir.name))
             ocr_text = self._ocr(run, page_paths, provider)
             self._check_scan(run, provider)
-            jawi_check = check_jawi_text(ocr_text, dictionary_coverage) if ocr_text.strip() else None
+            jawi_check = (
+                check_jawi_text(ocr_text, dictionary_coverage, self._judged_confidence(run, provider))
+                if ocr_text.strip() else None
+            )
             if jawi_check is not None:
                 run.set_stage("ocr", jawi_check=jawi_check)
             if jawi_check is not None and jawi_check["passed"]:
@@ -605,6 +608,13 @@ class JobRunner:
         finally:
             workdir.cleanup()
         self._finish(run, error, started)
+
+    @staticmethod
+    def _judged_confidence(run: Run, provider: OCRProvider) -> float | None:
+        """The OCR mean confidence for the Jawi check, only from a provider it was measured for (TrOCR)."""
+        if not getattr(provider, "jawi_confidence_check", False):
+            return None
+        return run.to_dict()["stages"]["ocr"].get("mean_confidence")
 
     def _finish(self, run: Run, error: str | None, started: float) -> None:
         record = run.to_dict()
