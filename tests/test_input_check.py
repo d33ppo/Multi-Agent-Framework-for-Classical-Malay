@@ -7,8 +7,10 @@ and a tiny dictionary that knows "ايبو" (ibu) and "ڤد" (pada).
 
 import os
 import unittest
+from unittest import mock
 
 from input_check import NOT_JAWI_ERROR, check_jawi_text
+from ocr_providers import FixtureOCRProvider, OCRLine
 from tests.support import EnvTestCase, make_pdf
 from tests.test_upload_jobs import PAGE_1, PAGE_2, UploadTestCase
 
@@ -48,9 +50,26 @@ class CheckTests(EnvTestCase):
         self.assertTrue(result["passed"])
         self.assertIsNone(result["dictionary_coverage"])
 
+    def test_invented_qalam_words_read_with_low_confidence_fail(self):
+        # The English poster of 21 Dec 2026: TrOCR wrote real-looking Jawi words, which passed the
+        # letter and dictionary checks, but its mean confidence was 0.63 (Qalam pages: 0.994).
+        result = check_jawi_text(f"{PAGE_1} {PAGE_2}", coverage=lambda text: 0.8487, mean_confidence=0.6283)
+        self.assertFalse(result["passed"])
+        self.assertIn("unsure of what it read", result["reason"])
+        self.assertEqual(result["ocr_mean_confidence"], 0.6283)
+        self.assertIsNone(result["dictionary_coverage"])  # stopped before the dictionary lookup
+
+    def test_qalam_page_confidence_passes_and_none_is_not_judged(self):
+        for confidence in (0.9944, 0.9938, 0.85, None):
+            result = check_jawi_text(f"{PAGE_1} {PAGE_2}", coverage=lambda text: 1.0, mean_confidence=confidence)
+            self.assertTrue(result["passed"], confidence)
+        self.assertIsNone(result["ocr_mean_confidence"])
+        self.assertEqual(result["min_ocr_mean_confidence"], 0.85)
+
     def test_limits_come_from_env_and_zero_turns_a_check_off(self):
-        os.environ.update(MIN_JAWI_LETTERS="0", MIN_JAWI_LETTER_SHARE="0", MIN_DICTIONARY_COVERAGE="0")
-        result = check_jawi_text("ا", coverage=lambda text: 0.0)
+        os.environ.update(MIN_JAWI_LETTERS="0", MIN_JAWI_LETTER_SHARE="0", MIN_DICTIONARY_COVERAGE="0",
+                          MIN_OCR_MEAN_CONFIDENCE="0")
+        result = check_jawi_text("ا", coverage=lambda text: 0.0, mean_confidence=0.1)
         self.assertTrue(result["passed"])
         os.environ.update(MIN_DICTIONARY_COVERAGE="0.95", MIN_JAWI_LETTER_SHARE="not a number")
         result = check_jawi_text(JAWI_NOISE, coverage=lambda text: 0.9)
@@ -86,6 +105,49 @@ class UploadTests(UploadTestCase):
         self.assertEqual(run["status"], "completed")
         self.assertTrue(run["stages"]["ocr"]["jawi_check"]["passed"])
         self.assertGreater(self.post.call_count, 0)
+
+    def read_with_confidence(self, confidence, judged=True):
+        """Fixture OCR that reports a line confidence, judged like TrOCR when `judged` is set."""
+        original = FixtureOCRProvider.recognise_page
+
+        def recognise(provider, page):
+            return [OCRLine(text=line.text, confidence=confidence) for line in original(provider, page)]
+
+        self.patch("ocr_providers.FixtureOCRProvider.recognise_page", recognise)
+        if judged:
+            patcher = mock.patch.object(FixtureOCRProvider, "jawi_confidence_check", True, create=True)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_jawi_words_read_with_low_trocr_confidence_spend_no_credit(self):
+        self.read_with_confidence(0.63)
+        self.write_fixture("article_1.txt", PAGE_1)
+        self.write_fixture("article_2.txt", PAGE_2)
+        run = self.finished_run(self.upload(make_pdf(pages=2)))
+        self.assertEqual(run["status"], "failed")
+        self.assertTrue(run["error"].startswith(NOT_JAWI_ERROR), run["error"])
+        self.assertIn("unsure of what it read", run["error"])
+        self.assertEqual(self.post.call_count, 0)
+        check = run["stages"]["ocr"]["jawi_check"]
+        self.assertEqual((check["passed"], check["ocr_mean_confidence"]), (False, 0.63))
+        self.assertEqual(run["outputs"]["ocr_text"].split(), f"{PAGE_1} {PAGE_2}".split())  # OCR output kept
+
+    def test_confident_trocr_reading_runs_the_ai_stages(self):
+        self.read_with_confidence(0.99)
+        self.write_fixture("article_1.txt", PAGE_1)
+        self.write_fixture("article_2.txt", PAGE_2)
+        run = self.finished_run(self.upload(make_pdf(pages=2)))
+        self.assertEqual(run["status"], "completed")
+        self.assertEqual(run["stages"]["ocr"]["jawi_check"]["ocr_mean_confidence"], 0.99)
+        self.assertGreater(self.post.call_count, 0)
+
+    def test_confidence_of_a_provider_not_measured_for_it_is_not_judged(self):
+        self.read_with_confidence(0.3, judged=False)  # e.g. the Tesseract baseline
+        self.write_fixture("article_1.txt", PAGE_1)
+        self.write_fixture("article_2.txt", PAGE_2)
+        run = self.finished_run(self.upload(make_pdf(pages=2)))
+        self.assertEqual(run["status"], "completed")
+        self.assertIsNone(run["stages"]["ocr"]["jawi_check"]["ocr_mean_confidence"])
 
     def test_more_than_five_pages_is_refused_by_default(self):
         response = self.upload(make_pdf(pages=6))

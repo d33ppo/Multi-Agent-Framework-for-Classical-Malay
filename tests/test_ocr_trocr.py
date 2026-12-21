@@ -432,6 +432,8 @@ class UploadWithTrOCRTests(UploadTestCase):
         self.patch("backend.main.build_ocr_provider", lambda: provider)
         # The test page is far smaller than a real scan; the resolution check has its own tests (test_scan_check.py).
         os.environ["MIN_SCAN_DPI"] = "0"
+        # Mean confidence 0.6 would stop the run as not Jawi (input_check, its own tests in test_input_check.py).
+        os.environ["MIN_OCR_MEAN_CONFIDENCE"] = "0"
         run = self.finished_run(self.upload(page_png(), name="page.png"))
 
         self.assertEqual(run["ocr_provider"], "trocr")
@@ -891,6 +893,19 @@ class _CheckedFixtureProvider(FixtureOCRProvider):
         return {"trocr_path": "models/trocr_v1", "trocr_sha256": "0" * 64, "detector_path": "models/yolo/x.pt",
                 "detector_sha256": "1" * 64, "detector_imgsz": 1280, "num_beams": 1,
                 "evaluated": self.evaluated, "mismatches": [] if self.evaluated else ["TrOCR weights are not the evaluated"]}
+
+
+    def test_unsure_trocr_reading_is_stopped_before_the_ai_stages(self):
+        # What TrOCR did with an English poster: real-looking Jawi words, read with low confidence.
+        provider, _, _ = provider_with(column(100, 1000, [100, 150]), [("ايبو ڤد ايبو ڤد ايبو", 0.6),
+                                                                       ("ڤد ايبو ڤد ايبو ڤد", 0.65)])
+        self.patch("backend.main.build_ocr_provider", lambda: provider)
+        os.environ["MIN_SCAN_DPI"] = "0"
+        run = self.finished_run(self.upload(page_png(), name="page.png"))
+        self.assertEqual(run["status"], "failed")
+        self.assertIn("unsure of what it read", run["error"])
+        self.assertEqual(run["stages"]["ocr"]["jawi_check"]["ocr_mean_confidence"], 0.625)
+        self.assertEqual(self.post.call_count, 0)
 
 
 class UploadModelCheckTests(UploadTestCase):

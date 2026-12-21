@@ -100,7 +100,7 @@ The stack above is the target. This is what exists in the repo today. Keep this 
 
 ```text
 OCR text
-  -> Jawi check (uploads only, input_check.py): too few Jawi letters, mostly Latin letters or too few dictionary words -> skip every stage below, run fails, no OpenRouter credit spent
+  -> Jawi check (uploads only, input_check.py): too few Jawi letters, mostly Latin letters, an unsure TrOCR reading (mean confidence < 0.85) or too few dictionary words -> skip every stage below, run fails, no OpenRouter credit spent
   -> SubAgent 1 Romanisation: Method A (jawi-nanot5-small, neural) || Method B (reverse-lookup dictionary); Method B is the primary output
   -> Inter-Method Agreement Gate (>=80% character agreement, calibrated on Za'ba train + validation rows, else flag for human review)
   -> SubAgent 2 Translation (OpenRouter LLM through LangChain ChatOpenAI, default google/gemini-3.8-flash)

@@ -276,6 +276,9 @@ class TrOCROCRProvider:
     """
 
     name = "trocr"
+    # Its mean line confidence tells a Qalam page (about 0.99) from a non-Jawi page it reads as
+    # invented Jawi (0.63 on an English poster), so input_check judges it (MIN_OCR_MEAN_CONFIDENCE).
+    jawi_confidence_check = True
 
     def __init__(self, model_path: str | Path | None = None, detector_path: str | Path | None = None, *,
                  imgsz: int | None = None, num_beams: int | None = None, batch_size: int | None = None,
