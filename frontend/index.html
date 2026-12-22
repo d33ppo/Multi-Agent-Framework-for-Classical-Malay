@@ -1951,6 +1951,10 @@
       if (littleText.length) reasons.push(L(
         `Hampir tiada teks Jawi dibaca daripada halaman ${pageList(littleText)}. Halaman itu mungkin kosong, kabur atau kebanyakannya gambar. Semak dengan imej asal.`,
         `Almost no Jawi text was read from page ${pageList(littleText)}. The page may be blank, blurred or mostly pictures. Check it against the original page.`));
+      const unsure = scanPages('unsure_page');
+      if (unsure.length) reasons.push(L(
+        `Sistem tidak dapat membaca halaman ${pageList(unsure)} dengan yakin. Halaman itu mungkin bukan tulisan Jawi, kabur atau terbalik, jadi teksnya mungkin tidak betul dan turut menjejaskan terjemahan, ringkasan dan maklumat penting. Semak dengan imej asal, atau muat naik semula tanpa halaman itu.`,
+        `The system could not read page ${pageList(unsure)} with confidence. The page may not be in Jawi, or may be blurred or upside down, so its text may be wrong and may also affect the translation, summary and key information. Check it against the original page, or upload the document again without that page.`));
       const checks = review.checks;
       if (checks && checks.error) reasons.push(L('Semakan automatik tidak dapat dijalankan. Sila semak hasil secara manual.',
         'The automatic checks could not run. Please check the result by hand.'));

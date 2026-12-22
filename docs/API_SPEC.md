@@ -265,7 +265,7 @@ All of these are checked before the stream starts, so a rejected request gets a 
 | `agreement_gate_done` | `status` (`passed`, `flagged`, `skipped`), `agreement`, `threshold`, `method_b_coverage`, `reason`, `needs_human_review` |
 | `agent_skipped` | `agent`, `reason` (summary skipped for short text) |
 | `output_checks_done` | `translation`, `summary`, `grounding` (each `{status, flags, metrics}`), `flag_count`, `needs_review` |
-| `scan_check_done` | Upload runs, right after the OCR `agent_done` (since 19 Dec 2026): `passed`, `flags` (each `{code, page, message}` with `dpi`, `long_side_px` or `jawi_letters`), `pages` (the scan resolution per page), `resolution_checked`, `min_scan_dpi`, `min_long_side_px`, `min_jawi_letters_per_page`. Codes: `low_resolution` (a PDF scan under `MIN_SCAN_DPI`, or an image whose long side is under `min_long_side_px`) and `little_text` (a page whose OCR text has fewer than `MIN_JAWI_LETTERS` Jawi letters). Any flag makes the run end `needs_review`, never `completed`; the run is not stopped. Kept in `stages.ocr.scan_check`; the measured resolution is also in `stages.render.scan_resolution` (`[{page, source, dpi, long_side_px}]`, `dpi` null for a born-digital PDF page or an image). |
+| `scan_check_done` | Upload runs, right after the OCR `agent_done` (since 19 Dec 2026): `passed`, `flags` (each `{code, page, message}` with `dpi`, `long_side_px`, `jawi_letters` or `mean_confidence`), `pages` (the scan resolution per page), `resolution_checked`, `min_scan_dpi`, `min_long_side_px`, `min_jawi_letters_per_page`, `confidence_checked`, `min_page_confidence`. Codes: `low_resolution` (a PDF scan under `MIN_SCAN_DPI`, or an image whose long side is under `min_long_side_px`), `little_text` (a page whose OCR text has fewer than `MIN_JAWI_LETTERS` Jawi letters) and `unsure_page` (since 22 Dec 2026, TrOCR only: a page whose mean confidence is below `MIN_OCR_MEAN_CONFIDENCE` while another page is not). Any flag makes the run end `needs_review`, never `completed`; the run is not stopped. Kept in `stages.ocr.scan_check`; the measured resolution is also in `stages.render.scan_resolution` (`[{page, source, dpi, long_side_px}]`, `dpi` null for a born-digital PDF page or an image). |
 | `pipeline_done` | `total_duration`, `model`, `mode`, `incomplete_stages`, `output_checks`, `provenance`, `needs_human_review` |
 | `error` | `message` (unexpected failure outside the stage fault handler) |
 
@@ -361,7 +361,7 @@ The frontend builds its model list from `allowed_models` and adds a mock option 
 { "password": "the session password", "participant": "P3" }
 ```
 
-`participant` is optional: the UAT participant code (1 to 12 letters, digits, `-` or `_`; stored in upper case). When given, a second cookie `qalam_participant` (HttpOnly, SameSite=Lax, same lifetime) keeps it; when not, that cookie is cleared. `GET /api/session` answers `{"participant": "P3" or null, "uat_log": true|false}`, and the page uses the code as the reviewer name.
+`participant` is the UAT participant code (1 to 12 letters, digits, `-` or `_`; stored in upper case). It is required while `UAT_LOG=true` (since 22 Dec 2026) and optional otherwise. When given, a second cookie `qalam_participant` (HttpOnly, SameSite=Lax, same lifetime) keeps it; when not, that cookie is cleared. `GET /api/session` answers `{"participant": "P3" or null, "uat_log": true|false}`, and the page uses the code as the reviewer name.
 
 **UAT task log.** With `UAT_LOG=true`, these routes append one line to `<STORAGE_DIR>/uat_log/events.jsonl` with the time, the participant code (`-` when none) and the event: `login`, `logout`, `upload` (run id, file name), `run_end_seen` (the poll route delivered the end of a run to that browser, once per run), `open_run` (`GET /api/runs/{id}`), `page_image` (once per run, page and `full` flag; page 1 is requested by itself when the run's pages are rendered, so this event alone does not show that the person looked at it), `review` (decision, review number, corrected fields), `export` (format, and the number of the latest review it contains) and `client_error` (the error text and where it happened, from `POST /api/client-errors`). Nothing else about the person is stored: no name, IP address or device. `scripts/uat_log_report.py` turns it into one row of task evidence per participant.
 
@@ -371,7 +371,7 @@ The cookie holds an HMAC-SHA256 of a fixed message keyed with the password, neve
 
 | Status | When |
 | --- | --- |
-| `400` | `participant` is not a code (letters, digits, `-`, `_`, at most 12). The password was right but no cookie is set. |
+| `400` | `participant` is not a code (letters, digits, `-`, `_`, at most 12), or is empty while `UAT_LOG=true`. The password was right but no cookie is set. |
 | `401` | Wrong password. |
 | `404` | `ACCESS_PASSWORD` is not set, so there is nothing to log in to. |
 | `429` | 10 wrong passwords in 10 minutes from one visitor (`CF-Connecting-IP` behind the tunnel, otherwise the client address). Even the right password waits until the window ends. |

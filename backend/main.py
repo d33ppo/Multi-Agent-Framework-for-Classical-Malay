@@ -245,7 +245,7 @@ class ReviewRequest(BaseModel):
 
 class LoginRequest(BaseModel):
     password: str = Field(..., max_length=200)
-    participant: str | None = Field(None, max_length=40)  # UAT participant code, e.g. P3
+    participant: str | None = Field(None, max_length=40)  # UAT participant code, e.g. P3; required while UAT_LOG=true
 
 
 class PipelineRequest(BaseModel):
@@ -353,6 +353,12 @@ def login(request: LoginRequest, connection: Request) -> Response:
             detail="ID pengguna hanya boleh mengandungi huruf dan nombor, contohnya P3. "
                    "(A user ID has letters and digits only, for example P3.)",
         ) from exc
+    if participant is None and uat_log_enabled():
+        # Without a code the task log cannot say whose steps these were (QATD, 17 Dec 2026).
+        raise HTTPException(
+            status_code=400,
+            detail="Sila isi ID pengguna anda, contohnya P3. (Please enter your user ID, for example P3.)",
+        )
     _login_throttle.clear(key)
     response = Response(status_code=204)
     response.set_cookie(

@@ -132,24 +132,33 @@ def check_jawi_text(text: str, coverage: Callable[[str], float] | None = None,
 #     a page whose OCR text has fewer than MIN_JAWI_LETTERS Jawi letters (10, the floor above for a
 #                     whole upload) is flagged as near empty, so one blank or unreadable page in a
 #                     longer upload is not hidden by the others.
+#     a page TrOCR was unsure of, below MIN_OCR_MEAN_CONFIDENCE (0.85, the floor above for a whole
+#                     upload), is flagged when another page was read well. The check above uses the mean
+#                     over every line of the upload, so good Qalam pages hide an English page beside them,
+#                     and the Jawi words TrOCR invents for it reach the translation and the summary.
 #
-# 0 turns MIN_SCAN_DPI off; MIN_JAWI_LETTERS=0 turns the near-empty page check off with the other one.
+# 0 turns MIN_SCAN_DPI off; MIN_JAWI_LETTERS=0 and MIN_OCR_MEAN_CONFIDENCE=0 turn their page check off
+# with the whole-upload one.
 
 DEFAULT_MIN_SCAN_DPI = 200
 # The long side of an A5 page in inches. A Qalam page is larger, so this never flags a real page at the minimum DPI.
 SMALLEST_PAGE_LONG_SIDE_IN = 8.27
 
 
-def check_scan_quality(resolution: list[dict], ocr_pages: list[dict], *, check_resolution: bool = True) -> dict[str, Any]:
+def check_scan_quality(resolution: list[dict], ocr_pages: list[dict], *, check_resolution: bool = True,
+                       check_confidence: bool = False) -> dict[str, Any]:
     """
-    Flags for a low-resolution page and for a page whose OCR text is (nearly) empty.
+    Flags for a low-resolution page, a page whose OCR text is (nearly) empty, and a page the OCR
+    model was unsure of.
 
     `resolution` comes from pdf_render.scan_resolution, `ocr_pages` from the OCR stage (pages that
     failed are skipped: they already mark the stage incomplete). `check_resolution` is False for an
-    OCR provider that never looks at the image (the test fixture).
+    OCR provider that never looks at the image (the test fixture). `check_confidence` is True only for
+    a provider whose confidence was measured this way (TrOCR, `jawi_confidence_check`).
     """
     min_dpi = _setting("MIN_SCAN_DPI", DEFAULT_MIN_SCAN_DPI)
     min_letters = _setting("MIN_JAWI_LETTERS", DEFAULT_MIN_JAWI_LETTERS)
+    min_confidence = _setting("MIN_OCR_MEAN_CONFIDENCE", DEFAULT_MIN_OCR_MEAN_CONFIDENCE)
     min_long_side = round(min_dpi * SMALLEST_PAGE_LONG_SIDE_IN)
     flags: list[dict[str, Any]] = []
 
@@ -173,6 +182,21 @@ def check_scan_quality(resolution: list[dict], ocr_pages: list[dict], *, check_r
                 flags.append({"code": "little_text", "page": page["page"], "jawi_letters": letters,
                               "message": f"only {letters} Jawi letters were read from page {page['page']}"})
 
+    if check_confidence and min_confidence > 0:
+        near_empty = {flag["page"] for flag in flags if flag["code"] == "little_text"}
+        judged = [page for page in ocr_pages
+                  if page.get("status") == "completed" and page.get("mean_confidence") is not None]
+        unsure = [page for page in judged if page["mean_confidence"] < min_confidence]
+        # When every page is unsure the whole upload is stopped by check_jawi_text, with its own message.
+        if len(unsure) < len(judged):
+            for page in unsure:
+                if page["page"] in near_empty:
+                    continue  # already flagged, for a clearer reason
+                confidence = page["mean_confidence"]
+                flags.append({"code": "unsure_page", "page": page["page"], "mean_confidence": confidence,
+                              "message": f"the OCR model was unsure of page {page['page']} (mean confidence "
+                                         f"{confidence:.2f}, at least {min_confidence:.2f} needed)"})
+
     return {
         "passed": not flags,
         "flags": flags,
@@ -181,6 +205,8 @@ def check_scan_quality(resolution: list[dict], ocr_pages: list[dict], *, check_r
         "min_scan_dpi": min_dpi,
         "min_long_side_px": min_long_side,
         "min_jawi_letters_per_page": min_letters,
+        "confidence_checked": bool(check_confidence and min_confidence > 0),
+        "min_page_confidence": min_confidence,
     }
 
 

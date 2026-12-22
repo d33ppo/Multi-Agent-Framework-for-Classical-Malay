@@ -13,7 +13,7 @@ from unittest import mock
 import pymupdf
 
 from input_check import check_scan_quality
-from ocr_providers import FixtureOCRProvider
+from ocr_providers import FixtureOCRProvider, OCRLine
 from pdf_render import scan_resolution
 from tests.support import EnvTestCase, make_image, make_pdf
 from tests.test_upload_jobs import PAGE_1, PAGE_2, UploadTestCase
@@ -39,8 +39,25 @@ def make_sized_image(width, height):
     return pixmap.tobytes("png")
 
 
-def ocr_page(number, text, status="completed"):
-    return {"page": number, "status": status, "lines": [{"text": text}] if text else []}
+def ocr_page(number, text, status="completed", confidence=None):
+    return {"page": number, "status": status, "mean_confidence": confidence,
+            "lines": [{"text": text}] if text else []}
+
+
+class ConfidentPerPageProvider:
+    """Stands in for TrOCR: Jawi words on every page, with one confidence per page."""
+
+    name = "trocr"
+    jawi_confidence_check = True
+    reads_image = False  # the test pages are far smaller than a real scan
+
+    def __init__(self, *confidences):
+        self.confidences = confidences
+
+    def recognise_page(self, page):
+        confidence = self.confidences[page.page_number - 1]
+        text = PAGE_1 if page.page_number % 2 else PAGE_2
+        return [OCRLine(text=text, confidence=confidence, order=1)]
 
 
 class ScanResolutionTests(EnvTestCase):
@@ -82,6 +99,25 @@ class ScanQualityCheckTests(EnvTestCase):
         result = check_scan_quality([], pages)
         self.assertEqual([(flag["code"], flag["page"]) for flag in result["flags"]],
                          [("little_text", 2), ("little_text", 3)])  # a failed page is already marked incomplete
+
+    def check_pages(self, *confidences, text=PAGE_1, **kwargs):
+        pages = [ocr_page(n, text, confidence=c) for n, c in enumerate(confidences, start=1)]
+        result = check_scan_quality([], pages, **{"check_confidence": True, **kwargs})
+        return [(flag["code"], flag["page"]) for flag in result["flags"]]
+
+    def test_an_unsure_page_beside_a_well_read_one_is_flagged(self):
+        self.assertEqual(self.check_pages(0.99, 0.63, 0.99, 0.70), [("unsure_page", 2), ("unsure_page", 4)])
+        # Page means of the real Qalam scans 1950_07_003 and 1950_07_004.
+        self.assertEqual(self.check_pages(0.9929, 0.9959, 0.9949, 0.9947, 0.9918), [])
+        self.assertEqual(self.check_pages(0.85, 0.99), [])  # the limit itself passes
+
+    def test_unsure_pages_are_not_flagged_when_they_cannot_be_judged(self):
+        self.assertEqual(self.check_pages(0.99, None), [])  # no confidence for the page
+        self.assertEqual(self.check_pages(0.99, 0.63, check_confidence=False), [])  # Tesseract, the fixture
+        self.assertEqual(self.check_pages(0.63, 0.70), [])  # every page: check_jawi_text stops the upload
+        self.assertEqual(self.check_pages(0.99, 0.63, text="ايبو"), [("little_text", 1), ("little_text", 2)])
+        os.environ["MIN_OCR_MEAN_CONFIDENCE"] = "0"
+        self.assertEqual(self.check_pages(0.99, 0.63), [])
 
     def test_resolution_is_not_checked_for_a_provider_that_ignores_the_image(self):
         result = check_scan_quality([{"page": 1, "dpi": 50.0}], [ocr_page(1, PAGE_1)], check_resolution=False)
@@ -137,6 +173,23 @@ class ScanCheckUploadTests(UploadTestCase):
         self.assertEqual(run["status"], "needs_review")
         self.assertEqual([(flag["code"], flag["page"]) for flag in run["stages"]["ocr"]["scan_check"]["flags"]],
                          [("little_text", 2)])
+
+    def test_unsure_page_beside_a_good_one_ends_needs_review(self):
+        # An English page behind Qalam pages: the mean over all lines (0.90) passes the whole-upload check.
+        provider = ConfidentPerPageProvider(0.99, 0.99, 0.99, 0.63)
+        self.patch("backend.main.build_ocr_provider", lambda: provider)
+        run = self.finished_run(self.upload(make_pdf(pages=4)))
+        ocr = run["stages"]["ocr"]
+        self.assertTrue(ocr["jawi_check"]["passed"])
+        self.assertEqual(run["status"], "needs_review")
+        self.assertEqual([(flag["code"], flag["page"]) for flag in ocr["scan_check"]["flags"]], [("unsure_page", 4)])
+        self.assertTrue(run["outputs"]["translation"])  # flagged only: no output is dropped or changed
+
+    def test_well_read_pages_still_complete(self):
+        self.patch("backend.main.build_ocr_provider", lambda: ConfidentPerPageProvider(0.99, 0.99))
+        run = self.finished_run(self.upload(make_pdf(pages=2)))
+        self.assertEqual(run["status"], "completed")
+        self.assertTrue(run["stages"]["ocr"]["scan_check"]["confidence_checked"])
 
     def test_fixture_runs_are_not_judged_on_resolution(self):
         run = self.finished_run(self.upload(make_scanned_pdf(100)))

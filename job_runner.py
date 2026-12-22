@@ -624,7 +624,7 @@ class JobRunner:
 
         gate_flagged = record["stages"]["agreement_gate"]["status"] in ("flagged", "skipped")
         checks_flagged = bool((record.get("output_checks") or {}).get("needs_review"))
-        # A low-resolution or (nearly) empty page: the text may look fine and still miss words.
+        # A low-resolution, (nearly) empty or unsurely read page: the text may look fine and still be wrong.
         scan_flagged = (record["stages"]["ocr"].get("scan_check") or {}).get("passed") is False
         if error:
             status = "failed"
@@ -818,7 +818,8 @@ class JobRunner:
 
     def _check_scan(self, run: Run, provider: OCRProvider) -> None:
         """
-        Flag a low-resolution or (nearly) empty page (input_check.check_scan_quality). The flag makes
+        Flag a low-resolution page, a (nearly) empty one, or one the OCR model was unsure of beside
+        pages it read well (input_check.check_scan_quality). The flag makes
         the run end "needs_review" instead of "completed"; it never stops the run or changes outputs.
         """
         record = run.to_dict()
@@ -828,7 +829,10 @@ class JobRunner:
             return
         try:
             # The fixture provider returns saved text and never looks at the image, so its resolution cannot matter.
-            check = check_scan_quality(resolution, pages, check_resolution=getattr(provider, "reads_image", True))
+            check = check_scan_quality(
+                resolution, pages, check_resolution=getattr(provider, "reads_image", True),
+                check_confidence=getattr(provider, "jawi_confidence_check", False),
+            )
         except Exception:  # noqa: BLE001 - a check must never stop the run
             logger.exception("Scan check of run %s could not run.", run.run_id)
             return
