@@ -56,7 +56,9 @@ def simulate_user(number: int, base: str, password: str, data: bytes, file_name:
     session = session_factory()
     try:
         if password:
-            login = session.post(f"{base}/api/login", json={"password": password}, timeout=REQUEST_TIMEOUT_SECONDS)
+            # A code is required while UAT_LOG=true; SIM1, SIM2, ... are never a participant's.
+            login = session.post(f"{base}/api/login", json={"password": password, "participant": f"SIM{number}"},
+                                 timeout=REQUEST_TIMEOUT_SECONDS)
             if login.status_code != 204:
                 row.update(error=f"login {login.status_code}")
                 return

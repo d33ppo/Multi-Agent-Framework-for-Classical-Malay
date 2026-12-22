@@ -28,7 +28,7 @@ Alamat tunnel berubah setiap kali cloudflared dimulakan semula. Jika ia terhenti
    ACCESS_PASSWORD=choose-a-new-password-8-or-more-characters
    ```
 
-   It is shared by everyone in the session, so never reuse a personal password. Change it after the session. For the unsupervised session also add `UAT_LOG=true`, and give each participant a code (P1 to P6) with the address: they type it under the password, it becomes their reviewer name, and the server logs their task steps under it (no name or IP address).
+   It is shared by everyone in the session, so never reuse a personal password. Change it after the session. For the unsupervised session also add `UAT_LOG=true`, and give each participant a code (P1 to P6) with the address: they type it above the password (login is refused without it while the log is on), it becomes their reviewer name, and the server logs their task steps under it (no name or IP address).
 
 ### Before participants join
 

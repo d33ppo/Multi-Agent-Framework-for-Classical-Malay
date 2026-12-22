@@ -99,14 +99,35 @@ class TaskLogTests(UatLogTestCase):
         self.assertEqual(report.main(["--storage", str(self.storage.root), "--out", str(out)]), 0)
         self.assertIn("P3", out.read_text(encoding="utf-8"))
 
-    def test_participant_code_is_optional_and_checked(self):
+    def test_login_needs_a_valid_participant_code_while_the_log_is_on(self):
         client = TestClient(app)
         bad = client.post("/api/login", json={"password": PASSWORD, "participant": "<script>"})
         self.assertEqual(bad.status_code, 400)
         self.assertIn("ID pengguna", bad.json()["detail"])
-        self.assertEqual(client.post("/api/login", json={"password": PASSWORD}).status_code, 204)
-        self.assertEqual(client.get("/api/session").json()["participant"], None)
-        self.assertEqual(self.log()[-1]["participant"], "-")
+        for missing in ({}, {"participant": ""}, {"participant": "   "}, {"participant": None}):
+            with self.subTest(missing=missing):
+                refused = client.post("/api/login", json={"password": PASSWORD, **missing})
+                self.assertEqual(refused.status_code, 400)
+                self.assertIn("Sila isi ID pengguna", refused.json()["detail"])
+                self.assertNotIn("set-cookie", refused.headers)
+                self.assertEqual(client.get("/api/session").status_code, 401)  # still outside the gate
+        self.assertEqual(self.log(), [])
+
+    def test_a_wrong_password_is_reported_before_a_missing_code(self):
+        response = TestClient(app).post("/api/login", json={"password": "salah"})
+        self.assertEqual(response.status_code, 401)
+
+    def test_preflight_and_the_load_rehearsal_can_still_log_in(self):
+        import scripts.load_rehearsal as rehearsal
+        import scripts.preflight as preflight
+
+        self.patch("scripts.preflight.requests.Session", lambda: TestClient(app))
+        self.assertEqual(preflight.check_server("http://testserver")[0].status, preflight.PASS)
+        results = [None]
+        rehearsal.simulate_user(1, "http://testserver", PASSWORD, make_pdf(pages=2), "article.pdf", 0, results,
+                                lambda: TestClient(app))
+        self.assertEqual(results[0]["status"], "completed", results[0])
+        self.assertEqual([e["participant"] for e in self.log() if e["event"] == "login"], ["PREFLIGHT", "SIM1"])
 
 
 class LogOffTests(UatLogTestCase):

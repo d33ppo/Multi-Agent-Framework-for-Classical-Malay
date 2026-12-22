@@ -267,7 +267,9 @@ def check_server(url: str) -> list[Check]:
         return [Check("Server", FAIL, f"nothing answers at {base}. Start `python run_server.py --tunnel`, then run this again.")]
     checks = []
     if health.status_code == 401:
-        login = session.post(f"{base}/api/login", json={"password": env_value("ACCESS_PASSWORD")}, timeout=HTTP_TIMEOUT_SECONDS)
+        login = session.post(f"{base}/api/login", timeout=HTTP_TIMEOUT_SECONDS,
+                             # A code is required while UAT_LOG=true; this one is never a participant's.
+                             json={"password": env_value("ACCESS_PASSWORD"), "participant": "PREFLIGHT"})
         if login.status_code != 204:
             return [Check("Server", FAIL, f"the gate is on but the .env password was refused ({login.status_code}): "
                                           "restart the server after changing ACCESS_PASSWORD.")]
