@@ -478,6 +478,21 @@ Decided by the developer on 17 Dec 2026, one week before the session and before 
 
 **Since 22 Dec 2026** (before the session) the login page refuses an empty ID while `UAT_LOG=true`, so a participant can no longer skip the code by accident. A mistyped code (P4 for P3) is still accepted and must be matched by hand. Task rules and evidence are unchanged.
 
+### Amendment of 22 Dec 2026: UAT-04 uses a listed person's name
+
+Approved by the developer on 22 Dec 2026, two days before the session of 24 Dec 2026 and before any UAT result was collected. Only UAT-04 changes; the other tasks, the Lulus / Dibantu / Gagal rules and the acceptance rule stay as they are.
+
+**Why.** UAT-04 asked participants to check a name that the system asks them to verify. The "Nama untuk disemak" box appears only when a name in "Maklumat penting" is not close to any word in the Rumi text, and no names are flagged on the UAT page: in all 20 saved runs of `1950_07_003` with a knowledge output (9 to 18 Dec 2026) the box was empty. The task could not be done as written, whatever the participant did. All 20 runs did list at least one person, so the new wording can be done. The fault was found by checking the developer's own runs, not from participant results.
+
+| | Before | Now |
+| --- | --- | --- |
+| Task on the card | "Pilih satu nama yang sistem minta disemak, dan semak ejaannya dengan imej halaman asal." | "Pilih satu nama orang yang disenaraikan oleh sistem, dan semak ejaannya dengan imej halaman asal." |
+| Evidence for the name | The name is one of that run's names to verify | The name is one of the people listed in that run's knowledge output |
+
+The second half of the task (find a marked Rumi word and explain the mark), the question whether the name is spelt right, and the `page_image` log evidence are unchanged. The Form's grid row for this task no longer mentions "nama untuk disemak".
+
+**Added limitation.** The session no longer tests the "Nama untuk disemak" box, which is part of UX-06, because participants will most likely not see it. Automated tests cover the check behind it (`tests/test_output_checks.py`), and the report says that no participant used it.
+
 ## Acceptance Criteria
 
 | Area | Acceptance Criteria |
