@@ -494,6 +494,24 @@ The second half of the task (find a marked Rumi word and explain the mark), the 
 
 **Added limitation.** The session no longer tests the "Nama untuk disemak" box, which is part of UX-06, because participants will most likely not see it. Automated tests cover the check behind it (`tests/test_output_checks.py`), and the report says that no participant used it.
 
+### Amendment of 23 Dec 2026: two participants expected
+
+Approved by the developer on 23 Dec 2026, the evening before the session of 24 Dec 2026 and before any UAT result was collected. Only the expected number of participants changes. The six tasks, the Lulus / Dibantu / Gagal rules, the evidence for each task and the acceptance rule stay as they are.
+
+**Why.** The plan above expected about 5 or 6 participants. Two librarians, both collaborators of the project, are expected at the session. They use the codes P1 and P2. If more people join before the window closes, they take the next codes (P3 to P6) and are counted under the same rules.
+
+**What the unchanged acceptance rule means with two participants.**
+
+| Part of the rule | With two participants |
+| --- | --- |
+| A task passes when more than half of the participants get Lulus | Both must get Lulus, because one of two is only half. One Dibantu or Gagal fails the task. |
+| At least 5 of the 6 tasks pass | At most one task may fail. |
+| A majority answer yes or yes with improvements | Both must answer yes or yes with improvements. |
+
+The rule is not loosened for the smaller number, because it was fixed before the session. If it is not met, the UAT is reported as not passed, with the reason for each task.
+
+**Added limitations.** Two participants cannot represent Za'ba library staff or Jawi readers in general, and are likely to miss usability problems that a larger group would find. The task results, the SUS scores and the per-function answers are therefore indicative only, and SUS is given for each participant with the mean, not as a finding about users in general. Both participants already work with the project, so they may judge the system more kindly than a new user would. If either of them also rated the translations (`zaba`, `zaba2`), the report says so.
+
 ## Acceptance Criteria
 
 | Area | Acceptance Criteria |
