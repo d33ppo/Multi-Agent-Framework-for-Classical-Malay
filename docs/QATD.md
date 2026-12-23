@@ -494,6 +494,21 @@ The second half of the task (find a marked Rumi word and explain the mark), the 
 
 **Added limitation.** The session no longer tests the "Nama untuk disemak" box, which is part of UX-06, because participants will most likely not see it. Automated tests cover the check behind it (`tests/test_output_checks.py`), and the report says that no participant used it.
 
+### Amendment of 23 Dec 2026: two participants confirmed
+
+Written on 23 Dec 2026, the evening before the session of 24 Dec 2026 and before any UAT result was collected. It records the number of participants; the tasks, the Lulus / Dibantu / Gagal rules and the acceptance rule stay as they are.
+
+**What changed.** The plan above expected about 5 or 6 participants. Two are confirmed, both librarians from the collaborating library, with the codes P1 and P2. Codes P3 to P6 stay free: anyone else from the library who joins before the window closes at 2 pm on 24 Dec takes the next one and is counted by the same rule. The report states the number who took part.
+
+**What the unchanged rule means with two participants.**
+
+- A task passes when more than half of the participants get Lulus, so both must get it. One Dibantu or Gagal fails the task.
+- The majority on the overall acceptance question also needs both to answer yes or yes with improvements.
+
+The rule is not loosened to fit the smaller group.
+
+**Added limitations.** Two participants cannot represent librarians in general, so the results are reported as counts (for example 2 of 2), not percentages, and as feedback from the collaborating library. The two SUS scores are listed one by one and compared with the average of 68 for orientation only. Both participants come from the library that collaborates on the project, so they are not independent of it. They are also the two raters of the translation evaluation (`zaba` and `zaba2`, record of 19 Dec 2026), so they had already read this system's translations, of other passages, before the session. The translation ratings and the UAT are therefore not two independent groups of people, and the report says so.
+
 ## Acceptance Criteria
 
 | Area | Acceptance Criteria |
