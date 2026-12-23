@@ -55,6 +55,7 @@ LEVELS = {
     "system": (
         "test_browser_server_down.py",  # the reader page with the server gone (skipped without Node + Playwright)
         "test_browser_smoke.py",  # the reader page in headless Chromium (skipped without Node + Playwright)
+        "test_browser_switch_run.py",  # opening another document while one is processed (skipped without Node + Playwright)
         "test_system.py",
     ),
 }

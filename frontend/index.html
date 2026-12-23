@@ -1051,9 +1051,30 @@
       document.getElementById('historyEmpty').classList.toggle('hidden', runs.length > 0);
     }
 
+    // "Buka" while the page is still following another run: load the page again on the chosen run, so
+    // nothing of the old one keeps polling or drawing. The old run carries on in the server.
+    const OPEN_RUN_KEY = 'qalam-open-run';
+    function switchToRun(runId) {
+      if (!currentRunId) return;  // the upload is still being sent (or pasted text is running): a reload would lose it
+      if (runId === currentRunId) {
+        document.getElementById('pipelineLog').scrollIntoView({ behavior: 'smooth' });
+        return;
+      }
+      try { sessionStorage.setItem(OPEN_RUN_KEY, runId); } catch (_) { return; }
+      window.location.reload();
+    }
+    // The run chosen just before the reload, once: a later reload goes back to the remembered upload.
+    function takeChosenRun() {
+      try {
+        const runId = sessionStorage.getItem(OPEN_RUN_KEY);
+        sessionStorage.removeItem(OPEN_RUN_KEY);
+        return runId;
+      } catch (_) { return null; }
+    }
+
     // Replays the saved run through the same event handlers as a live run, then adds its latest review.
     async function openRun(runId) {
-      if (running) return;
+      if (running) return switchToRun(runId);
       setMode('upload');
       startRun();
       currentRunId = runId;
@@ -1353,6 +1374,8 @@
       } catch (_) {}
     }
     async function resumeActiveRun() {
+      const chosen = takeChosenRun();
+      if (chosen && !running) return openRun(chosen);
       let runId = null;
       try { runId = localStorage.getItem(ACTIVE_RUN_KEY); } catch (_) {}
       if (!runId || running) return;
