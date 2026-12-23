@@ -507,7 +507,7 @@ Written on 23 Dec 2026, the evening before the session of 24 Dec 2026 and before
 
 The rule is not loosened to fit the smaller group.
 
-**Added limitations.** Two participants cannot represent librarians in general, so the results are reported as counts (for example 2 of 2), not percentages, and as feedback from the collaborating library. The two SUS scores are listed one by one and compared with the average of 68 for orientation only. Both participants come from the library that collaborates on the project, so they are not independent of it.
+**Added limitations.** Two participants cannot represent librarians in general, so the results are reported as counts (for example 2 of 2), not percentages, and as feedback from the collaborating library. The two SUS scores are listed one by one and compared with the average of 68 for orientation only. Both participants come from the library that collaborates on the project, so they are not independent of it. They are also the two raters of the translation evaluation (`zaba` and `zaba2`, record of 19 Dec 2026), so they had already read this system's translations, of other passages, before the session. The translation ratings and the UAT are therefore not two independent groups of people, and the report says so.
 
 ## Acceptance Criteria
 
