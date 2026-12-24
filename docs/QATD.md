@@ -547,7 +547,7 @@ Written on 24 Dec 2026, after round 1 was scored and before any round 2 particip
 - Participants are not told the round 1 answers, what was changed on the pages, or what the tasks look for.
 - Fewer than 3 counted participants gives no verdict: the results are reported as incomplete.
 
-**Session.** One window, unsupervised, on the participants' own devices, as in round 1, with the same page (`1950_07_003`). The date is set and added here before the first card is sent. Nobody is added after the window closes. Everyone who logs in is reported, including anyone who does not send the Form; only participants whose Form was received are scored, as in round 1. The round 1 runs are backed up and cleared from the history list first, because the list is shared and would show the earlier decisions. A new, empty `STORAGE_DIR` is used for the log.
+**Session.** Thursday 31 December 2026, 8 am to 2 pm Malaysia time (set on 24 Dec 2026). One window, unsupervised, on the participants' own devices, as in round 1, with the same page (`1950_07_003`). Nobody is added after the window closes. Everyone who logs in is reported, including anyone who does not send the Form; only participants whose Form was received are scored, as in round 1. The round 1 runs are backed up and cleared from the history list first, because the list is shared and would show the earlier decisions. A new, empty `STORAGE_DIR` is used for the log.
 
 **Rule, unchanged.** A task passes when more than half of the counted participants get Lulus. Round 2 passes with at least 5 of 6 tasks and a majority of "Ya" or "Ya, dengan pembaikan" on overall acceptance. SUS stays indicative.
 
@@ -573,7 +573,7 @@ Written on 24 Dec 2026, after round 1 was scored and before any round 2 particip
 | New questions | None | Seen or used the system before; knew the developer before |
 | Function grid and first open question | "keperluan kerja anda", "untuk kerja anda" | "keperluan pengajian atau penyelidikan anda", "untuk pengajian atau penyelidikan anda" |
 | Overall acceptance question | "... untuk membaca artikel Majalah Qalam di perpustakaan anda?" | "... untuk membaca artikel Majalah Qalam dalam pengajian atau penyelidikan anda?" |
-| Codes, title and date on the card and Form | P1 to P6, 24 Dec 2026 | S1 to S6, "pusingan 2", the new date |
+| Codes, title and date on the card and Form | P1 to P6, 24 Dec 2026 | S1 to S6, "pusingan 2", 31 Dec 2026 |
 
 The UAT-04 question changes because it was wrong: the marked words are shown in Jawi letters inside the Rumi text, and "maksud perkataan" can be read as asking what the word means. P2 wrote that the question was hard to understand. The new wording does not give the answer. The UAT-03 question changes because, after the page fixes, the status text begins with "Boleh dipetik" once an approval or a correction is saved. The Form is filled in after all six tasks, so without the time added, "Ya" could be a correct answer. The other four task texts, the self-report choices, the SUS items and the answer choices are the same as in round 1.
 
