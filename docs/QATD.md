@@ -509,6 +509,83 @@ The rule is not loosened to fit the smaller group.
 
 **Added limitations.** Two participants cannot represent librarians in general, so the results are reported as counts (for example 2 of 2), not percentages, and as feedback from the collaborating library. The two SUS scores are listed one by one and compared with the average of 68 for orientation only. Both participants come from the library that collaborates on the project, so they are not independent of it. They are also the two raters of the translation evaluation (`zaba` and `zaba2`, record of 19 Dec 2026), so they had already read this system's translations, of other passages, before the session. The translation ratings and the UAT are therefore not two independent groups of people, and the report says so.
 
+### Record of 24 Dec 2026: round 1 result, not passed
+
+The session ran on 24 Dec 2026 from 8 am to 2 pm, unsupervised, with two librarians from the collaborating library (P1, P2) on `1950_07_003`. By the rules above, **the UAT did not pass**: 2 of 6 tasks passed on the stricter reading and 3 of 6 on the more lenient one, and at least 5 were needed.
+
+| Task | P1 | P2 | Task passes | Why |
+| --- | --- | --- | --- | --- |
+| UAT-01 | Lulus | Lulus | Yes | Upload and end of run in the log for both |
+| UAT-02 | Lulus | Lulus | Yes | Person and place are in each participant's own run |
+| UAT-03 | Lulus | Gagal | No | P2 answered that a "Perlu disemak" result can be cited directly, with a reason that is not on the status card |
+| UAT-04 | Gagal (or Lulus) | Dibantu | No | P2 needed help. P1 explained the mark as "words in Arabic"; it means the word was not found in the dictionary |
+| UAT-05 | Lulus | Gagal (or Lulus) | Depends on the reading | P2 reported "not done or not tried", but the log has P2's approval |
+| UAT-06 | Gagal | Lulus | No | P1's only Word download (10:27 am) came before the review (10:31 am), so the file could not contain the decision |
+
+- **Two readings.** For P1 on UAT-04, the page image was opened and the name is on the list, but the explanation of the mark is wrong. The Form question was also ambiguous (see the wording changes below). For P2 on UAT-05, the report says not done and the log says done; "the log decides" did not say whether the log can raise a result. The result sheet uses the stricter reading. The verdict is the same either way.
+- **Acceptance question:** 2 of 2 answered "Ya, dengan pembaikan". This half of the rule was met.
+- **SUS:** P1 65, P2 90 (mean 77.5), for orientation only.
+- **Log:** no error was recorded on either device. A P1 login at 7:02 am was the developer's own test and is not counted; `uat_log_report.py` counts minutes from the first login, so its minutes for P1 are wrong. From P1's own login they are 3.0 to the end of the run and 16.9 to the review.
+- **What the participants asked for:** reading of two-column pages in the right order and more accurate Rumi (P1); an explanation of the statuses, with a glossary (P2).
+- **Causes, as far as the evidence shows:** the review status and the mark on unknown words were not understood, and nothing reminds the reader to record a decision before saving the Word file. The cause of P2's answer on UAT-05 is not known.
+
+The raw Form export and the server log (SHA-256 `25afbf68893fa361dd0fecba13688760fee3dd424feba6ee1e6e5d96efafd9e1`) are kept with the UAT pack outside the repository. This result is final: it is not re-scored, and round 2 does not replace it.
+
+### Plan of 24 Dec 2026: round 2 with students
+
+Written on 24 Dec 2026, after round 1 was scored and before any round 2 participant used the system. The developer decided on the second round after seeing that round 1 failed. The report says so.
+
+**What round 2 can show.** Whether new readers can complete the same six tasks after the page fixes. It does not show that the library accepts the system: librarians are the intended users, and their result is round 1. The two rounds are reported side by side, never added together or averaged.
+
+**Participants.** Students of the Academy of Islamic Studies, Universiti Malaya. The aim is 5, the minimum is 3 and the maximum is 6 (codes S1 to S6, so that they cannot be confused with P1 and P2).
+
+- A participant is counted only if they read Jawi ("Sedikit" or "Fasih" in the Form) and had not seen or used the system before. Both are checked before a card is sent, and the Form asks again. Anyone else who takes part is listed but not counted.
+- The Form also asks whether they knew the developer before being invited. This does not exclude anyone; the number is reported.
+- Participants are not told the round 1 answers, what was changed on the pages, or what the tasks look for.
+- Fewer than 3 counted participants gives no verdict: the results are reported as incomplete.
+
+**Session.** One window, unsupervised, on the participants' own devices, as in round 1, with the same page (`1950_07_003`). The date is set and added here before the first card is sent. Nobody is added after the window closes. Everyone who logs in is reported, including anyone who does not send the Form; only participants whose Form was received are scored, as in round 1. The round 1 runs are backed up and cleared from the history list first, because the list is shared and would show the earlier decisions. A new, empty `STORAGE_DIR` is used for the log.
+
+**Rule, unchanged.** A task passes when more than half of the counted participants get Lulus. Round 2 passes with at least 5 of 6 tasks and a majority of "Ya" or "Ya, dengan pembaikan" on overall acceptance. SUS stays indicative.
+
+**Judging, made exact.** Round 1 showed four points where the rule could be read in two ways. They are fixed here in the stricter direction, so none of them makes round 2 easier than round 1:
+
+| Point | Rule for round 2 |
+| --- | --- |
+| Report and log disagree | Lulus needs both "done without help" and the evidence. The log can lower a result, never raise it: "not done" is Gagal even if the log has the step |
+| UAT-01 | Judged on the log only. The status the participant writes is reported, because the badge changes after a review |
+| UAT-03 | The answer must be "Tidak", with a reason that matches a sentence in "Status semakan". "Ya", "Tidak pasti" or no reason is Gagal |
+| UAT-04 | All three are needed: the page image in the log, a name from the run's list of people, and an explanation that the marked word was not found in the dictionary (or not known to the system). A wrong or missing explanation is Gagal |
+
+**What changes from round 1.** Every difference is listed, because it limits how far the rounds can be compared.
+
+| Item | Round 1 | Round 2 |
+| --- | --- | --- |
+| Participants | 2 librarians, also the translation raters | Students, new to the system |
+| Pages of the system | Version of 23 Dec 2026 | The three page changes listed below (pull request 64) |
+| UAT-03 on the card and in the Form | "Bolehkah hasil ini dipetik terus dalam katalog atau penulisan?" | "Sebelum anda merekod keputusan semakan, bolehkah hasil ini dipetik terus dalam katalog atau penulisan?" (the Form adds "(T5)") |
+| UAT-04 on the card | "cari satu perkataan Rumi yang ditanda" | "cari satu perkataan yang ditanda dalam teks Rumi" |
+| UAT-04 question in the Form | "Apakah maksud perkataan Rumi yang ditanda?" | "Apakah maksud tanda pada perkataan yang ditanda dalam teks Rumi?" |
+| Role question | "Jawatan / peranan" | "Program dan tahap pengajian" |
+| New questions | None | Seen or used the system before; knew the developer before |
+| Function grid and first open question | "keperluan kerja anda", "untuk kerja anda" | "keperluan pengajian atau penyelidikan anda", "untuk pengajian atau penyelidikan anda" |
+| Overall acceptance question | "... untuk membaca artikel Majalah Qalam di perpustakaan anda?" | "... untuk membaca artikel Majalah Qalam dalam pengajian atau penyelidikan anda?" |
+| Codes, title and date on the card and Form | P1 to P6, 24 Dec 2026 | S1 to S6, "pusingan 2", the new date |
+
+The UAT-04 question changes because it was wrong: the marked words are shown in Jawi letters inside the Rumi text, and "maksud perkataan" can be read as asking what the word means. P2 wrote that the question was hard to understand. The new wording does not give the answer. The UAT-03 question changes because, after the page fixes, the status text begins with "Boleh dipetik" once an approval or a correction is saved. The Form is filled in after all six tasks, so without the time added, "Ya" could be a correct answer. The other four task texts, the self-report choices, the SUS items and the answer choices are the same as in round 1.
+
+**Page changes between the rounds** (pull request 64, wording of 24 Dec 2026; a later change to it is recorded here before the session). No badge, tab or button was renamed, and the Word file is unchanged.
+
+| Point that failed | What the page now says or does |
+| --- | --- |
+| UAT-03, review status | Under the badge, "Status semakan" says whether the result can be quoted, and why. "Perlu disemak": "Belum boleh dipetik. Sistem menemui perkara yang mungkin salah. Teks perlu dibandingkan dengan imej halaman asal dahulu." After an approval: "Boleh dipetik selepas nama, tempat dan tarikh yang dipetik dibandingkan dengan imej halaman asal", with a note that words still marked have not been changed into Rumi. A list, "Maksud setiap status", explains all six statuses |
+| UAT-04, marked words | A note above the Rumi text counts the marked words, shows one and says: "Tanda ini bermaksud sistem tidak menjumpai perkataan itu dalam kamusnya, jadi perkataan itu tidak ditukar kepada Rumi dan kekal dalam tulisan Jawi." A tap on a marked word shows its meaning; before, this was a hover text that a tablet cannot show |
+| UAT-06, saving before a decision | The first save without a decision asks "Rekod keputusan dahulu" or "Simpan tanpa keputusan". After a decision made later than the last saved file, the page asks to save again |
+
+**One round only.** Round 2 is run once and reported whatever the result. A fail is reported as a fail.
+
+**Limitations to report.** The page now states the answers to UAT-03 and UAT-04 almost directly, and it stops the reader before the mistake that failed UAT-06. A pass on these tasks shows that readers find, read and follow the explanations, not that they can judge the result by themselves or that the whole system improved. The participants, the pages and two task questions all differ from round 1, so a difference between the rounds cannot be put down to the page fixes alone. The group is small and recruited by the developer, who some of them may know. The session is unsupervised, so help between participants can go unreported, and the shared history list lets one participant open another's run.
+
 ## Acceptance Criteria
 
 | Area | Acceptance Criteria |
