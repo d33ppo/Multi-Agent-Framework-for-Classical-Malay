@@ -548,7 +548,7 @@ Written on 24 Dec 2026, after round 1 was scored and before any round 2 particip
 
 **Rule, unchanged.** A task passes when more than half of the counted participants get Lulus. Round 2 passes with at least 5 of 6 tasks and a majority of "Ya" or "Ya, dengan pembaikan" on overall acceptance. SUS stays indicative.
 
-**Judging, made exact.** Round 1 showed four places where the rule could be read in two ways. They are fixed here in the stricter direction, so none of them makes round 2 easier than round 1:
+**Judging, made exact.** Round 1 showed four points where the rule could be read in two ways. They are fixed here in the stricter direction, so none of them makes round 2 easier than round 1:
 
 | Point | Rule for round 2 |
 | --- | --- |
@@ -562,7 +562,8 @@ Written on 24 Dec 2026, after round 1 was scored and before any round 2 particip
 | Item | Round 1 | Round 2 |
 | --- | --- | --- |
 | Participants | 2 librarians, also the translation raters | Students, new to the system |
-| Pages of the system | Version of 23 Dec 2026 | Explanation of each status, explanation of the marked words, reminder to record a decision before saving the Word file. The pull request and the exact wording are added here before the session |
+| Pages of the system | Version of 23 Dec 2026 | The three page changes listed below (pull request 64) |
+| UAT-03 on the card and in the Form | "Bolehkah hasil ini dipetik terus dalam katalog atau penulisan?" | "Sebelum anda merekod keputusan semakan, bolehkah hasil ini dipetik terus dalam katalog atau penulisan?" (the Form adds "(T5)") |
 | UAT-04 on the card | "cari satu perkataan Rumi yang ditanda" | "cari satu perkataan yang ditanda dalam teks Rumi" |
 | UAT-04 question in the Form | "Apakah maksud perkataan Rumi yang ditanda?" | "Apakah maksud tanda pada perkataan yang ditanda dalam teks Rumi?" |
 | Role question | "Jawatan / peranan" | "Program dan tahap pengajian" |
@@ -571,11 +572,19 @@ Written on 24 Dec 2026, after round 1 was scored and before any round 2 particip
 | Overall acceptance question | "... untuk membaca artikel Majalah Qalam di perpustakaan anda?" | "... untuk membaca artikel Majalah Qalam dalam pengajian atau penyelidikan anda?" |
 | Codes, title and date on the card and Form | P1 to P6, 24 Dec 2026 | S1 to S6, "pusingan 2", the new date |
 
-The UAT-04 question changes because it was wrong: the marked words are shown in Jawi letters inside the Rumi text, and "maksud perkataan" can be read as asking what the word means. P2 wrote that the question was hard to understand. The new wording does not give the answer. The other five task texts, the self-report choices, the SUS items and the answer choices are the same as in round 1.
+The UAT-04 question changes because it was wrong: the marked words are shown in Jawi letters inside the Rumi text, and "maksud perkataan" can be read as asking what the word means. P2 wrote that the question was hard to understand. The new wording does not give the answer. The UAT-03 question changes because, after the page fixes, the status reads "Boleh dipetik" once a decision is saved. The Form is filled in after all six tasks, so without the time added, "Ya" could be a correct answer. The other four task texts, the self-report choices, the SUS items and the answer choices are the same as in round 1.
+
+**Page changes between the rounds** (pull request 64, wording of 24 Dec 2026; a later change to it is recorded here before the session). No badge, tab or button was renamed, and the Word file is unchanged.
+
+| Point that failed | What the page now says or does |
+| --- | --- |
+| UAT-03, review status | Under the badge, "Status semakan" says whether the result can be quoted, and why. "Perlu disemak": "Belum boleh dipetik. Sistem menemui perkara yang mungkin salah. Teks perlu dibandingkan dengan imej halaman asal dahulu." A list, "Maksud setiap status", explains all six statuses |
+| UAT-04, marked words | A note above the Rumi text counts the marked words, shows one and says: "Tanda ini bermaksud sistem tidak menjumpai perkataan itu dalam kamusnya, jadi perkataan itu tidak ditukar kepada Rumi dan kekal dalam tulisan Jawi." A tap on a marked word shows its meaning; before, this was a hover text that a tablet cannot show |
+| UAT-06, saving before a decision | The first save without a decision asks "Rekod keputusan dahulu" or "Simpan tanpa keputusan". After a decision made later than the last saved file, the page asks to save again |
 
 **One round only.** Round 2 is run once and reported whatever the result. A fail is reported as a fail.
 
-**Limitations to report.** The page was changed to explain the points that failed and is then tested on the same tasks, so a better result shows that the explanations work for these tasks, not that the whole system improved. The participants, the pages and one task question all differ from round 1, so a difference between the rounds cannot be put down to the page fixes alone. The group is small and recruited by the developer, who some of them may know. The session is unsupervised, so help between participants can go unreported, and the shared history list lets one participant open another's run.
+**Limitations to report.** The page now states the answers to UAT-03 and UAT-04 almost directly, and it stops the reader before the mistake that failed UAT-06. A pass on these tasks shows that readers find, read and follow the explanations, not that they can judge the result by themselves or that the whole system improved. The participants, the pages and two task questions all differ from round 1, so a difference between the rounds cannot be put down to the page fixes alone. The group is small and recruited by the developer, who some of them may know. The session is unsupervised, so help between participants can go unreported, and the shared history list lets one participant open another's run.
 
 ## Acceptance Criteria
 
