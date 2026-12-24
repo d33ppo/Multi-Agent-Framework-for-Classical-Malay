@@ -133,7 +133,8 @@ async function waitDone(page) {
     check('correction marked in its tab', marked.tab && marked.added.join(' ').includes('Pembetulan pertama.'), marked);
 
     // The file saved earlier lacks this decision: the page says so until the file is saved again.
-    check('a corrected result says it can be quoted', (await meaning()).startsWith('Boleh dipetik'), await meaning());
+    const decided = await meaning();
+    check('a corrected result can be quoted, after comparing names and dates', decided.startsWith('Boleh dipetik') && decided.includes('dibandingkan dengan imej halaman asal'), decided);
     const outdated = await page.innerText('#saveReminder');
     check('the page asks to save the file again after the decision', outdated.includes('Simpan fail sekali lagi'), outdated);
     await Promise.all([page.waitForEvent('download'), page.click('#exportDocx')]);
