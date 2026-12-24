@@ -84,6 +84,18 @@
     body.view-reader .tech-only { display: none !important; }
     body.view-tech .reader-only { display: none !important; }
     .unknown-word { background: #fef3c7; border-bottom: 2px solid #f59e0b; border-radius: 3px; padding: 0 2px; cursor: help; }
+    /* Tapping a marked word opens its meaning under it: a tablet or phone shows no hover text. */
+    .word-tip { display: block; width: fit-content; max-width: 100%; background: #fff8e1; border: 1px solid #d9b44a; color: #4d3800; font-size: 0.9rem; line-height: 1.45; padding: 0.35rem 0.6rem; margin: 0.25rem 0; white-space: normal; }
+    .mark-legend, .save-reminder { background: #fff8e1; border: 1px solid #d9b44a; color: #4d3800; padding: 0.6rem 0.8rem; font-size: 0.95rem; margin-bottom: 0.75rem; }
+    .save-reminder.is-info { background: #eef4fa; border-color: #9db8d2; color: #1a1a1a; }
+    .status-meaning { border-left: 4px solid #8a8a8a; background: #f6f6f6; color: #1a1a1a; padding: 0.6rem 0.8rem; margin-bottom: 0.75rem; }
+    .status-meaning.is-wait { border-color: #d98e04; background: #fff8e1; }
+    .status-meaning.is-ok { border-color: #1e7b34; background: #eef8f0; }
+    .status-meaning.is-no { border-color: #a61b1b; background: #fdf1f1; }
+    .status-glossary summary { color: var(--link); text-decoration: underline; cursor: pointer; width: fit-content; }
+    .status-glossary table { border-collapse: collapse; width: 100%; margin-top: 0.5rem; font-size: 0.9rem; }
+    .status-glossary th, .status-glossary td { border: 1px solid var(--rule); padding: 0.4rem 0.6rem; text-align: left; vertical-align: top; }
+    .status-glossary th { width: 28%; background: #f3f3f3; }
     .unknown-word .jawi-inline { font-family: 'Scheherazade New', 'Amiri', serif; font-size: 1.15em; }
     /* Cetak / Simpan PDF (17 Dec 2026): printed like a plain report, the same as the Word file.
        A title block, black text, thin grey rules, every output (not only the open tab), the page
@@ -115,7 +127,7 @@
       #ocrText { font-size: 14pt !important; line-height: 1.9 !important; color: #000; }
       ins.edit-add, del.edit-del { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
       .edit-note { background: none !important; border: 1px solid #a6a6a6 !important; font-size: 9.5pt; padding: 3pt 6pt; }
-      .note-ai, #card-romanisation > p { background: none !important; border: 1px solid #a6a6a6 !important; color: #000 !important; font-size: 9.5pt; padding: 3pt 6pt; }
+      .note-ai, #card-romanisation > p, .mark-legend, .status-meaning { background: none !important; border: 1px solid #a6a6a6 !important; color: #000 !important; font-size: 9.5pt; padding: 3pt 6pt; }
       /* Every output, in reading order, then the page scan as an appendix on its own page. */
       .panel-off { display: block !important; }
       #outputTabsWrap { display: none !important; }
@@ -376,6 +388,9 @@
           <span data-en="Review status">Status semakan</span>
           <span id="reviewBadge" class="ml-auto text-sm font-bold px-2 py-0.5"></span>
         </h3>
+        <!-- What the status means and whether the result can be quoted (STATUS_MEANINGS). -->
+        <div id="statusMeaning" class="status-meaning hidden"></div>
+        <p id="reasonsTitle" class="hidden text-base font-bold text-slate-900 mb-2"></p>
         <ul id="reviewReasons" class="space-y-1.5 text-base text-slate-800"></ul>
         <div id="reviewNames" class="hidden mt-4 bg-sky-50 border border-sky-300 p-3">
           <p class="text-sm font-medium text-sky-900" data-en="Names to check against the original page">Nama untuk disemak dengan imej asal</p>
@@ -383,11 +398,16 @@
           <div id="reviewNameList" class="flex flex-wrap gap-1"></div>
         </div>
 
+        <details id="statusGlossary" class="status-glossary no-print mt-4">
+          <summary data-en="What each status means">Maksud setiap status</summary>
+          <table><tbody id="statusGlossaryRows"></tbody></table>
+        </details>
+
         <!-- The latest librarian decision, from POST /api/runs/{run_id}/reviews. -->
         <div id="reviewDecision" class="hidden mt-4 border border-slate-300 p-3 text-base"></div>
 
         <!-- Librarian review (upload runs, after the run ends). The AI text is never deleted. -->
-        <div id="reviewAction" class="no-print hidden mt-4 pt-4 border-t border-slate-100">
+        <div id="reviewAction" tabindex="-1" class="no-print hidden mt-4 pt-4 border-t border-slate-100">
           <p class="text-base font-bold text-slate-900" data-en="Librarian review">Semakan pustakawan</p>
           <p class="text-sm text-slate-500 mb-3" data-en="After checking the text against the original page, record your decision. The original AI text is never deleted.">Selepas menyemak teks dengan imej asal, rekodkan keputusan anda. Teks asal AI tidak dipadam dan kekal disimpan.</p>
           <div class="grid sm:grid-cols-2 gap-3 mb-3">
@@ -402,6 +422,7 @@
           </div>
           <div id="reviewEdit" class="hidden space-y-3 mb-3">
             <p class="text-sm text-slate-500" data-en="Correct the text below. Only the parts you change are saved as corrections.">Betulkan teks di bawah. Hanya bahagian yang diubah disimpan sebagai pembetulan.</p>
+            <p id="editMarksNote" class="hidden text-sm text-slate-500" data-en="Words between ⟦ ⟧ are the marked words, which are not in the dictionary. Replace each one, with its marks, by its Rumi reading.">Perkataan di antara tanda ⟦ ⟧ ialah perkataan yang ditanda, iaitu yang tidak dijumpai dalam kamus. Gantikan perkataan itu bersama tandanya dengan bacaan Rumi.</p>
             <label class="block text-sm text-slate-600"><span data-en="Rumi text">Teks Rumi</span>
               <textarea id="editRomanisation" rows="6" class="mt-1 w-full border border-slate-500 px-3 py-2 text-sm"></textarea>
             </label>
@@ -483,7 +504,9 @@
           <span data-en="Rumi text (original spelling)">Teks Rumi (ejaan asal)</span>
           <span class="tech-only text-xs text-slate-500 font-normal normal-case ml-1">Romanisation, Method B: Jawi → Rumi (Classical Malay)</span>
         </h3>
-        <p class="text-sm text-slate-500 mb-3"><span data-en="Jawi letters are changed into Rumi letters without an AI language model. The words and spelling of the 1950s are kept.">Huruf Jawi ditukar kepada huruf Rumi tanpa AI bahasa. Perkataan dan ejaan tahun 1950-an dikekalkan.</span> <span data-en="Words">Perkataan</span> <span class="unknown-word" data-en="highlighted">berwarna</span> <span data-en="are not in the dictionary and are left in Jawi so you can read them yourself.">tidak dijumpai dalam kamus dan dibiarkan dalam tulisan Jawi supaya tuan/puan boleh membacanya sendiri.</span></p>
+        <p class="text-sm text-slate-500 mb-3"><span data-en="Jawi letters are changed into Rumi letters without an AI language model. The words and spelling of the 1950s are kept.">Huruf Jawi ditukar kepada huruf Rumi tanpa AI bahasa. Perkataan dan ejaan tahun 1950-an dikekalkan.</span></p>
+        <!-- What the marked words are, with one of them as the example. Filled by renderMarkLegend(). -->
+        <div id="markLegend" class="mark-legend hidden"></div>
         <p id="editNote-romanisation" class="edit-note hidden"></p>
         <pre id="romanizedText" class="text-slate-700 text-base leading-relaxed whitespace-pre-wrap reading-panel font-sans"></pre>
       </div>
@@ -528,10 +551,12 @@
           <span class="tech-only text-xs text-slate-500 font-normal normal-case ml-1">GET /api/runs/{run_id}/export?format=docx|txt</span>
         </h3>
         <p class="text-sm text-slate-500 mb-3" data-en="The file has the Jawi text, Rumi, translation, summary and key information, with the review status and the AI-assistance notes.">Fail mengandungi teks Jawi, Rumi, terjemahan, ringkasan dan maklumat penting, bersama status semakan dan amaran bantuan AI.</p>
+        <!-- No decision recorded yet, or one recorded after the last saved file. Filled by renderSaveReminder(). -->
+        <div id="saveReminder" class="save-reminder hidden" role="status"></div>
         <div class="flex flex-wrap gap-2">
           <a id="exportDocx" href="#" onclick="downloadExport(event, 'docx')" class="upload-export btn" data-en="Download Word (.docx)">Muat turun Word (.docx)</a>
           <a id="exportTxt" href="#" onclick="downloadExport(event, 'txt')" class="upload-export btn-plain" data-en="Download text (.txt)">Muat turun teks (.txt)</a>
-          <button type="button" onclick="printResult()" class="btn-plain" data-en="Print / Save as PDF">Cetak / Simpan PDF</button>
+          <button type="button" onclick="savePrint()" class="btn-plain" data-en="Print / Save as PDF">Cetak / Simpan PDF</button>
         </div>
         <p id="exportError" role="alert" class="hidden text-sm text-red-700 mt-2"></p>
         <p id="exportTextNote" class="hidden text-sm text-slate-500 mt-3" data-en="Word and text downloads are for uploaded documents only. For pasted text, use &quot;Print / Save as PDF&quot;.">Muat turun Word dan teks hanya untuk dokumen yang dimuat naik. Untuk teks yang ditampal, gunakan "Cetak / Simpan PDF".</p>
@@ -1146,6 +1171,87 @@
     window.addEventListener('afterprint', () => { document.getElementById('printMeta').innerHTML = ''; });
 
     // ── Save the result ───────────────────────────────────────────
+    // A saved file carries the review decision, so a file saved first says "Belum disemak oleh
+    // pustakawan". The first save without a decision asks; the reader may still save without one.
+    const newSaves = () => ({ pending: null, withoutDecision: false, done: false, decisionAt: null });
+    let saves = newSaves();
+
+    function lacksDecision() {
+      return !!currentRunId && review.done && review.status !== 'failed' && !review.human;
+    }
+
+    // Runs `save` now, or keeps it until the reader has answered the reminder.
+    function saveWithDecision(save) {
+      if (lacksDecision() && !saves.withoutDecision) {
+        saves.pending = save;
+        renderSaveReminder();
+        document.getElementById('saveReminder').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        return;
+      }
+      save();
+    }
+
+    function noteSaved() {
+      saves.done = true;
+      saves.decisionAt = review.human ? review.human.created_at : null;
+      renderSaveReminder();
+    }
+
+    function goToDecision() {
+      saves.pending = null;
+      renderSaveReminder();
+      const action = document.getElementById('reviewAction');
+      action.focus({ preventScroll: true });
+      action.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    function renderSaveReminder() {
+      const box = document.getElementById('saveReminder');
+      const missing = lacksDecision();
+      const outdated = saves.done && !!review.human && review.human.created_at !== saves.decisionAt;
+      if (!missing) saves.pending = null;
+      box.classList.toggle('hidden', !missing && !outdated);
+      box.classList.toggle('is-info', !missing);
+      box.innerHTML = '';
+      const line = (text, bold) => {
+        const p = document.createElement('p');
+        p.textContent = text;
+        if (bold) p.className = 'font-bold';
+        box.appendChild(p);
+      };
+      if (outdated) {
+        line(L('Keputusan semakan telah direkodkan selepas fail terakhir disimpan. Simpan fail sekali lagi supaya keputusan itu ada di dalamnya.',
+          'The review decision was recorded after the last file was saved. Save the file again so that it contains the decision.'));
+      }
+      if (!missing) return;
+      if (saves.pending) line(L('Fail belum disimpan.', 'The file has not been saved yet.'), true);
+      line(L('Keputusan semakan belum direkodkan untuk dokumen ini. Fail yang disimpan sekarang akan tertulis "Belum disemak oleh pustakawan".',
+        'No review decision has been recorded for this document. A file saved now will say that no librarian has reviewed it.'));
+      const buttons = document.createElement('div');
+      buttons.className = 'flex flex-wrap gap-2 mt-2';
+      const button = (text, style, onclick) => {
+        const el = document.createElement('button');
+        el.type = 'button';
+        el.className = style;
+        el.textContent = text;
+        el.onclick = onclick;
+        buttons.appendChild(el);
+      };
+      button(L('Rekod keputusan dahulu', 'Record a decision first'), saves.pending ? 'btn' : 'btn-plain', goToDecision);
+      if (saves.pending) button(L('Simpan tanpa keputusan', 'Save without a decision'), 'btn-plain', () => {
+        const save = saves.pending;
+        saves.pending = null;
+        saves.withoutDecision = true;
+        renderSaveReminder();
+        save();
+      });
+      box.appendChild(buttons);
+    }
+
+    function savePrint() {
+      saveWithDecision(async () => { await printResult(); noteSaved(); });
+    }
+
     function exportUrl(runId, format) {
       return `/api/runs/${encodeURIComponent(runId)}/export?format=${format}`;
     }
@@ -1159,14 +1265,19 @@
         document.getElementById('exportDocx').href = exportUrl(runId, 'docx');
         document.getElementById('exportTxt').href = exportUrl(runId, 'txt');
       }
+      renderSaveReminder();
     }
 
     // The download goes through fetch, so a refusal (signed out, run not finished, server or tunnel
     // error) is shown in Malay under the buttons instead of opening a page of raw JSON. The link
     // keeps its address for "open in new tab" and as a fallback.
-    async function downloadExport(event, format) {
+    function downloadExport(event, format) {
       event.preventDefault();
       const link = event.currentTarget;
+      saveWithDecision(() => fetchExport(link, format));
+    }
+
+    async function fetchExport(link, format) {
       const error = document.getElementById('exportError');
       error.classList.add('hidden');
       if (!currentRunId || link.getAttribute('aria-busy') === 'true') return;
@@ -1184,6 +1295,7 @@
         anchor.click();
         anchor.remove();
         setTimeout(() => URL.revokeObjectURL(url), 60000);
+        noteSaved();
       } catch (err) {
         error.textContent = `${L('Fail tidak dapat dimuat turun.', 'The file could not be downloaded.')} ${ErrorMessages.translate(err.message, I18n.lang).text}`;
         error.classList.remove('hidden');
@@ -1193,6 +1305,8 @@
     }
 
     function resetExport() {
+      saves = newSaves();
+      renderSaveReminder();
       document.getElementById('exportError').classList.add('hidden');
       document.getElementById('card-export').classList.add('hidden');
       ['exportDocx', 'exportTxt'].forEach(id => document.getElementById(id).href = '#');
@@ -1747,11 +1861,72 @@
       return { gate: null, checks: null, scan: null, status: null, incomplete: [], errors: {}, done: false, human: null, reopened: false, unreachable: false };
     }
 
+    // ── What each status means ────────────────────────────────────
+    // One text per status: [badge], [may it be quoted], [why], and for uploads [what to do next].
+    // The status card and the "Maksud setiap status" list are both built from here.
+    const STATUS_MEANINGS = {
+      needs_review: { tone: 'is-wait', badge: ['Perlu disemak', 'Needs review'],
+        quote: ['Belum boleh dipetik.', 'Do not quote it yet.'],
+        why: ['Sistem menemui perkara yang mungkin salah. Teks perlu dibandingkan dengan imej halaman asal dahulu.',
+          'The system found things that may be wrong. The text must first be compared with the original page.'],
+        next: ['Selepas itu, rekodkan keputusan di bahagian "Semakan pustakawan" di bawah.',
+          'After that, record a decision under "Librarian review" below.'] },
+      completed: { tone: 'is-wait', badge: ['Selesai', 'Done'],
+        quote: ['Belum boleh dipetik.', 'Do not quote it yet.'],
+        why: ['Semakan automatik tidak menemui isu, tetapi hasil ini belum disemak oleh manusia. Nama orang, tempat dan tarikh perlu disemak dengan imej halaman asal dahulu.',
+          'The automatic checks found no issue, but no person has checked this result. Names, places and dates must first be checked against the original page.'],
+        next: ['Selepas itu, rekodkan keputusan di bahagian "Semakan pustakawan" di bawah.',
+          'After that, record a decision under "Librarian review" below.'] },
+      approved: { tone: 'is-ok', badge: ['Disahkan pustakawan', 'Approved by librarian'],
+        quote: ['Boleh dipetik.', 'It can be quoted.'],
+        why: ['Pustakawan telah menyemak dan mengesahkan hasil ini. Apabila memetik terjemahan atau ringkasan, nyatakan bahawa teks itu dihasilkan dengan bantuan AI.',
+          'A librarian has checked and approved this result. When quoting the translation or summary, say that it was made with AI assistance.'] },
+      corrected: { tone: 'is-ok', badge: ['Diperbetulkan pustakawan', 'Corrected by librarian'],
+        quote: ['Boleh dipetik, menggunakan teks yang telah diperbetulkan.', 'It can be quoted, using the corrected text.'],
+        why: ['Pustakawan telah menyemak hasil ini dan membetulkan teksnya. Apabila memetik terjemahan atau ringkasan, nyatakan bahawa teks itu dihasilkan dengan bantuan AI.',
+          'A librarian has checked this result and corrected its text. When quoting the translation or summary, say that it was made with AI assistance.'] },
+      rejected: { tone: 'is-no', badge: ['Ditolak pustakawan', 'Rejected by librarian'],
+        quote: ['Tidak boleh dipetik.', 'It must not be quoted.'],
+        why: ['Pustakawan telah menyemak hasil ini dan mendapati hasil ini tidak sesuai digunakan.',
+          'A librarian has checked this result and found it unsuitable for use.'] },
+      failed: { tone: 'is-no', badge: ['Gagal', 'Failed'],
+        quote: ['Tidak boleh dipetik.', 'It must not be quoted.'],
+        why: ['Proses tidak dapat disiapkan, jadi hasilnya tiada atau tidak lengkap. Mesej ralat menerangkan sebabnya.',
+          'Processing could not be finished, so the result is missing or incomplete. The error message gives the reason.'] },
+    };
+
+    function renderStatusMeaning(key) {
+      const box = document.getElementById('statusMeaning');
+      const meaning = STATUS_MEANINGS[key];
+      box.className = `status-meaning ${meaning ? meaning.tone : 'hidden'}`;
+      box.innerHTML = '';
+      if (meaning) {
+        const quote = document.createElement('strong');
+        quote.textContent = L(...meaning.quote);
+        // Pasted text has no librarian review, so it gets no "record a decision" step.
+        const next = meaning.next && review.done && currentRunId ? ` ${L(...meaning.next)}` : '';
+        box.append(quote, ` ${L(...meaning.why)}${next}`);
+      }
+      const rows = document.getElementById('statusGlossaryRows');
+      rows.innerHTML = '';
+      Object.values(STATUS_MEANINGS).forEach(({ badge, quote, why }) => {
+        const row = rows.insertRow();
+        const head = document.createElement('th');
+        head.scope = 'row';
+        head.textContent = L(...badge);
+        const cell = document.createElement('td');
+        const strong = document.createElement('strong');
+        strong.textContent = L(...quote);
+        cell.append(strong, ` ${L(...why)}`);
+        row.append(head, cell);
+      });
+    }
+
     // ── Librarian review: approve, correct or reject (POST /api/runs/{run_id}/reviews) ──
     const REVIEW_BADGES = {
-      approved:  [['Disahkan pustakawan', 'Approved by librarian'], 'bg-green-100 text-green-800'],
-      corrected: [['Diperbetulkan pustakawan', 'Corrected by librarian'], 'bg-blue-100 text-blue-800'],
-      rejected:  [['Ditolak pustakawan', 'Rejected by librarian'], 'bg-red-100 text-red-800'],
+      approved:  [STATUS_MEANINGS.approved.badge, 'bg-green-100 text-green-800'],
+      corrected: [STATUS_MEANINGS.corrected.badge, 'bg-blue-100 text-blue-800'],
+      rejected:  [STATUS_MEANINGS.rejected.badge, 'bg-red-100 text-red-800'],
     };
     const REVIEW_VERBS = { approved: ['Disahkan', 'Approved'], corrected: ['Diperbetulkan', 'Corrected'], rejected: ['Ditolak', 'Rejected'] };
     const reviewedBy = (decision, reviewer) =>
@@ -1856,6 +2031,7 @@
           : L('Dibuang oleh pustakawan (teks AI)', 'Removed by the librarian (AI text)');
         target.appendChild(el);
       });
+      if (key === 'romanisation') renderMarkLegend();
     }
 
     function clearCorrections() {
@@ -1889,6 +2065,7 @@
         setReviewError(`${L('Teks tidak dapat dimuatkan.', 'The text could not be loaded.')} ${ErrorMessages.translate(err.message, I18n.lang).text}`);
         return;
       }
+      document.getElementById('editMarksNote').classList.toggle('hidden', !document.getElementById('editRomanisation').value.includes('⟦'));
       document.getElementById('reviewEdit').classList.remove('hidden');
       showReviewButtons();
     }
@@ -2021,18 +2198,16 @@
         li.textContent = L('Pelayan sistem tidak dapat dihubungi, jadi status dokumen ini tidak diketahui. Apabila pelayan berjalan semula, muat semula halaman ini atau buka dokumen dari senarai "Dokumen terdahulu".',
                            'The server cannot be reached, so the status of this document is unknown. When the server is running again, reload this page or open the document from "Earlier documents".');
         list.appendChild(li);
-      } else if (!reasons.length) {
+      } else if (!reasons.length && !review.done) {
         const li = document.createElement('li');
         li.className = 'text-slate-600';
-        li.textContent = !review.done ? L('Sedang diproses. Status akan dikemas kini apabila setiap peringkat selesai.',
-                                          'Processing. The status updates as each step finishes.')
-          : failed ? L('Proses gagal. Lihat mesej ralat di atas.', 'Processing failed. See the error message above.')
-          : L('Tiada isu dikesan oleh semakan automatik. Nama orang, tempat dan tarikh tetap perlu disemak dengan imej asal sebelum dipetik.',
-              'The automatic checks found no issue. Names, places and dates should still be checked against the original page before quoting.');
+        li.textContent = L('Sedang diproses. Status akan dikemas kini apabila setiap peringkat selesai.',
+                           'Processing. The status updates as each step finishes.');
         list.appendChild(li);
       }
 
       const badge = document.getElementById('reviewBadge');
+      const state = failed ? 'failed' : unknown ? null : needsReview ? 'needs_review' : review.done ? 'completed' : null;
       const [text, colour] = failed ? [L('Gagal', 'Failed'), 'bg-red-100 text-red-800']
         : unknown ? [L('Status tidak diketahui', 'Status unknown'), 'bg-red-100 text-red-800']
         : needsReview ? [L('Perlu disemak', 'Needs review'), 'bg-amber-100 text-amber-800']
@@ -2041,7 +2216,13 @@
       const human = review.human ? REVIEW_BADGES[review.human.decision] : null;
       badge.textContent = human ? L(...human[0]) : text;
       badge.className = `ml-auto text-sm font-bold px-2 py-0.5 border border-current ${human ? human[1] : colour}`;
+      renderStatusMeaning(human ? review.human.decision : state);
+      const reasonsTitle = document.getElementById('reasonsTitle');
+      reasonsTitle.classList.toggle('hidden', !reasons.length);
+      reasonsTitle.textContent = human ? L('Ditemui oleh semakan automatik, sebelum keputusan pustakawan:', 'Found by the automatic checks, before the librarian\'s decision:')
+        : L('Ditemui oleh semakan automatik:', 'Found by the automatic checks:');
       renderHumanReview();
+      renderSaveReminder();
 
       // Advisory names from entity_sources: shown to the reader, never counted as a flag.
       const names = [];
@@ -2063,7 +2244,47 @@
       const target = document.getElementById('romanizedText');
       target.innerHTML = '';
       appendRumi(target, text);
+      renderMarkLegend();
     }
+
+    const unknownWordHelp = () => L('Tidak dijumpai dalam kamus. Sila baca dengan imej asal.', 'Not in the dictionary. Please read it from the original page.');
+
+    // The note above the Rumi text: what a marked word is, with the first one of this text as the example.
+    function renderMarkLegend() {
+      const box = document.getElementById('markLegend');
+      document.querySelectorAll('#romanizedText .word-tip').forEach(tip => tip.remove());
+      const words = [...document.querySelectorAll('#romanizedText .unknown-word')];
+      words.forEach(word => { word.title = unknownWordHelp(); });
+      box.classList.toggle('hidden', !words.length);
+      box.innerHTML = '';
+      if (!words.length) return;
+      const first = document.createElement('p');
+      const strong = document.createElement('strong');
+      strong.textContent = words.length === 1 ? L('1 perkataan ditanda dalam teks ini: ', '1 word is marked in this text: ')
+        : L(`${words.length} perkataan ditanda dalam teks ini, contohnya `, `${words.length} words are marked in this text, for example `);
+      strong.appendChild(words[0].cloneNode(true));
+      first.append(strong, '. ', L('Tanda ini bermaksud sistem tidak menjumpai perkataan itu dalam kamusnya, jadi perkataan itu tidak ditukar kepada Rumi dan kekal dalam tulisan Jawi.',
+        'The mark means that the system did not find the word in its dictionary, so the word was not changed into Rumi and stays in Jawi.'));
+      const second = document.createElement('p');
+      second.className = 'mt-1';
+      second.textContent = L('Perkataan itu mungkin nama, ejaan lama, perkataan bahasa lain atau perkataan yang tersilap baca daripada imbasan. Baca perkataan itu pada imej halaman asal.',
+        'It may be a name, an old spelling, a word from another language or a word misread from the scan. Read it on the original page.');
+      box.append(first, second);
+    }
+
+    // Tap or click a marked word to open or close its meaning.
+    document.getElementById('romanizedText').addEventListener('click', event => {
+      const word = event.target.closest('.unknown-word');
+      if (!word) return;
+      const open = word.nextElementSibling;
+      const wasOpen = open && open === word.nextSibling && open.classList.contains('word-tip');
+      document.querySelectorAll('#romanizedText .word-tip').forEach(tip => tip.remove());
+      if (wasOpen) return;
+      const tip = document.createElement('span');
+      tip.className = 'word-tip no-print';
+      tip.textContent = unknownWordHelp();
+      word.after(tip);
+    });
 
     // Rumi text with the words left in Jawi (between ⟦ ⟧) highlighted.
     function appendRumi(target, text) {
@@ -2073,7 +2294,6 @@
         target.appendChild(document.createTextNode(text.slice(last, match.index)));
         const word = document.createElement('span');
         word.className = 'unknown-word';
-        word.title = L('Tidak dijumpai dalam kamus. Sila baca dengan imej asal.', 'Not in the dictionary. Please read it from the original page.');
         const jawi = document.createElement('span');
         jawi.className = 'jawi-inline';
         jawi.dir = 'rtl';
@@ -2126,6 +2346,7 @@
       if (lastQueue) showQueue(lastQueue);
       if (lastAttempt) showReconnecting(lastAttempt);
       if (lastKnowledge) renderKnowledge(lastKnowledge);
+      renderMarkLegend();
       if (lastCorrections) showCorrections(lastCorrections);
       if (!document.getElementById('card-review').classList.contains('hidden')) renderReview();
       const pages = document.querySelectorAll('#scanPages button');

@@ -219,7 +219,7 @@ class FrontendExportTests(UploadTestCase):
         self.assertIn('id="card-export"', html)
         self.assertIn("/export?format=${format}", html)
         self.assertIn("window.print()", html)
-        self.assertIn('onclick="printResult()"', html)
+        self.assertIn('onclick="savePrint()"', html)  # asks for a review decision first, then prints
         self.assertIn("@media print", html)
 
 
