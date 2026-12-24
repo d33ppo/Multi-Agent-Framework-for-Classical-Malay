@@ -533,7 +533,7 @@ The raw Form export and the server log (SHA-256 `25afbf68893fa361dd0fecba1368876
 
 ### Plan of 24 Dec 2026: round 2 with students
 
-Written on 24 Dec 2026, after round 1 was scored and before any round 2 participant was recruited or used the system. The developer decided on the second round after seeing that round 1 failed. The report says so.
+Written on 24 Dec 2026, after round 1 was scored and before any round 2 participant used the system. The developer decided on the second round after seeing that round 1 failed. The report says so.
 
 **What round 2 can show.** Whether new readers can complete the same six tasks after the page fixes. It does not show that the library accepts the system: librarians are the intended users, and their result is round 1. The two rounds are reported side by side, never added together or averaged.
 
