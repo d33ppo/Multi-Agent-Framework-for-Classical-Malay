@@ -326,6 +326,36 @@ Dated 19 Dec 2026. The design of 5 Dec 2026 planned 20 reference summaries with 
 | KE-05 | Concurrency | Run summary and knowledge extraction on the same translation. | Both start after translation and run concurrently. |  |
 | KE-06 | Evidence quote check | Mock evidence items whose quotes are and are not in the input text. | Quotes found word for word are kept. Paraphrased, missing, or malformed evidence is dropped without failing the stage. |  |
 
+### Record of 26 Dec 2026: RO3 result on the locked test run
+
+This is not an amendment. `scripts/eval_downstream.py report` was run for the first time on 26 Dec 2026 (repository commit bc6ceb8, `rouge-score` 0.1.2, `sacrebleu` 2.6.0) on the test outputs generated once on 12 Dec 2026. The output manifest and all 8 locked references passed their SHA-256 checks. No output, prompt, reference or target was changed after the result was seen. The report file has SHA-256 `eb2f42e84b70e52ff0c74277c83060cf5a73144e99446095e47cd0a4985f5a57` and stays outside the repository because the run folder is gitignored.
+
+Targets fixed on 5 Dec 2026, judged on C1 (gold Rumi input) unless stated:
+
+| Target | Result | Met |
+| --- | --- | --- |
+| Translation, mean adequacy at least 4.0 | 4.00 (95% CI 3.63 to 4.38) | Yes |
+| Translation, at least 80% of items with adequacy 4 or more | 75% (3 of 4) | No |
+| Translation, NAME error rate at most 10% | 12.5% | No |
+| Translation, mean fluency at least 4.0 | Not rated since the amendment of 12 Dec 2026 | Not judged |
+| Rater agreement, quadratic kappa at least 0.60 | 0.65 on 8 items, indicative | Yes |
+| Summary beats lead-3 on mean ROUGE-L and mean chrF, and on both in at least 4 of 6 articles | ROUGE-L 0.204 against 0.233, chrF 44.4 against 42.9, both in 2 of 6 articles | No (also not met for C2 and C3) |
+| Entities, strict micro F1 at least 0.70 | 0.615 (95% CI 0.47 to 0.74) | No |
+
+Effect of the input on the 6 test articles:
+
+| Input | Entity F1 (strict) | People F1 | Places F1 | Summary ROUGE-L | Summary chrF | Lead-3 ROUGE-L | Lead-3 chrF |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| C1, gold Rumi | 0.615 | 0.752 | 0.712 | 0.204 | 44.4 | 0.233 | 42.9 |
+| C2, Method B on gold Jawi | 0.361 | 0.292 | 0.597 | 0.176 | 43.8 | 0.236 | 42.7 |
+| C3, deployed pipeline on saved OCR | 0.361 | 0.265 | 0.667 | 0.189 | 43.7 | 0.217 | 42.0 |
+
+- **Reading.** Entity F1 falls from 0.615 to 0.361 when Method B's Rumi replaces the gold Rumi, and does not fall further with OCR text. On this sample the loss therefore comes with romanisation, mostly on people's names, not with OCR.
+- **By field on C1:** dates F1 0.333 and organisations F1 0.308 are far below people and places. The normalised match gives 0.631 overall, still below 0.70.
+- **Summaries.** The agent's summaries average 100 words and the references 60, and the references stay close to the article's own sentences, which favours lead-3. This is a possible reason, not a tested one. ROUGE does not measure whether a summary is correct, and no human rated the summaries.
+- **Limitations.** 6 articles, so the intervals are wide. One person (the developer) wrote the references and entity lists, with no recorded librarian check. Some predicted entities counted as wrong may be in the article but not in the gold list; the locked list is not edited after scoring.
+- The result is final. The test outputs are not regenerated, and any later change to a prompt or to Method B is not measured on these 6 articles.
+
 ## Failure/Error Test Cases
 
 | ID | Failure | Expected Handling | Pass/Fail |
@@ -395,14 +425,43 @@ Added 18 Dec 2026, renumbered 26 Dec 2026 after the pasted-text test was dropped
 | ST-11 | Approve, correct, change the decision, reject | The AI text is unchanged; corrected words are marked in the tab; every review is listed in the history. | Pass, 18 Dec 2026 (`05_ST11_ST12_review_export`) |
 | ST-12 | Download Word and text; print to PDF | The Word file opens in Microsoft Word with Jawi right to left; print to PDF works in Chrome and Edge. | Pass, 18 Dec 2026: Word 16 renders the Jawi right to left; print to PDF in Chrome and Edge (`05_ST11_ST12_review_export`) |
 | ST-13 | Close the browser mid-run, open it again | The run carries on and opens again from "Dokumen terdahulu". | Pass, 18 Dec 2026: closed during translation (`04_ST07_real_run/ST13_*`) |
-| ST-14 | Check Supabase is the only store | With `STORAGE_BACKEND=supabase`: within a minute of the end of a run, `documents`, `pipeline_runs` (with `record` filled), `stage_results` and, after a review, `reviews` have the run, and Storage > `qalam` has the original and one JPEG per page; the `storage/` folder on the laptop gets no new `documents/` or `runs/` files; after restarting the server, "Dokumen terdahulu" still lists and opens the run; `scripts/supabase_check.py` prints "Main store OK". | Not yet run on this version. On 18 Dec 2026, before Supabase became the only store, the earlier copy check passed (1 + 1 + 7 rows and 3 reviews, `19_supabase_preflight`). To run on the final version before the viva. |
+| ST-14 | Check Supabase is the only store | With `STORAGE_BACKEND=supabase`: within a minute of the end of a run, `documents`, `pipeline_runs` (with `record` filled), `stage_results` and, after a review, `reviews` have the run, and Storage > `qalam` has the original and one JPEG per page; the `storage/` folder on the laptop gets no new `documents/` or `runs/` files; after restarting the server, "Dokumen terdahulu" still lists and opens the run; `scripts/supabase_check.py` prints "Main store OK". | Pass, 26 Dec 2026, on the final version (record of 26 Dec below). On 18 Dec 2026, before Supabase became the only store, the earlier copy check passed (1 + 1 + 7 rows and 3 reviews, `19_supabase_preflight`). |
 | ST-15 | Upload a .docx and a file over the size limit | Both are refused with a Malay message; nothing is stored. | Pass, 18 Dec 2026 (`02_refusals`) |
 | ST-16 | On `http://127.0.0.1:8000` (the tunnel needs the internet), turn the laptop's Wi-Fi off as soon as the translation step starts, for about 1 minute | The run ends "Perlu disemak" with the OCR text and Rumi kept and a Malay cause; nothing is lost. | Pass, 18 Dec 2026, simulated: outbound traffic sent to a dead proxy instead of turning Wi-Fi off (`16_ST16_offline`) |
 | ST-17 | Open "Butiran teknikal" | Model, OCR device and confidence, agreement, checks, timings and provenance are shown; closing it returns to the reader view. | Pass, 18 Dec 2026 (`04_ST07_real_run/ST17_*`) |
 
-Run on 18 Dec 2026 at 12796eb, before Supabase became the only store (PR 52, merged that evening). Evidence (87 screenshots, downloads and a check log per step) is in `data/evidence/2026-12-18/` on the developer's laptop, with its `README.md`; it is not in git. The runs used a scratch server on `127.0.0.1` with the `--tunnel` settings (password gate, polling, no reload) and a separate `STORAGE_DIR`, driven by Chrome and Edge; the Cloudflare address itself was not used, and the tunnel path is covered by the load rehearsal of 17 Dec (`data/rehearsal/`). The page was `1950_07_003` page 1; ST-08 and ST-09 used low-resolution `1950_07_002` page images. Each paid test ran once, $0.069 of OpenRouter credit in all. The same session confirmed live, with no credit spent: ERR-01, ERR-02 (password-protected and unopenable PDF), ERR-08 (through an upload), ERR-12, ERR-14, ERR-15, ERR-19 (a real `401` from a wrong key and a `402` from a local fake: one call per stage, no retry), ERR-21, ERR-22, ERR-23, ERR-24, ERR-25, DB-01 (copy error in `/api/health` with the network cut), and a blank page ending "Gagal" with no AI call. Findings: with the server down, a new upload said the document was still being processed (F2) and low-resolution images lost most lines while the run could end "Selesai" (F3), both fixed on 20 Dec 2026 (PR 57, ERR-31, ERR-30); a truncated PDF is repaired into a blank page and accepted instead of `422` (F1) and a failed run still offers the review buttons (F5), both open. Pasting text is not a librarian function and is not part of the final system (decided by the developer on 18 Dec 2026): the paste tab is hidden in the `--tunnel` mode used for the UAT, and the system tests cover upload only. ST-07, ST-11, ST-13 and ST-14 are to be repeated on the final version before the viva.
+Run on 18 Dec 2026 at 12796eb, before Supabase became the only store (PR 52, merged that evening). Evidence (87 screenshots, downloads and a check log per step) is in `data/evidence/2026-12-18/` on the developer's laptop, with its `README.md`; it is not in git. The runs used a scratch server on `127.0.0.1` with the `--tunnel` settings (password gate, polling, no reload) and a separate `STORAGE_DIR`, driven by Chrome and Edge; the Cloudflare address itself was not used, and the tunnel path is covered by the load rehearsal of 17 Dec (`data/rehearsal/`). The page was `1950_07_003` page 1; ST-08 and ST-09 used low-resolution `1950_07_002` page images. Each paid test ran once, $0.069 of OpenRouter credit in all. The same session confirmed live, with no credit spent: ERR-01, ERR-02 (password-protected and unopenable PDF), ERR-08 (through an upload), ERR-12, ERR-14, ERR-15, ERR-19 (a real `401` from a wrong key and a `402` from a local fake: one call per stage, no retry), ERR-21, ERR-22, ERR-23, ERR-24, ERR-25, DB-01 (copy error in `/api/health` with the network cut), and a blank page ending "Gagal" with no AI call. Findings: with the server down, a new upload said the document was still being processed (F2) and low-resolution images lost most lines while the run could end "Selesai" (F3), both fixed on 20 Dec 2026 (PR 57, ERR-31, ERR-30); a truncated PDF is repaired into a blank page and accepted instead of `422` (F1) and a failed run still offers the review buttons (F5), both open. Pasting text is not a librarian function and is not part of the final system (decided by the developer on 18 Dec 2026): the paste tab is hidden in the `--tunnel` mode used for the UAT, and the system tests cover upload only. ST-07 and ST-10 to ST-14 were run on the final version on 26 Dec 2026 (record below).
 
 Performance under load is measured on the real laptop, not in the automated suite: `scripts/load_rehearsal.py` sends six simulated users through the tunnel during the rehearsal and records each one's queue wait, processing time and total wait (`docs/UAT_TUNNEL.md`). A dependency check before each session is `scripts/preflight.py` (ERR-24).
+
+### Record of 26 Dec 2026: automated and system tests on the final version
+
+Run on the developer's laptop (`main` at bc6ceb8, the version frozen for round 2) with the real models and `STORAGE_BACKEND=supabase`. Test numbers are the renumbered ones (ST-07 to ST-17, without the pasted-text test).
+
+**Automated suite.** 634 tests: 626 passed, 5 failed, 3 skipped.
+
+| Level | Tests | Passed | Failed | Skipped |
+| --- | --- | --- | --- | --- |
+| Unit | 341 | 338 | 3 | 0 |
+| Integration | 284 | 282 | 2 | 0 |
+| System | 9 | 6 (ST-01 to ST-06) | 0 | 3 (Playwright not installed on the laptop) |
+
+The 5 failures were faults in the tests, not in the system: 3 read the real `ACCESS_PASSWORD` from `.env`, 1 needed LF line endings in `index.html`, and 1 still expected 6 locked references (8 since 19 Dec). The tests were corrected in e53d2f4, with no system code changed, and the 5 then passed on the laptop. The whole suite was not run again there.
+
+**System tests on the real models.** User ID `UJIAN26`, `--tunnel` settings on `127.0.0.1` (not the Cloudflare address), Chrome driven by script, $0.059 of OpenRouter credit.
+
+| ID | Result |
+| --- | --- |
+| ST-07 | Pass: 1 page, 75 s |
+| ST-10 | Pass, desktop and emulated phone touch, with the page changes made after round 1 |
+| ST-11 | Pass with a finding: the AI text is unchanged, the corrected word is marked and all 3 reviews are stored, but the page shows only the latest decision, not the earlier ones |
+| ST-12 | Pass: Word 16 (Jawi right to left), text, print to PDF in Chrome and Edge. Finding: after an approval the "Status" row of the Word file still says "Perlu disemak", while the PDF says "Disahkan pustakawan"; the decision itself is in both |
+| ST-13 | Pass: 2 pages, 125 s, browser closed mid-run and the run opened again |
+| ST-14 | Pass: after a server restart with an empty local folder all runs were listed and opened, no document or run file was written locally, and `scripts/supabase_check.py` printed "Main store OK" |
+
+Not repeated on this version: ST-08, ST-09, ST-15, ST-16 and ST-17. Both findings are left as they are because the code is frozen until round 2 (31 Dec 2026).
+
+Versions: Windows 11 (build 26300), Python 3.12.6, PyTorch 2.14.1+cu130, CUDA 13.0, RTX 4060 Laptop (driver 591.74), transformers 4.52.4, ultralytics 8.4.191, langchain 0.3.18, langchain-openai 0.3.35, fastapi 0.115.8, Chrome 159, Edge 159, Word 16. Evidence is in `data/evidence/2026-12-26/` on the developer's laptop, with its `README.md`; it is not in git.
 
 ## Usability Test Cases
 

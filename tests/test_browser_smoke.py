@@ -66,7 +66,7 @@ class BrowserSmokeTest(unittest.TestCase):
         env = dict(
             os.environ, APP_MODE="demo_mock", OCR_PROVIDER="fixture", OCR_FIXTURE_DIR=str(fixtures),
             STORAGE_DIR=str(self.tmp / "storage"), ACCESS_PASSWORD=PASSWORD, LIVE_EVENTS="false",
-            UAT_LOG="true", SUPABASE_DISABLED="true", OPENROUTER_API_KEY="",
+            UAT_LOG="true", STORAGE_BACKEND="local", SUPABASE_DISABLED="true", OPENROUTER_API_KEY="",
         )
         self.server = subprocess.Popen(
             [sys.executable, "-m", "uvicorn", "backend.main:app", "--host", "127.0.0.1", "--port", str(self.port)],

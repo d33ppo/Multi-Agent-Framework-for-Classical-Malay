@@ -564,7 +564,7 @@ class FrontendReaderViewTests(UploadTestCase):
 
     def setUp(self):
         super().setUp()
-        self.html = self.client.get("/").text
+        self.html = self.client.get("/").text.replace("\r\n", "\n")  # a Windows checkout has CRLF
 
     def test_page_opens_in_the_reader_view_with_a_technical_toggle(self):
         self.assertIn('class="bg-white min-h-screen view-reader"', self.html)
