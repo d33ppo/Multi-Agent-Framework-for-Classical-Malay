@@ -326,6 +326,36 @@ Dated 19 Dec 2026. The design of 5 Dec 2026 planned 20 reference summaries with 
 | KE-05 | Concurrency | Run summary and knowledge extraction on the same translation. | Both start after translation and run concurrently. |  |
 | KE-06 | Evidence quote check | Mock evidence items whose quotes are and are not in the input text. | Quotes found word for word are kept. Paraphrased, missing, or malformed evidence is dropped without failing the stage. |  |
 
+### Record of 26 Dec 2026: RO3 result on the locked test run
+
+This is not an amendment. `scripts/eval_downstream.py report` was run for the first time on 26 Dec 2026 (repository commit bc6ceb8, `rouge-score` 0.1.2, `sacrebleu` 2.6.0) on the test outputs generated once on 12 Dec 2026. The output manifest and all 8 locked references passed their SHA-256 checks. No output, prompt, reference or target was changed after the result was seen. The report file has SHA-256 `eb2f42e84b70e52ff0c74277c83060cf5a73144e99446095e47cd0a4985f5a57` and stays outside the repository because the run folder is gitignored.
+
+Targets fixed on 5 Dec 2026, judged on C1 (gold Rumi input) unless stated:
+
+| Target | Result | Met |
+| --- | --- | --- |
+| Translation, mean adequacy at least 4.0 | 4.00 (95% CI 3.63 to 4.38) | Yes |
+| Translation, at least 80% of items with adequacy 4 or more | 75% (3 of 4) | No |
+| Translation, NAME error rate at most 10% | 12.5% | No |
+| Translation, mean fluency at least 4.0 | Not rated since the amendment of 12 Dec 2026 | Not judged |
+| Rater agreement, quadratic kappa at least 0.60 | 0.65 on 8 items, indicative | Yes |
+| Summary beats lead-3 on mean ROUGE-L and mean chrF, and on both in at least 4 of 6 articles | ROUGE-L 0.204 against 0.233, chrF 44.4 against 42.9, both in 2 of 6 articles | No (also not met for C2 and C3) |
+| Entities, strict micro F1 at least 0.70 | 0.615 (95% CI 0.47 to 0.74) | No |
+
+Effect of the input on the 6 test articles:
+
+| Input | Entity F1 (strict) | People F1 | Places F1 | Summary ROUGE-L | Summary chrF | Lead-3 ROUGE-L | Lead-3 chrF |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| C1, gold Rumi | 0.615 | 0.752 | 0.712 | 0.204 | 44.4 | 0.233 | 42.9 |
+| C2, Method B on gold Jawi | 0.361 | 0.292 | 0.597 | 0.176 | 43.8 | 0.236 | 42.7 |
+| C3, deployed pipeline on saved OCR | 0.361 | 0.265 | 0.667 | 0.189 | 43.7 | 0.217 | 42.0 |
+
+- **Reading.** Entity F1 falls from 0.615 to 0.361 when Method B's Rumi replaces the gold Rumi, and does not fall further with OCR text. On this sample the loss therefore comes with romanisation, mostly on people's names, not with OCR.
+- **By field on C1:** dates F1 0.333 and organisations F1 0.308 are far below people and places. The normalised match gives 0.631 overall, still below 0.70.
+- **Summaries.** The agent's summaries average 100 words and the references 60, and the references stay close to the article's own sentences, which favours lead-3. This is a possible reason, not a tested one. ROUGE does not measure whether a summary is correct, and no human rated the summaries.
+- **Limitations.** 6 articles, so the intervals are wide. One person (the developer) wrote the references and entity lists, with no recorded librarian check. Some predicted entities counted as wrong may be in the article but not in the gold list; the locked list is not edited after scoring.
+- The result is final. The test outputs are not regenerated, and any later change to a prompt or to Method B is not measured on these 6 articles.
+
 ## Failure/Error Test Cases
 
 | ID | Failure | Expected Handling | Pass/Fail |
