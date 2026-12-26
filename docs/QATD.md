@@ -433,6 +433,35 @@ Added 18 Dec 2026. ST-01 to ST-06 run with OCR fixtures and a faked OpenRouter. 
 
 Performance under load is measured on the real laptop, not in the automated suite: `scripts/load_rehearsal.py` sends six simulated users through the tunnel during the rehearsal and records each one's queue wait, processing time and total wait (`docs/UAT_TUNNEL.md`). A dependency check before each session is `scripts/preflight.py` (ERR-24).
 
+### Record of 26 Dec 2026: automated and system tests on the final version
+
+Run on the developer's laptop (`main` at bc6ceb8, the version frozen for round 2) with the real models and `STORAGE_BACKEND=supabase`. Test numbers are the renumbered ones (ST-07 to ST-17, without the pasted-text test).
+
+**Automated suite.** 634 tests: 626 passed, 5 failed, 3 skipped.
+
+| Level | Tests | Passed | Failed | Skipped |
+| --- | --- | --- | --- | --- |
+| Unit | 341 | 338 | 3 | 0 |
+| Integration | 284 | 282 | 2 | 0 |
+| System | 9 | 6 (ST-01 to ST-06) | 0 | 3 (Playwright not installed on the laptop) |
+
+The 5 failures were faults in the tests, not in the system: 3 read the real `ACCESS_PASSWORD` from `.env`, 1 needed LF line endings in `index.html`, and 1 still expected 6 locked references (8 since 19 Dec). The tests were corrected in e53d2f4, with no system code changed, and the 5 then passed on the laptop. The whole suite was not run again there.
+
+**System tests on the real models.** User ID `UJIAN26`, `--tunnel` settings on `127.0.0.1` (not the Cloudflare address), Chrome driven by script, $0.059 of OpenRouter credit.
+
+| ID | Result |
+| --- | --- |
+| ST-07 | Pass: 1 page, 75 s |
+| ST-10 | Pass, desktop and emulated phone touch, with the page changes made after round 1 |
+| ST-11 | Pass with a finding: the AI text is unchanged, the corrected word is marked and all 3 reviews are stored, but the page shows only the latest decision, not the earlier ones |
+| ST-12 | Pass: Word 16 (Jawi right to left), text, print to PDF in Chrome and Edge. Finding: after an approval the "Status" row of the Word file still says "Perlu disemak", while the PDF says "Disahkan pustakawan"; the decision itself is in both |
+| ST-13 | Pass: 2 pages, 125 s, browser closed mid-run and the run opened again |
+| ST-14 | Pass: after a server restart with an empty local folder all runs were listed and opened, no document or run file was written locally, and `scripts/supabase_check.py` printed "Main store OK" |
+
+Not repeated on this version: ST-08, ST-09, ST-15, ST-16 and ST-17. Both findings are left as they are because the code is frozen until round 2 (31 Dec 2026).
+
+Versions: Windows 11 (build 26300), Python 3.12.6, PyTorch 2.14.1+cu130, CUDA 13.0, RTX 4060 Laptop (driver 591.74), transformers 4.52.4, ultralytics 8.4.191, langchain 0.3.18, langchain-openai 0.3.35, fastapi 0.115.8, Chrome 159, Edge 159, Word 16. Evidence is in `data/evidence/2026-12-26/` on the developer's laptop, with its `README.md`; it is not in git.
+
 ## Usability Test Cases
 
 | ID | Test Case | Expected Result | Pass/Fail |
