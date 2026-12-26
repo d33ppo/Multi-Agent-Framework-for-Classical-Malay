@@ -19,6 +19,7 @@ These scripts were run in Google Colab from `MyDrive/jawi_dataset/`, so they use
 | `train_trocr.py` | Local CUDA fine-tuning and greedy test evaluation of TrOCR v2 (wraps `trocr_dataset`) |
 | `notebooks/yolo_prefill_colab.ipynb` | Detector training and 1951_01 pre-fill, as run |
 | `notebooks/trocr_v1_colab.ipynb` | TrOCR v1 training and evaluation, as run (with outputs) |
+| `notebooks/vlm_baseline_colab.ipynb` | Jawi-OCR-Qwen-v2 baseline on the 641 test lines, as run (with outputs) |
 | `splits/test_articles.json` | Locked test articles, never used to train the detector or TrOCR |
 | `results/trocr_v1/` | Metrics only (no weights, no predictions) |
 | `results/page_eval_v2/`, `results/page_eval_v2_e200/` | Page-level test results of the v2 system (`scripts/eval_page_cer.py`), metrics only |
@@ -43,6 +44,7 @@ The last cell ("7. Tesseract baseline") is the earlier version that ran out of m
 | Setup | CER |
 |---|---|
 | Tesseract (`ara`, `--psm 7`), on hand-cut line images | 64.3% |
+| Jawi-OCR-Qwen-v2 (VLM, not trained on this project's lines), same line crops: raw / convention-normalised | 11.07% / 6.92% |
 | TrOCR v2, hand-drawn boxes (recogniser alone) | 3.08% |
 | Full system: TrOCR v1 + YOLO v1 (CPU prototype) | 18.9% |
 | Full system: TrOCR v1 + YOLO v2 | 11.1% |
@@ -50,6 +52,14 @@ The last cell ("7. Tesseract baseline") is the earlier version that ran out of m
 | Full system: TrOCR v2 + YOLO v2 (200 epochs), **final** | **8.68%** |
 
 - The Tesseract row is line CER on the hand-cut test crops (`results/trocr_v1/baseline_tesseract.json`).
+- The VLM row is `notebooks/vlm_baseline_colab.ipynb` (run on a Colab T4, outputs saved in the notebook): the open
+  model `culturalheritagenus/Jawi-OCR-Qwen-v2` (Qwen2.5-VL-3B fine-tuned on Jawi by others), the prompt from its model
+  card, greedy decoding, 16-bit, on the same 641 test crops as TrOCR and Tesseract. It ran on Colab, not through an API.
+  The references follow the training `LABEL_MAP` (for example ف for /p/ as printed in 1950, Arabic ك rather than
+  Persian ک), and TrOCR learned that convention from its labels. The VLM writes modern Jawi code points, so the raw
+  11.07% counts those as errors; applying the same `LABEL_MAP` to its output gives 6.92%, which is the like-for-like
+  comparison with TrOCR v2's 3.08%. Tesseract was not given that mapping. The predictions and `test_results.json` stay
+  on Drive (`vlm_runs/jawi_ocr_qwen_v2/`).
 - The other rows are matched-line CER from `scripts/eval_page_cer.py` on the 400 DPI test pages, greedy decoding:
   predicted and gold lines are matched at IoU 0.5, missed gold lines count as full deletions and extra lines as
   full insertions. The hand-drawn-box row (`--gold-boxes`) skips the detector, so it is recognition error only.
