@@ -285,7 +285,7 @@ class RepositoryReferencesTests(unittest.TestCase):
     def test_locked_references_match_their_hashes(self):
         report = sm.verify_references()
         self.assertTrue(report["ok"], report)
-        self.assertEqual(report["checked"], 6)
+        self.assertEqual(report["checked"], 8)  # 6 test and 2 train articles, locked 19 Dec 2026
 
 
 if __name__ == "__main__":

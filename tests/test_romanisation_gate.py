@@ -18,6 +18,7 @@ from llm_text_runtime import LLMTextRuntime
 from pipeline_runner import iter_agent_pipeline
 from romanisation_agent import run_romanisation_agent
 from stage_metrics import entity_f1, rubric_summary
+from tests.support import EnvTestCase
 
 # Small modern-Jawi lookup table used instead of the 170k-entry build.
 ENTRIES = {
@@ -282,8 +283,9 @@ class PipelineStageTests(unittest.TestCase):
         self.assertLess(knowledge_start, summary_end, spans)
 
 
-class PipelineApiTests(unittest.TestCase):
+class PipelineApiTests(EnvTestCase):
     def setUp(self):
+        super().setUp()
         from fastapi.testclient import TestClient
 
         import romanisation_agent

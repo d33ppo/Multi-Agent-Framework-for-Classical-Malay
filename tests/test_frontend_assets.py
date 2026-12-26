@@ -14,6 +14,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from backend.main import app
+from tests.support import EnvTestCase
 
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
 HTML = (FRONTEND / "index.html").read_text(encoding="utf-8")
@@ -54,7 +55,7 @@ def in_css(name: str, css: str) -> bool:
     return re.search(r"\." + re.escape(escaped) + r"(?=[\s,:{>.)\\])", css) is not None
 
 
-class VendoredAssetTests(unittest.TestCase):
+class VendoredAssetTests(EnvTestCase):
     def test_page_loads_no_cdn(self):
         for host in ("cdn.tailwindcss.com", "fonts.googleapis.com", "fonts.gstatic.com"):
             self.assertNotIn(host, HTML)
