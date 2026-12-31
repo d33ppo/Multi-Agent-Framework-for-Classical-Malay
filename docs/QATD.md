@@ -598,7 +598,7 @@ The raw Form export and the server log (SHA-256 `25afbf68893fa361dd0fecba1368876
 
 Written on 24 Dec 2026, after round 1 was scored and before any round 2 participant used the system. The developer decided on the second round after seeing that round 1 failed. The report says so.
 
-**What round 2 can show.** Whether new readers can complete the same six tasks after the page fixes. It does not show that the library accepts the system: librarians are the intended users, and their result is round 1. The two rounds are reported side by side, never added together or averaged.
+**What round 2 can show.** Whether new readers can complete the same six tasks after the page fixes. It does not show that the library accepts the system: librarians are the intended users, and their result is round 1. The two rounds are reported side by side, never added together or averaged. (Changed after the results by the amendment of 31 Dec 2026 below.)
 
 **Participants.** Students of the Academy of Islamic Studies, Universiti Malaya. The aim is 5, the minimum is 3 and the maximum is 6 (codes S1 to S6, so that they cannot be confused with P1 and P2).
 
@@ -683,6 +683,42 @@ S2 had been confirmed as new to the system before the session, so the Form answe
 - **What the participants asked for:** a larger dictionary (S1) and better handling of old and current Jawi spelling (S3).
 
 The Form answers and the server log (SHA-256 `02271582393e9982f2186394c43a08eecf000e874cd40fef38fb6046f6eee236`) are kept with the UAT pack outside the repository. This result is final. The UAT acceptance criterion is therefore not met: round 1 did not pass and round 2 gives no verdict.
+
+### Amendment of 31 Dec 2026: both sessions combined into one descriptive UAT
+
+Decided by the developer on 31 Dec 2026, **after both results above were known**. It changes one sentence of the plan of 24 Dec 2026, that the rounds are "never added together or averaged". The report presents the two sessions as one UAT with 5 participants, collected on 24 and 31 December 2026. The two records above stay as they are: the 24 December session did not pass, and the 31 December session gives no verdict. The combined table has no pass or fail verdict and does not replace them. No answer and no task result was changed.
+
+**How parts are counted.** All 5 participants are included, S2 too, although the plan excluded S2 from the second session.
+
+- **Not completed:** the answer that the task asks for was left blank. It is not Lulus, and it is shown.
+- **Attempted and wrong or incomplete:** stays Gagal. This includes UAT-02 and UAT-04 answers where some parts were given and others were not.
+- **Cannot tell:** the Form says the step was done, but the log does not have it. It may have been attempted and failed, or never done. This is not Lulus.
+- Two denominators are given: all 5 participants, and those with a result (without "not completed" and "cannot tell"). The first is the main one, because leaving out unfinished parts makes the result look better.
+
+| Task | P1 | P2 | S1 | S2 | S3 | Lulus of all 5 | Lulus of those with a result |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| UAT-01 Upload and run | Lulus | Lulus | Lulus | Lulus | Lulus | 5 of 5 | 5 of 5 |
+| UAT-02 Content, person, place | Lulus | Lulus | Lulus | Gagal | Lulus | 4 of 5 | 4 of 5 |
+| UAT-03 Review status | Lulus | Gagal | Gagal | Not completed | Gagal | 1 of 5 | 1 of 4 |
+| UAT-04 Check against the page | Gagal (a) | Dibantu | Lulus | Gagal | Gagal | 1 of 5 | 1 of 5 |
+| UAT-05 Record a decision | Lulus | Gagal (b) | Lulus | Cannot tell | Dibantu | 2 of 5 | 2 of 4 |
+| UAT-06 Word file with the decision | Gagal | Lulus | Lulus | Cannot tell | Cannot tell | 2 of 5 | 2 of 3 |
+
+(a) Lulus on the lenient reading of the first session. (b) The Form says not done, the log has the approval; Lulus on the lenient reading.
+
+- **Differences from the records above:** S2 on UAT-03, UAT-05 and UAT-06, and S3 on UAT-06, are Gagal in the round 2 record, because its rule counts missing evidence as Gagal. Here they are shown as not completed or cannot tell.
+- **Acceptance question:** 5 of 5 positive: 4 "Ya, dengan pembaikan" (P1, P2, S1, S3) and 1 "Ya, boleh diterima seperti sekarang" (S2). The wording differed: "di perpustakaan anda" for the librarians, "dalam pengajian atau penyelidikan anda" for the students.
+- **SUS, all 5 complete:** 65, 90, 60, 50, 75 (P1, P2, S1, S2, S3). Mean 68.0, median 65, range 50 to 90. S2 gave the middle answer to every item. With 5 people, a mean equal to the published average of 68 is not evidence that the system is average.
+- **No claim of a pass.** For reference, the original rule needs more than half Lulus on at least 5 of 6 tasks. The table gives 2 tasks out of all 5 participants and 3 among those with a result. With the lenient readings (a) and (b) it is at most 4. No way of counting reaches 5.
+
+**Limitations to report with the combined table.**
+
+- Combining was decided after the results were seen, and the plan had said not to.
+- The two groups differ: 2 librarians, who are the intended users and also rated the translations, and 3 students invited by the developer.
+- The pages were changed between the sessions (pull request 64), so the participants did not use the same version.
+- The UAT-03 and UAT-04 questions were reworded, and tasks were judged more strictly in the second session. The results are not re-scored to one rule.
+- UAT-03 was Lulus for 1 of 2 before the page change and for none of 3 after it. The combined count hides this, so it is stated beside the table.
+- S2 reported having seen or used the system before. S2 and S3 logged in after the window closed at 2 pm.
 
 ## Acceptance Criteria
 
