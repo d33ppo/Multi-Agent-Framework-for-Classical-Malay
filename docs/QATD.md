@@ -649,6 +649,41 @@ The UAT-04 question changes because it was wrong: the marked words are shown in 
 
 **Limitations to report.** The page now states the answers to UAT-03 and UAT-04 almost directly, and it stops the reader before the mistake that failed UAT-06. A pass on these tasks shows that readers find, read and follow the explanations, not that they can judge the result by themselves or that the whole system improved. The participants, the pages and two task questions all differ from round 1, so a difference between the rounds cannot be put down to the page fixes alone. The group is small and recruited by the developer, who some of them may know. The session is unsupervised, so help between participants can go unreported, and the shared history list lets one participant open another's run.
 
+### Record of 31 Dec 2026: round 2 result, no verdict
+
+Three students took part (S1, S2, S3), each with one Form. **Round 2 has no verdict and is reported as incomplete**, because at most 2 of the 3 can be counted and the plan above needs at least 3. No answer was changed, and nobody was asked to repeat a step.
+
+**Who is counted.**
+
+| Code | Logged in (Malaysia time) | Seen or used the system before (Form) | Knew the developer (Form) | Counted |
+| --- | --- | --- | --- | --- |
+| S1 | 1:54 pm, finished 2:52 pm | No | No | Yes |
+| S2 | 5:44 pm | **Yes** | Yes | No: the plan counts only people new to the system |
+| S3 | 2:22 pm, again 3:10 pm | No | Yes | Yes on the lenient reading; the login came after the window closed at 2 pm |
+
+S2 had been confirmed as new to the system before the session, so the Form answer contradicts that check. The Form answer stands. The plan says that nobody is added after the window closes; it does not say whether an invited participant may start late. On the strict reading only S1 is counted. No reading gives 3.
+
+**Task results.** S2 is scored for information only.
+
+| Task | S1 | S3 | S2 (not counted) | Why |
+| --- | --- | --- | --- | --- |
+| UAT-01 | Lulus | Lulus | Lulus | Upload and end of run in the log |
+| UAT-02 | Lulus | Lulus | Gagal | S1 and S3 name a person and a place from their own run. S2 names no place and does not say what the article is about |
+| UAT-03 | Gagal | Gagal | Gagal | "Tidak pasti" (S1), "Ya" with no reason (S3), no answer (S2). S1's reason, that it still has to be checked, was right |
+| UAT-04 | Lulus | Gagal | Gagal | S1 names a listed person and explains the mark. S3 had help and gives no name and no explanation. S2 explains the mark but gives no name |
+| UAT-05 | Lulus | Dibantu | Gagal | S3 had help; the Form says "Betulkan teks", the log has an approval without a correction. S2 reports done, but the log has no review |
+| UAT-06 | Lulus | Gagal | Gagal | S1's Word file came after the review. S3 and S2 have no download in the log |
+
+- **For information, not a verdict:** with S1 and S3, 2 of 6 tasks (UAT-01, UAT-02) have more than half Lulus. With all three it is the same 2 of 6 (Lulus counts 3, 2, 0, 1, 1, 1), so counting everyone would have given a fail, not a pass. S1 alone completed 5 of 6; one person is not a result.
+- **Acceptance question:** S1 and S3 "Ya, dengan pembaikan"; S2 "Ya, boleh diterima seperti sekarang".
+- **SUS, for orientation only:** S1 60, S3 75 (mean 67.5). S2 gave the middle answer to all ten items, which scores 50.
+- **UAT-03 failed for everyone, after the page fix.** The page says "Belum boleh dipetik" for this status, and no one answered "Tidak". The evidence does not show whether the page or the wording of the question is the cause.
+- **Weak evidence.** The small page images load by themselves during a run, so `page_image` in the log does not show that a participant looked at them; only S3 opened the full image. S1 is scored by the rule as written. S1 and S3 saved their reviews 21 seconds apart (2:51:59 and 2:52:20 pm), so they may have worked together; S1 reports no help.
+- **Log:** no error on any device. S3 uploaded the page twice. Test logins before the session (`PREFLIGHT`, S9) are not counted.
+- **What the participants asked for:** a larger dictionary (S1) and better handling of old and current Jawi spelling (S3).
+
+The Form answers and the server log (SHA-256 `02271582393e9982f2186394c43a08eecf000e874cd40fef38fb6046f6eee236`) are kept with the UAT pack outside the repository. This result is final. The UAT acceptance criterion is therefore not met: round 1 did not pass and round 2 gives no verdict.
+
 ## Acceptance Criteria
 
 | Area | Acceptance Criteria |
