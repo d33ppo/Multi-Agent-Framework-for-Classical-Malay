@@ -285,8 +285,8 @@ This is not a new amendment. It records how rule 3 of the amendment of 12 Dec 20
 
 | Slot | Rater | Sheet returned | Note |
 |---|---|---|---|
-| `zaba` (primary) | Pn Rohaizah, Za'ba library staff member | 18 Dec 2026 | Complete, 8 of 8 items |
-| `zaba2` (backup) | En Haslan, Za'ba library staff member | 18 Dec 2026 | Complete, 8 of 8 items |
+| `zaba` (primary) | Za'ba library staff member | 18 Dec 2026 | Complete, 8 of 8 items |
+| `zaba2` (backup) | Second Za'ba library staff member | 18 Dec 2026 | Complete, 8 of 8 items |
 | `hasnoor` (primary) | Dr Hasnoor | Not returned by the deadline | Contact went only through the supervisor: he agreed through him on 10 Dec, and the sheet was sent through him on 12 Dec. No sheet or reply had come back by 18 Dec 2026, 23:59 |
 
 - Nobody had assigned the two librarians to the `zaba` and `zaba2` slots before the sheets came back: all five sheets were identical copies. The developer assigned them on 18 Dec 2026. Under rule 3 this assignment does not change the primary result, because with `hasnoor` not returned the primary pair is `zaba` plus `zaba2` either way.
